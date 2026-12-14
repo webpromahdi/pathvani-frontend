@@ -1,0 +1,85 @@
+import {
+  AwardIcon,
+  BotIcon,
+  BriefcaseIcon,
+  CalendarRangeIcon,
+  CompassIcon,
+  FileTextIcon,
+  GaugeIcon,
+  IdCardIcon,
+  LayoutDashboardIcon,
+  MapIcon,
+  MessagesSquareIcon,
+  NetworkIcon,
+  SettingsIcon,
+  UserRoundCheckIcon,
+  WalletCardsIcon,
+} from "lucide-react"
+import { LEARNER_ROUTES } from "@/lib/routes"
+import type { WorkspaceNavGroup } from "@/types/navigation"
+
+/**
+ * Centralized learner navigation. Flip `status` to "available" and add `href`
+ * as later phases deliver each module.
+ */
+export const learnerNavigation: WorkspaceNavGroup[] = [
+  {
+    id: "overview",
+    label: "Overview",
+    items: [
+      {
+        id: "overview",
+        label: "Overview",
+        icon: LayoutDashboardIcon,
+        href: LEARNER_ROUTES.home,
+        status: "available",
+        exact: true,
+        match: [LEARNER_ROUTES.diagnose],
+      },
+    ],
+  },
+  {
+    id: "preparation",
+    label: "Preparation",
+    items: [
+      { id: "career-track", label: "My Career Track", icon: CompassIcon, href: LEARNER_ROUTES.careerTrack, status: "available" },
+      { id: "sprint", label: "Sprint", icon: CalendarRangeIcon, status: "upcoming", access: "paid_pass" },
+      { id: "career-quest", label: "Career Quest", icon: MapIcon, status: "upcoming", access: "paid_pass" },
+      { id: "skill-map", label: "Skill Map", icon: NetworkIcon, status: "upcoming" },
+    ],
+  },
+  {
+    id: "interviews",
+    label: "Interviews",
+    items: [
+      { id: "peer-interviews", label: "Peer Mock Interviews", icon: MessagesSquareIcon, status: "upcoming", access: "paid_pass" },
+      { id: "pro-interviews", label: "Professional Mock Interviews", icon: UserRoundCheckIcon, status: "upcoming", access: "eligibility" },
+    ],
+  },
+  {
+    id: "progress",
+    label: "My Progress",
+    items: [
+      { id: "readiness", label: "Readiness Score", icon: GaugeIcon, status: "upcoming" },
+      { id: "achievements", label: "Achievements and Career Road", icon: AwardIcon, status: "upcoming" },
+      { id: "passport", label: "Readiness Passport", icon: IdCardIcon, status: "upcoming", access: "eligibility" },
+    ],
+  },
+  {
+    id: "tools",
+    label: "Career Tools",
+    items: [
+      { id: "ai-coach", label: "AI Coach", icon: BotIcon, status: "upcoming", access: "paid_pass" },
+      { id: "cv-studio", label: "CV Studio", icon: FileTextIcon, status: "upcoming", access: "paid_pass" },
+      { id: "verified-jobs", label: "Verified Jobs", icon: BriefcaseIcon, status: "upcoming", access: "eligibility" },
+    ],
+  },
+  {
+    id: "account",
+    label: "Account",
+    items: [
+      { id: "account-pass", label: "Account and Pass", icon: WalletCardsIcon, status: "upcoming" },
+      { id: "settings", label: "Settings", icon: SettingsIcon, href: LEARNER_ROUTES.settings, status: "available" },
+    ],
+  },
+]

@@ -1,0 +1,106 @@
+import { hasCompletedOnboarding } from "@/lib/learner-stage"
+import { apiFail, mockApi } from "@/services/api-client"
+import { learnerStore, requireLearnerSession } from "@/services/learner/learner-store"
+import { generateSkillGapReport } from "@/services/learner/report-generator"
+import { findAssessment, findTrack, requireEnrollment } from "@/services/learner/shared"
+import type { ResponseMap } from "@/types/assessment"
+import type { DiagnosticAssessment, DiagnosticAttempt } from "@/types/diagnostic"
+
+export interface DiagnosticSession {
+  assessment: DiagnosticAssessment
+  attempt: DiagnosticAttempt | null
+}
+
+function current() {
+  const user = requireLearnerSession()
+  const record = learnerStore.read(user.id)
+  const enrollment = requireEnrollment(record)
+  return { user, record, enrollment, assessment: findAssessment(enrollment.careerTrackSlug) }
+}
+
+export const diagnosticService = {
+  getSession: () =>
+    mockApi((): DiagnosticSession => {
+      const { record, assessment } = current()
+      return { assessment, attempt: record.attempt }
+    }, "Diagnostic retrieved.", 300),
+
+  /** Starts the single free attempt, or returns the existing draft to resume. */
+  startAttempt: () =>
+    mockApi(() => {
+      const { user, record, enrollment, assessment } = current()
+      if (!hasCompletedOnboarding(enrollment)) {
+        apiFail("ONBOARDING_INCOMPLETE", "Complete your Career Track, profile and CV before starting the diagnostic.")
+      }
+      if (record.attempt?.status === "submitted") {
+        apiFail("FREE_ATTEMPT_USED", "Your free diagnostic has already been submitted.")
+      }
+      if (record.attempt) return record.attempt
+      const now = new Date().toISOString()
+      const attempt: DiagnosticAttempt = {
+        id: `att_${user.id}_${Date.now().toString(36)}`,
+        enrollmentId: enrollment.id,
+        assessmentId: assessment.id,
+        assessmentVersion: assessment.version,
+        status: "draft",
+        responses: {},
+        currentIndex: 0,
+        startedAt: now,
+        lastSavedAt: now,
+        submittedAt: null,
+      }
+      learnerStore.write(user.id, { ...record, attempt })
+      return attempt
+    }, "Diagnostic started."),
+
+  saveDraft: (input: { responses: ResponseMap; currentIndex: number }) =>
+    mockApi(
+      () => {
+        const { user, record } = current()
+        if (!record.attempt) apiFail("ATTEMPT_NOT_FOUND", "Start the diagnostic before saving answers.")
+        if (record.attempt.status === "submitted") {
+          apiFail("ATTEMPT_ALREADY_SUBMITTED", "This assessment has already been submitted.")
+        }
+        const attempt = { ...record.attempt, ...input, lastSavedAt: new Date().toISOString() }
+        learnerStore.write(user.id, { ...record, attempt })
+        return attempt
+      },
+      "Draft saved.",
+      250,
+    ),
+
+  submit: (input: { responses: ResponseMap }) =>
+    mockApi(
+      () => {
+        const { user, record, enrollment, assessment } = current()
+        if (!record.attempt) apiFail("ATTEMPT_NOT_FOUND", "Start the diagnostic before submitting.")
+        if (record.attempt.status === "submitted") {
+          apiFail("ATTEMPT_ALREADY_SUBMITTED", "This assessment has already been submitted.")
+        }
+        if (record.devFlags.failNextSubmission) {
+          learnerStore.write(user.id, { ...record, devFlags: { ...record.devFlags, failNextSubmission: false } })
+          apiFail("SUBMISSION_FAILED", "We couldn't submit your assessment. Your answers are saved. Please try again.")
+        }
+        const completedAt = new Date().toISOString()
+        const attempt: DiagnosticAttempt = {
+          ...record.attempt,
+          responses: input.responses,
+          status: "submitted",
+          submittedAt: completedAt,
+          lastSavedAt: completedAt,
+        }
+        const report = generateSkillGapReport(findTrack(enrollment.careerTrackSlug), assessment, attempt, completedAt)
+        learnerStore.write(user.id, { ...record, attempt, report })
+        return report
+      },
+      "Assessment submitted. Your Skill-Gap Report is ready.",
+      1400,
+    ),
+
+  getReport: () =>
+    mockApi(() => {
+      const { record } = current()
+      if (!record.report) apiFail("REPORT_NOT_FOUND", "Your Skill-Gap Report is available after you submit the diagnostic.")
+      return record.report
+    }, "Skill-Gap Report retrieved.", 350),
+}
