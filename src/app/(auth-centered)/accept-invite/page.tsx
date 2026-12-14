@@ -1,16 +1,18 @@
-import { Suspense } from "react"
-import type { Metadata } from "next"
-import { LoadingState } from "@/components/shared/QueryState"
-import AcceptInviteView from "./accept-invite-view"
+import type { Metadata } from "next";
+import { Suspense } from "react";
+import { LoadingState } from "@/components/shared/QueryState";
+import AcceptInviteView from "./accept-invite-view";
 
 export const metadata: Metadata = {
-  title: "Activate Invitation",
-}
+	title: "Activate Invitation",
+};
 
 export default function AcceptInvitePage() {
-  return (
-    <Suspense fallback={<LoadingState label="Checking invitation" className="py-16" />}>
-      <AcceptInviteView />
-    </Suspense>
-  )
+	return (
+		<Suspense
+			fallback={<LoadingState label="Checking invitation" className="py-16" />}
+		>
+			<AcceptInviteView />
+		</Suspense>
+	);
 }

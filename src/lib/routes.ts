@@ -1,71 +1,97 @@
-import type { UserAccount, UserRole } from "@/types/auth"
+import type { UserAccount, UserRole } from "@/types/auth";
 
 export const LEARNER_ROUTES = {
-  home: "/learner",
-  onboardingTrack: "/learner/onboarding/career-track",
-  onboardingProfile: "/learner/onboarding/profile",
-  onboardingCv: "/learner/onboarding/cv",
-  diagnose: "/learner/diagnose",
-  assessment: "/learner/diagnose/assessment",
-  report: "/learner/diagnose/report",
-  careerTrack: "/learner/career-track",
-  settings: "/learner/settings",
-} as const
+	home: "/learner",
+	onboardingTrack: "/learner/onboarding/career-track",
+	onboardingProfile: "/learner/onboarding/profile",
+	onboardingCv: "/learner/onboarding/cv",
+	diagnose: "/learner/diagnose",
+	assessment: "/learner/diagnose/assessment",
+	report: "/learner/diagnose/report",
+	careerTrack: "/learner/career-track",
+	sprint: "/learner/sprint",
+	sprintSchedule: "/learner/sprint/schedule",
+	sprintPauses: "/learner/sprint/pauses",
+	account: "/learner/account",
+	accountPayments: "/learner/account/payments",
+	accountBatch: "/learner/account/batch",
+	checkout: "/learner/checkout",
+	checkoutPayment: "/learner/checkout/payment",
+	checkoutStatus: "/learner/checkout/status",
+	settings: "/learner/settings",
+} as const;
 
 export const ROUTES = {
-  home: "/",
-  howItWorks: "/#how-it-works",
-  careerTracks: "/career-tracks",
-  careerTrack: (slug: string) => `/career-tracks/${slug}`,
-  pricing: "/pricing",
-  login: "/login",
-  register: "/register",
-  verifyEmail: "/verify-email",
-  forgotPassword: "/forgot-password",
-  resetPassword: "/reset-password",
-  acceptInvite: "/accept-invite",
-  changePassword: "/change-password",
-  terms: "/terms",
-  privacy: "/privacy",
-  contact: "/contact",
-  workspace: (role: UserRole) => (role === "learner" ? LEARNER_ROUTES.home : `/workspace/${ROLE_SEGMENTS[role]}`),
-  learner: LEARNER_ROUTES,
-  devScenarios: "/dev/scenarios",
-} as const
+	home: "/",
+	howItWorks: "/#how-it-works",
+	careerTracks: "/career-tracks",
+	careerTrack: (slug: string) => `/career-tracks/${slug}`,
+	pricing: "/pricing",
+	login: "/login",
+	register: "/register",
+	verifyEmail: "/verify-email",
+	forgotPassword: "/forgot-password",
+	resetPassword: "/reset-password",
+	acceptInvite: "/accept-invite",
+	changePassword: "/change-password",
+	terms: "/terms",
+	privacy: "/privacy",
+	contact: "/contact",
+	workspace: (role: UserRole) =>
+		role === "learner"
+			? LEARNER_ROUTES.home
+			: `/workspace/${ROLE_SEGMENTS[role]}`,
+	learner: LEARNER_ROUTES,
+	devScenarios: "/dev/scenarios",
+} as const;
 
 export const ROLE_SEGMENTS: Record<UserRole, string> = {
-  learner: "learner",
-  mentor: "mentor",
-  platform_admin: "admin",
-  recruiter: "recruiter",
-}
+	learner: "learner",
+	mentor: "mentor",
+	platform_admin: "admin",
+	recruiter: "recruiter",
+};
 
 export function roleFromSegment(segment: string | undefined): UserRole | null {
-  const match = Object.entries(ROLE_SEGMENTS).find(([, value]) => value === segment)
-  return match ? (match[0] as UserRole) : null
+	const match = Object.entries(ROLE_SEGMENTS).find(
+		([, value]) => value === segment,
+	);
+	return match ? (match[0] as UserRole) : null;
 }
 
 /**
- * Central post-authentication routing. Phase 02 replaces the learner branch
- * with onboarding when `onboardingComplete` is false.
+ * Central post-authentication routing.
  */
 export function getPostAuthDestination(user: UserAccount): string {
-  if (user.mustChangePassword) return ROUTES.changePassword
-  return ROUTES.workspace(user.role)
+	if (user.mustChangePassword) return ROUTES.changePassword;
+	return ROUTES.workspace(user.role);
 }
 
-const AUTH_PATHS = ["/login", "/register", "/verify-email", "/forgot-password", "/reset-password", "/accept-invite", "/change-password"]
+const AUTH_PATHS = [
+	"/login",
+	"/register",
+	"/verify-email",
+	"/forgot-password",
+	"/reset-password",
+	"/accept-invite",
+	"/change-password",
+];
 
 /** Resolves where a freshly authenticated user should land, honouring a safe `redirect` value. */
-export function resolveAuthRedirect(user: UserAccount, redirect: string | null | undefined): string {
-  if (user.mustChangePassword) return ROUTES.changePassword
-  const safe = getSafeRedirect(redirect)
-  if (safe && !AUTH_PATHS.some((path) => safe.startsWith(path))) return safe
-  return getPostAuthDestination(user)
+export function resolveAuthRedirect(
+	user: UserAccount,
+	redirect: string | null | undefined,
+): string {
+	if (user.mustChangePassword) return ROUTES.changePassword;
+	const safe = getSafeRedirect(redirect);
+	if (safe && !AUTH_PATHS.some((path) => safe.startsWith(path))) return safe;
+	return getPostAuthDestination(user);
 }
 
 /** Only allow same-app relative redirects. */
-export function getSafeRedirect(value: string | null | undefined): string | null {
-  if (!value || !value.startsWith("/") || value.startsWith("//")) return null
-  return value
+export function getSafeRedirect(
+	value: string | null | undefined,
+): string | null {
+	if (!value || !value.startsWith("/") || value.startsWith("//")) return null;
+	return value;
 }

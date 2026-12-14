@@ -1,10 +1,10 @@
-import type { Metadata } from "next"
-import AssessmentPlayerView from "./assessment-player-view"
+import type { Metadata } from "next";
+import AssessmentPlayerView from "./assessment-player-view";
 
 export const metadata: Metadata = {
-  title: "Diagnostic Assessment",
-}
+	title: "Diagnostic Assessment",
+};
 
 export default function AssessmentPlayerPage() {
-  return <AssessmentPlayerView />
+	return <AssessmentPlayerView />;
 }

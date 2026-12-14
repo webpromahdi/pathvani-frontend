@@ -1,10 +1,10 @@
-import type { Metadata } from "next"
-import ChangePasswordView from "./change-password-view"
+import type { Metadata } from "next";
+import ChangePasswordView from "./change-password-view";
 
 export const metadata: Metadata = {
-  title: "Change Password",
-}
+	title: "Change Password",
+};
 
 export default function ChangePasswordPage() {
-  return <ChangePasswordView />
+	return <ChangePasswordView />;
 }

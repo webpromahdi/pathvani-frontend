@@ -1,160 +1,858 @@
-import { careerTracks } from "@/data/mocks/career-tracks"
-import { diagnosticAssessments } from "@/data/mocks/diagnostics/assessments"
-import { draftScenarioAnsweredCount, sampleResponses } from "@/data/mocks/diagnostics/sample-responses"
-import { PASS_DURATION_DAYS } from "@/data/mocks/learner-scenarios"
-import { cvUploadConfig } from "@/lib/learner-config"
-import { generateSkillGapReport } from "@/services/learner/report-generator"
-import type { ResponseMap } from "@/types/assessment"
-import type { DiagnosticAttempt, SkillGapReport } from "@/types/diagnostic"
-import type { CvUploadMetadata, Enrollment, IntakeProfile } from "@/types/enrollment"
-import type { LearnerProgress, LearnerScenario } from "@/types/learner"
-import type { LearnerRecord } from "@/services/learner/learner-store"
+import { careerTracks } from "@/data/mocks/career-tracks";
+import { diagnosticAssessments } from "@/data/mocks/diagnostics/assessments";
+import {
+	draftScenarioAnsweredCount,
+	sampleResponses,
+} from "@/data/mocks/diagnostics/sample-responses";
+import { PASS_DURATION_DAYS } from "@/data/mocks/learner-scenarios";
+import {
+	addCalendarDays,
+	computeSprintWeekNumber,
+	enumerateCalendarDates,
+	formatBdtFromPoisha,
+	getDhakaWeekBoundsForWeekNumber,
+	toDhakaDateString,
+} from "@/lib/dhaka-date";
+import { cvUploadConfig, subscriptionPlanConfig } from "@/lib/learner-config";
+import { batchStore } from "@/services/learner/batch-store";
+import type { LearnerRecord } from "@/services/learner/learner-store";
+import { generateSkillGapReport } from "@/services/learner/report-generator";
+import {
+	buildDeterministicWeeklyPlan,
+	computeEnrollmentStreak,
+	resolvePreferredPace,
+	resolvePreferredStudyDays,
+} from "@/services/learner/sprint-engine";
+import type { ResponseMap } from "@/types/assessment";
+import type { CareerTrack } from "@/types/career-track";
+import type { DiagnosticAttempt, SkillGapReport } from "@/types/diagnostic";
+import type {
+	CvUploadMetadata,
+	Enrollment,
+	IntakeProfile,
+} from "@/types/enrollment";
+import type { LearnerScenario } from "@/types/learner";
+import type {
+	ExtendedPauseRequestView,
+	PreparationActivityRecord,
+	StoredSprintDay,
+} from "@/types/sprint";
+import type {
+	PassPlanSnapshot,
+	SanitizedPaymentRecord,
+} from "@/types/subscription";
 
-const DAY = 24 * 60 * 60 * 1000
-const daysAgo = (days: number) => new Date(Date.now() - days * DAY).toISOString()
+const DAY = 24 * 60 * 60 * 1000;
+const daysAgo = (days: number) =>
+	new Date(Date.now() - days * DAY).toISOString();
+const daysFromNow = (days: number) =>
+	new Date(Date.now() + days * DAY).toISOString();
 
 const sampleIntake: IntakeProfile = {
-  educationLevel: "bachelors",
-  institution: "Sample University",
-  fieldOfStudy: "Computer Science and Engineering",
-  currentStatus: "recent_graduate",
-  technicalSkills: ["Git", "Problem solving"],
-  previousTraining: "Completed an online web development course.",
-  experience: "Built two personal projects as part of coursework.",
-  weeklyHours: "10_15",
-  preferredSchedule: "weekday_evenings",
-  preparationPreferences: ["Hands-on coding practice", "Interview-style questions"],
-}
+	educationLevel: "bachelors",
+	institution: "Sample University",
+	fieldOfStudy: "Computer Science and Engineering",
+	currentStatus: "recent_graduate",
+	technicalSkills: ["Git", "Problem solving"],
+	previousTraining: "Completed an online web development course.",
+	experience: "Built two personal projects as part of coursework.",
+	weeklyHours: "10_15",
+	preferredSchedule: "weekday_evenings",
+	preparationPreferences: [
+		"Hands-on coding practice",
+		"Interview-style questions",
+	],
+	weeklyStudyDays: 5,
+	preferredStudyDays: [1, 2, 3, 4, 5],
+	preferredPace: "standard",
+	goals:
+		"Close core fundamentals gaps and build confidence for technical interviews.",
+};
 
 export function cvExpiry(uploadedAt: string) {
-  return cvUploadConfig.retentionDays === null
-    ? null
-    : new Date(new Date(uploadedAt).getTime() + cvUploadConfig.retentionDays * DAY).toISOString()
+	return cvUploadConfig.retentionDays === null
+		? null
+		: new Date(
+				new Date(uploadedAt).getTime() + cvUploadConfig.retentionDays * DAY,
+			).toISOString();
 }
 
 function sampleCv(uploadedAt: string): CvUploadMetadata {
-  return {
-    fileName: "sample-cv.pdf",
-    fileSize: 248_000,
-    mimeType: "application/pdf",
-    uploadedAt,
-    expiresAt: cvExpiry(uploadedAt),
-  }
+	return {
+		fileName: "sample-cv.pdf",
+		fileSize: 248_000,
+		mimeType: "application/pdf",
+		uploadedAt,
+		expiresAt: cvExpiry(uploadedAt),
+	};
 }
 
-export function createEnrollment(learnerId: string, careerTrackSlug: string, at: string): Enrollment {
-  return {
-    id: `enr_${learnerId}_${careerTrackSlug}`,
-    learnerId,
-    careerTrackSlug,
-    accessTier: "free",
-    status: "active",
-    enrolledAt: at,
-    onboarding: { careerTrackSelectedAt: at, profileCompletedAt: null, cvUploadedAt: null },
-    intakeProfile: null,
-    intakeDraft: null,
-    cv: null,
-    passStartedAt: null,
-    passExpiresAt: null,
-  }
+export function createEnrollment(
+	learnerId: string,
+	careerTrackSlug: string,
+	at: string,
+): Enrollment {
+	return {
+		id: `enr_${learnerId}_${careerTrackSlug}`,
+		learnerId,
+		careerTrackSlug,
+		accessTier: "free",
+		status: "active",
+		enrolledAt: at,
+		onboarding: {
+			careerTrackSelectedAt: at,
+			profileCompletedAt: null,
+			cvUploadedAt: null,
+		},
+		intakeProfile: null,
+		intakeDraft: null,
+		cv: null,
+		passStartedAt: null,
+		passExpiresAt: null,
+		batchId: null,
+		batchJoinedAt: null,
+		mockInterviewUnlocked: false,
+		verifiedJobsUnlocked: false,
+		verifiedJobsEverUnlocked: false,
+		currentStreak: 0,
+		longestStreak: 0,
+		xpTotal: 0,
+		preMentorScore: 0,
+		mentorScore: null,
+		readinessScore: 0,
+		completedProInterviewsInPass: 0,
+		activeReadinessPassportsCount: 0,
+		achievementsCount: 0,
+	};
 }
 
 function sampleResponseMap(slug: string, limit?: number): ResponseMap {
-  const entries = Object.entries(sampleResponses[slug] ?? {}).slice(0, limit)
-  const at = daysAgo(1)
-  return Object.fromEntries(
-    entries.map(([questionId, value]) => [
-      questionId,
-      value.optionId
-        ? { questionId, type: "single_choice" as const, optionId: value.optionId, updatedAt: at }
-        : { questionId, type: "text" as const, text: value.text ?? "", updatedAt: at },
-    ]),
-  )
+	const entries = Object.entries(sampleResponses[slug] ?? {}).slice(0, limit);
+	const at = daysAgo(1);
+	return Object.fromEntries(
+		entries.map(([questionId, value]) => [
+			questionId,
+			value.optionId
+				? {
+						questionId,
+						type: "single_choice" as const,
+						optionId: value.optionId,
+						updatedAt: at,
+					}
+				: {
+						questionId,
+						type: "text" as const,
+						text: value.text ?? "",
+						updatedAt: at,
+					},
+		]),
+	);
 }
 
-function buildProgress(report: SkillGapReport): LearnerProgress {
-  const [first, second, third] = report.priorities
-  const skillOf = (id?: string) => report.skills.find((skill) => skill.skillId === id)?.skillName ?? "Core skills"
-  return {
-    sprintWeek: 2,
-    xp: 420,
-    currentStreakDays: 4,
-    preMentorScore: {
-      value: 34,
-      max: 60,
-      evidence: "Estimated from 6 independent Quest Missions and 9 active days. Peer interview evidence is still pending.",
-    },
-    readinessScore: null,
-    todaysSprint: [
-      { id: "t1", title: `Quest Mission: ${first?.title ?? "Core concepts"}`, kind: "quest_mission", skill: skillOf(first?.skillId), estimatedMinutes: 25, completed: true },
-      { id: "t2", title: `Targeted review: ${second?.title ?? "Recent mistakes"}`, kind: "review", skill: skillOf(second?.skillId), estimatedMinutes: 15, completed: false },
-      { id: "t3", title: "Daily Quest", kind: "daily_quest", skill: "Mixed", estimatedMinutes: 10, completed: false },
-      { id: "t4", title: `Quest Mission: ${third?.title ?? "Applied practice"}`, kind: "quest_mission", skill: skillOf(third?.skillId), estimatedMinutes: 30, completed: false },
-    ],
-    upcoming: [
-      { id: "u1", title: "Chapter Checkpoint", detail: `${skillOf(first?.skillId)} fundamentals`, when: "Thursday" },
-      { id: "u2", title: "Peer Mock Interview", detail: "Available after your first Squad assignment", when: "Week 3" },
-    ],
-  }
+function makePlanSnapshot(): PassPlanSnapshot {
+	return {
+		configId: subscriptionPlanConfig.configId,
+		configVersion: subscriptionPlanConfig.configVersion,
+		durationDays: subscriptionPlanConfig.durationDays,
+		pricePoisha: subscriptionPlanConfig.pricePoisha,
+		currency: subscriptionPlanConfig.currency,
+		maxProInterviewsTotal: subscriptionPlanConfig.maxProInterviewsTotal,
+		maxProInterviewsPerWeek: subscriptionPlanConfig.maxProInterviewsPerWeek,
+		interviewDurationMinutes: subscriptionPlanConfig.interviewDurationMinutes,
+		refundCutoffCompletedProInterviews:
+			subscriptionPlanConfig.refundCutoffCompletedProInterviews,
+		autoRenewal: false,
+		isIllustrative: subscriptionPlanConfig.isIllustrative,
+	};
+}
+
+function createSeedPayment(params: {
+	id: string;
+	userId: string;
+	enrollmentId: string;
+	track: CareerTrack;
+	provider: "bkash" | "nagad" | "card";
+	status: "pending" | "completed" | "failed";
+	createdAt: string;
+	settledAt?: string | null;
+	cancelledByUser?: boolean;
+	failureReason?: string | null;
+	batchPlacement?: SanitizedPaymentRecord["batchPlacement"];
+}): SanitizedPaymentRecord {
+	const refSuffix = params.id
+		.replace(/[^a-z0-9]/gi, "")
+		.slice(-6)
+		.toUpperCase();
+	return {
+		id: params.id,
+		userId: params.userId,
+		enrollmentId: params.enrollmentId,
+		paymentType: "pass_purchase",
+		provider: params.provider,
+		providerRef: `PVN-26-${refSuffix}`,
+		amountPoisha: subscriptionPlanConfig.pricePoisha,
+		amountBdt: formatBdtFromPoisha(subscriptionPlanConfig.pricePoisha),
+		currency: "BDT",
+		status: params.status,
+		settledAt: params.settledAt ?? null,
+		createdAt: params.createdAt,
+		updatedAt: params.settledAt ?? params.createdAt,
+		gatewayDriver: "sandbox",
+		acknowledgedTermsAt: params.createdAt,
+		sandboxVerificationToken:
+			params.status === "pending" ? `sbx_tok_seed_${refSuffix}` : undefined,
+		planSnapshot: makePlanSnapshot(),
+		batchPlacement: params.batchPlacement ?? null,
+		refundRequest: null,
+		failureReason: params.failureReason ?? null,
+		cancelledByUser: params.cancelledByUser ?? false,
+		careerTrack: { slug: params.track.slug, name: params.track.title },
+	};
+}
+
+function seedSprintWeeks(params: {
+	enrollment: Enrollment;
+	track: CareerTrack;
+	report: SkillGapReport;
+	weekNumbers: number[];
+	cutoffActiveDate: string;
+	completePartialToday?: boolean;
+}): {
+	sprintDays: StoredSprintDay[];
+	activityRecords: PreparationActivityRecord[];
+} {
+	const {
+		enrollment,
+		track,
+		report,
+		weekNumbers,
+		cutoffActiveDate,
+		completePartialToday = false,
+	} = params;
+
+	const preferredStudyDays = resolvePreferredStudyDays(
+		enrollment.intakeProfile,
+	);
+	const preferredPace = resolvePreferredPace(enrollment.intakeProfile);
+	const sprintDays: StoredSprintDay[] = [];
+	const activityRecords: PreparationActivityRecord[] = [];
+
+	for (const weekNum of weekNumbers) {
+		const bounds = getDhakaWeekBoundsForWeekNumber(enrollment, weekNum);
+		const draft = buildDeterministicWeeklyPlan({
+			enrollment,
+			track,
+			report,
+			weekBounds: bounds,
+			preferredStudyDays,
+			preferredPace,
+			lockedDates: new Set(),
+		});
+
+		for (const day of draft.days) {
+			const isPast = day.calendarDate < cutoffActiveDate;
+			const isToday = day.calendarDate === cutoffActiveDate;
+
+			let plannedTasks = day.plannedTasks;
+			let focusedMinutes = 0;
+			let isActiveDay = false;
+
+			if (day.dayType === "planned" && isPast) {
+				plannedTasks = day.plannedTasks.map((task) => ({
+					...task,
+					completed: true,
+				}));
+				focusedMinutes = Math.max(
+					25,
+					plannedTasks.reduce((sum, t) => sum + t.estimatedMinutes, 0),
+				);
+				isActiveDay = true;
+				activityRecords.push({
+					id: `act_seed_${day.calendarDate}`,
+					idempotencyKey: `seed_${enrollment.id}_${day.calendarDate}`,
+					enrollmentId: enrollment.id,
+					calendarDate: day.calendarDate,
+					source: "sprint_task",
+					focusedMinutesDelta: focusedMinutes,
+					completedTaskId: plannedTasks[0]?.id ?? null,
+					completedTaskType: plannedTasks[0]?.taskType ?? null,
+					summary: `Completed scheduled preparation on ${day.calendarDate}.`,
+					recordedAt: `${day.calendarDate}T14:30:00.000Z`,
+				});
+			} else if (day.dayType === "planned" && isToday && completePartialToday) {
+				plannedTasks = day.plannedTasks.map((task, idx) =>
+					idx === 0 ? { ...task, completed: true } : task,
+				);
+				focusedMinutes = plannedTasks[0]?.estimatedMinutes ?? 15;
+				isActiveDay = focusedMinutes >= 10;
+				activityRecords.push({
+					id: `act_seed_${day.calendarDate}`,
+					idempotencyKey: `seed_${enrollment.id}_${day.calendarDate}`,
+					enrollmentId: enrollment.id,
+					calendarDate: day.calendarDate,
+					source: "sprint_task",
+					focusedMinutesDelta: focusedMinutes,
+					completedTaskId: plannedTasks[0]?.id ?? null,
+					completedTaskType: plannedTasks[0]?.taskType ?? null,
+					summary: `Completed ${plannedTasks[0]?.title ?? "initial preparation"}.`,
+					recordedAt: new Date(Date.now() - 45 * 60 * 1000).toISOString(),
+				});
+			}
+
+			sprintDays.push({
+				id: `sday_${enrollment.id}_${day.calendarDate}`,
+				enrollmentId: enrollment.id,
+				userId: enrollment.learnerId,
+				calendarDate: day.calendarDate,
+				sprintWeekNumber: day.sprintWeekNumber,
+				dayType: day.dayType,
+				pauseStatus: "none",
+				pauseReviewRequestId: null,
+				plannedTasks,
+				focusedMinutes,
+				isActiveDay,
+			});
+		}
+	}
+
+	sprintDays.sort((a, b) => a.calendarDate.localeCompare(b.calendarDate));
+	activityRecords.sort((a, b) => b.recordedAt.localeCompare(a.recordedAt));
+
+	return { sprintDays, activityRecords };
 }
 
 /** Builds an internally consistent learner record for a scenario. Never mixes contradictory states. */
-export function buildScenarioRecord(scenario: LearnerScenario, learnerId: string, careerTrackSlug: string): LearnerRecord {
-  const record: LearnerRecord = {
-    personal: {},
-    enrollment: null,
-    attempt: null,
-    report: null,
-    progress: null,
-    devFlags: { failNextSubmission: false },
-  }
-  if (scenario === "new") return record
+export function buildScenarioRecord(
+	scenario: LearnerScenario,
+	learnerId: string,
+	careerTrackSlug: string,
+): LearnerRecord {
+	const record: LearnerRecord = {
+		personal: {},
+		enrollment: null,
+		attempt: null,
+		report: null,
+		progress: null,
+		payments: [],
+		sprintDays: [],
+		activityRecords: [],
+		extendedPauseRequests: [],
+		devFlags: { failNextSubmission: false, failNextPaymentHistory: false },
+	};
+	if (scenario === "new") return record;
 
-  const enrollment = createEnrollment(learnerId, careerTrackSlug, daysAgo(12))
-  record.enrollment = enrollment
-  if (scenario === "onboarding") {
-    enrollment.intakeDraft = {
-      educationLevel: sampleIntake.educationLevel,
-      fieldOfStudy: sampleIntake.fieldOfStudy,
-      currentStatus: sampleIntake.currentStatus,
-    }
-    return record
-  }
+	const enrolledAt =
+		scenario === "paid_expired"
+			? daysAgo(110)
+			: scenario === "paid_pauses"
+				? daysAgo(20)
+				: daysAgo(12);
+	const enrollment = createEnrollment(learnerId, careerTrackSlug, enrolledAt);
+	// Ensure clean Batch catalog state before applying scenario
+	batchStore.removeEnrollmentFromBatches(enrollment.id);
+	record.enrollment = enrollment;
 
-  enrollment.intakeProfile = sampleIntake
-  enrollment.onboarding.profileCompletedAt = daysAgo(12)
-  enrollment.cv = sampleCv(daysAgo(11))
-  enrollment.onboarding.cvUploadedAt = daysAgo(11)
+	if (scenario === "onboarding") {
+		enrollment.intakeDraft = {
+			educationLevel: sampleIntake.educationLevel,
+			fieldOfStudy: sampleIntake.fieldOfStudy,
+			currentStatus: sampleIntake.currentStatus,
+		};
+		return record;
+	}
 
-  const assessment = diagnosticAssessments.find((item) => item.careerTrackSlug === careerTrackSlug)
-  const track = careerTracks.find((item) => item.slug === careerTrackSlug)
-  if (!assessment || !track) return record
+	enrollment.intakeProfile = { ...sampleIntake };
+	enrollment.onboarding.profileCompletedAt = enrolledAt;
+	enrollment.cv = sampleCv(
+		scenario === "paid_expired" ? daysAgo(109) : daysAgo(11),
+	);
+	enrollment.onboarding.cvUploadedAt = enrollment.cv.uploadedAt;
 
-  const attempt: DiagnosticAttempt = {
-    id: `att_${learnerId}`,
-    enrollmentId: enrollment.id,
-    assessmentId: assessment.id,
-    assessmentVersion: assessment.version,
-    status: "draft",
-    responses: sampleResponseMap(careerTrackSlug, scenario === "assessing" ? draftScenarioAnsweredCount : undefined),
-    currentIndex: scenario === "assessing" ? draftScenarioAnsweredCount : 0,
-    startedAt: daysAgo(10),
-    lastSavedAt: daysAgo(1),
-    submittedAt: null,
-  }
-  record.attempt = attempt
-  if (scenario === "assessing") return record
+	const assessment = diagnosticAssessments.find(
+		(item) => item.careerTrackSlug === careerTrackSlug,
+	);
+	const track = careerTracks.find((item) => item.slug === careerTrackSlug);
+	if (!assessment || !track) return record;
 
-  const completedAt = daysAgo(10)
-  attempt.status = "submitted"
-  attempt.submittedAt = completedAt
-  attempt.currentIndex = assessment.questions.length - 1
-  record.report = generateSkillGapReport(track, assessment, attempt, completedAt)
-  if (scenario === "diagnosed_free") return record
+	const attempt: DiagnosticAttempt = {
+		id: `att_${learnerId}`,
+		enrollmentId: enrollment.id,
+		assessmentId: assessment.id,
+		assessmentVersion: assessment.version,
+		status: "draft",
+		responses: sampleResponseMap(
+			careerTrackSlug,
+			scenario === "assessing" ? draftScenarioAnsweredCount : undefined,
+		),
+		currentIndex: scenario === "assessing" ? draftScenarioAnsweredCount : 0,
+		startedAt: scenario === "paid_expired" ? daysAgo(108) : daysAgo(10),
+		lastSavedAt: daysAgo(1),
+		submittedAt: null,
+	};
+	record.attempt = attempt;
+	if (scenario === "assessing") return record;
 
-  enrollment.accessTier = "paid_pass"
-  enrollment.passStartedAt = daysAgo(9)
-  enrollment.passExpiresAt = new Date(Date.now() + (PASS_DURATION_DAYS - 9) * DAY).toISOString()
-  record.progress = buildProgress(record.report)
-  return record
+	const completedAt = scenario === "paid_expired" ? daysAgo(108) : daysAgo(10);
+	attempt.status = "submitted";
+	attempt.submittedAt = completedAt;
+	attempt.currentIndex = assessment.questions.length - 1;
+	record.report = generateSkillGapReport(
+		track,
+		assessment,
+		attempt,
+		completedAt,
+	);
+
+	if (scenario === "diagnosed_free") return record;
+
+	if (scenario === "payment_pending") {
+		record.payments = [
+			createSeedPayment({
+				id: `pay_pending_${learnerId}`,
+				userId: learnerId,
+				enrollmentId: enrollment.id,
+				track,
+				provider: "bkash",
+				status: "pending",
+				createdAt: new Date(Date.now() - 8 * 60 * 1000).toISOString(),
+			}),
+		];
+		return record;
+	}
+
+	if (scenario === "payment_failed") {
+		record.payments = [
+			createSeedPayment({
+				id: `pay_failed_${learnerId}`,
+				userId: learnerId,
+				enrollmentId: enrollment.id,
+				track,
+				provider: "card",
+				status: "failed",
+				createdAt: daysAgo(1),
+				failureReason:
+					"Sandbox payment authorization failed. No pass was activated.",
+			}),
+		];
+		return record;
+	}
+
+	if (scenario === "payment_cancelled") {
+		record.payments = [
+			createSeedPayment({
+				id: `pay_cancelled_${learnerId}`,
+				userId: learnerId,
+				enrollmentId: enrollment.id,
+				track,
+				provider: "nagad",
+				status: "failed",
+				createdAt: daysAgo(1),
+				cancelledByUser: true,
+				failureReason: "Sandbox payment was cancelled before completion.",
+			}),
+		];
+		return record;
+	}
+
+	const now = new Date();
+	const todayDhaka = toDhakaDateString(now);
+
+	// Newly activated paid pass: verified payment + automatic Batch placement, NO Sprint or fabricated progress
+	if (scenario === "paid_new") {
+		const activatedAt = new Date(now.getTime() - 15 * 60 * 1000).toISOString();
+		const placement = batchStore.placeEnrollmentInOpenBatch({
+			enrollmentId: enrollment.id,
+			careerTrackSlug: track.slug,
+			careerTrackName: track.title,
+			joinedAt: activatedAt,
+			now,
+		});
+
+		enrollment.accessTier = "paid_pass";
+		enrollment.status = "active";
+		enrollment.passStartedAt = activatedAt;
+		enrollment.passExpiresAt = daysFromNow(PASS_DURATION_DAYS);
+		enrollment.batchId = placement.batch.id;
+		enrollment.batchJoinedAt = activatedAt;
+		enrollment.xpTotal = 0;
+		enrollment.currentStreak = 0;
+		enrollment.longestStreak = 0;
+		enrollment.preMentorScore = 0;
+		enrollment.achievementsCount = 0;
+
+		record.payments = [
+			createSeedPayment({
+				id: `pay_new_${learnerId}`,
+				userId: learnerId,
+				enrollmentId: enrollment.id,
+				track,
+				provider: "bkash",
+				status: "completed",
+				createdAt: activatedAt,
+				settledAt: activatedAt,
+				batchPlacement: {
+					batchId: placement.batch.id,
+					batchCode: placement.batch.code,
+					batchName: placement.batch.name,
+					autoCreatedBatch: placement.autoCreatedBatch,
+					alreadyPlaced: placement.alreadyPlaced,
+				},
+			}),
+		];
+		return record;
+	}
+
+	// Active paid pass with Sprint history (Week 1 historical + Week 2 current)
+	if (scenario === "paid") {
+		const activatedAt = daysAgo(9);
+		const placement = batchStore.placeEnrollmentInOpenBatch({
+			enrollmentId: enrollment.id,
+			careerTrackSlug: track.slug,
+			careerTrackName: track.title,
+			joinedAt: activatedAt,
+			now,
+		});
+
+		enrollment.accessTier = "paid_pass";
+		enrollment.status = "active";
+		enrollment.passStartedAt = activatedAt;
+		enrollment.passExpiresAt = daysFromNow(PASS_DURATION_DAYS - 9);
+		enrollment.batchId = placement.batch.id;
+		enrollment.batchJoinedAt = activatedAt;
+		enrollment.xpTotal = 420;
+		enrollment.preMentorScore = 34;
+		enrollment.achievementsCount = 3;
+
+		const currentWeekNum = computeSprintWeekNumber(enrollment, todayDhaka);
+		const weeksToSeed = Array.from(
+			{ length: Math.max(2, currentWeekNum) },
+			(_, idx) => idx + 1,
+		);
+
+		const seeded = seedSprintWeeks({
+			enrollment,
+			track,
+			report: record.report,
+			weekNumbers: weeksToSeed,
+			cutoffActiveDate: todayDhaka,
+			completePartialToday: true,
+		});
+
+		record.sprintDays = seeded.sprintDays;
+		record.activityRecords = seeded.activityRecords;
+
+		const streak = computeEnrollmentStreak({
+			enrollment,
+			sprintDaysList: record.sprintDays,
+			asOfDate: now,
+		});
+		enrollment.currentStreak = streak.currentStreak;
+		enrollment.longestStreak = Math.max(streak.longestStreak, 5);
+
+		record.payments = [
+			createSeedPayment({
+				id: `pay_paid_${learnerId}`,
+				userId: learnerId,
+				enrollmentId: enrollment.id,
+				track,
+				provider: "bkash",
+				status: "completed",
+				createdAt: activatedAt,
+				settledAt: activatedAt,
+				batchPlacement: {
+					batchId: placement.batch.id,
+					batchCode: placement.batch.code,
+					batchName: placement.batch.name,
+					autoCreatedBatch: placement.autoCreatedBatch,
+					alreadyPlaced: placement.alreadyPlaced,
+				},
+			}),
+		];
+		return record;
+	}
+
+	// Active paid pass with self-declared pauses + approved, pending, and rejected extended pause requests
+	if (scenario === "paid_pauses") {
+		const activatedAt = daysAgo(16);
+		const placement = batchStore.placeEnrollmentInOpenBatch({
+			enrollmentId: enrollment.id,
+			careerTrackSlug: track.slug,
+			careerTrackName: track.title,
+			joinedAt: activatedAt,
+			now,
+		});
+
+		enrollment.accessTier = "paid_pass";
+		enrollment.status = "active";
+		enrollment.passStartedAt = activatedAt;
+		enrollment.passExpiresAt = daysFromNow(PASS_DURATION_DAYS - 16);
+		enrollment.batchId = placement.batch.id;
+		enrollment.batchJoinedAt = activatedAt;
+		enrollment.xpTotal = 540;
+		enrollment.preMentorScore = 39;
+		enrollment.achievementsCount = 4;
+
+		const currentWeekNum = computeSprintWeekNumber(enrollment, todayDhaka);
+		const weeksToSeed = Array.from(
+			{ length: Math.max(3, currentWeekNum + 1) },
+			(_, idx) => idx + 1,
+		);
+
+		const seeded = seedSprintWeeks({
+			enrollment,
+			track,
+			report: record.report,
+			weekNumbers: weeksToSeed,
+			cutoffActiveDate: todayDhaka,
+			completePartialToday: false,
+		});
+
+		const dayMap = new Map<string, StoredSprintDay>(
+			seeded.sprintDays.map((d) => [d.calendarDate, d]),
+		);
+
+		// 1. Past Approved Extended Pause (3 days, 7-5 days ago)
+		const approvedStart = addCalendarDays(todayDhaka, -7);
+		const approvedEnd = addCalendarDays(todayDhaka, -5);
+		const approvedDates = enumerateCalendarDates(approvedStart, approvedEnd);
+		const approvedReq: ExtendedPauseRequestView = {
+			id: `rev_ep_approved_${learnerId}`,
+			requestType: "extended_pause",
+			status: "approved",
+			enrollmentId: enrollment.id,
+			submittedByUserId: learnerId,
+			reason:
+				"University midterm examination schedule requiring temporary full-day exam focus.",
+			pauseCategory: "exam",
+			startDate: approvedStart,
+			endDate: approvedEnd,
+			requestedDays: approvedDates.length,
+			calendarDates: approvedDates,
+			doesNotExtendPassExpiry: true,
+			resolutionNote:
+				"Approved. Consistency exclusion and freshness-decay suspension applied; pass expiry date remains unchanged.",
+			resolvedAt: daysAgo(8),
+			createdAt: daysAgo(9),
+			updatedAt: daysAgo(8),
+		};
+		for (const dateStr of approvedDates) {
+			const existing = dayMap.get(dateStr);
+			dayMap.set(dateStr, {
+				id: existing?.id ?? `sday_${enrollment.id}_${dateStr}`,
+				enrollmentId: enrollment.id,
+				userId: learnerId,
+				calendarDate: dateStr,
+				sprintWeekNumber: computeSprintWeekNumber(enrollment, dateStr),
+				dayType: "extended_pause",
+				pauseStatus: "approved",
+				pauseReviewRequestId: approvedReq.id,
+				plannedTasks: [],
+				focusedMinutes: 0,
+				isActiveDay: false,
+				note: "Approved exam pause",
+			});
+		}
+
+		// 2. Past Rejected Extended Pause (2 days, 13-12 days ago)
+		const rejectedStart = addCalendarDays(todayDhaka, -13);
+		const rejectedEnd = addCalendarDays(todayDhaka, -12);
+		const rejectedDates = enumerateCalendarDates(rejectedStart, rejectedEnd);
+		const rejectedReq: ExtendedPauseRequestView = {
+			id: `rev_ep_rejected_${learnerId}`,
+			requestType: "extended_pause",
+			status: "rejected",
+			enrollmentId: enrollment.id,
+			submittedByUserId: learnerId,
+			reason: "Short weekend break request submitted under extended pause.",
+			pauseCategory: "travel",
+			startDate: rejectedStart,
+			endDate: rejectedEnd,
+			requestedDays: rejectedDates.length,
+			calendarDates: rejectedDates,
+			doesNotExtendPassExpiry: true,
+			resolutionNote:
+				"Please use your weekly self-declared rest day allowance for 1–2 day breaks.",
+			resolvedAt: daysAgo(13),
+			createdAt: daysAgo(14),
+			updatedAt: daysAgo(13),
+		};
+
+		// 3. Upcoming Self-Declared Rest Day (+1 day) & Exam Pause (+4..+5 days)
+		const restDate = addCalendarDays(todayDhaka, 1);
+		const restExisting = dayMap.get(restDate);
+		dayMap.set(restDate, {
+			id: restExisting?.id ?? `sday_${enrollment.id}_${restDate}`,
+			enrollmentId: enrollment.id,
+			userId: learnerId,
+			calendarDate: restDate,
+			sprintWeekNumber: computeSprintWeekNumber(enrollment, restDate),
+			dayType: "rest",
+			pauseStatus: "self_declared",
+			pauseReviewRequestId: null,
+			plannedTasks: restExisting?.plannedTasks ?? [],
+			focusedMinutes: 0,
+			isActiveDay: false,
+			note: "Scheduled recovery rest day",
+		});
+
+		const examDates = enumerateCalendarDates(
+			addCalendarDays(todayDhaka, 4),
+			addCalendarDays(todayDhaka, 5),
+		);
+		for (const dateStr of examDates) {
+			const existing = dayMap.get(dateStr);
+			dayMap.set(dateStr, {
+				id: existing?.id ?? `sday_${enrollment.id}_${dateStr}`,
+				enrollmentId: enrollment.id,
+				userId: learnerId,
+				calendarDate: dateStr,
+				sprintWeekNumber: computeSprintWeekNumber(enrollment, dateStr),
+				dayType: "exam_pause",
+				pauseStatus: "self_declared",
+				pauseReviewRequestId: null,
+				plannedTasks: [],
+				focusedMinutes: 0,
+				isActiveDay: false,
+				note: "Semester lab final exam",
+			});
+		}
+
+		// 4. Upcoming Pending Extended Pause Request (+14..+18 days)
+		const pendingStart = addCalendarDays(todayDhaka, 14);
+		const pendingEnd = addCalendarDays(todayDhaka, 18);
+		const pendingDates = enumerateCalendarDates(pendingStart, pendingEnd);
+		const pendingReq: ExtendedPauseRequestView = {
+			id: `rev_ep_pending_${learnerId}`,
+			requestType: "extended_pause",
+			status: "open",
+			enrollmentId: enrollment.id,
+			submittedByUserId: learnerId,
+			reason:
+				"Planned out-of-city family obligation with limited internet access for five consecutive days.",
+			pauseCategory: "family_emergency",
+			startDate: pendingStart,
+			endDate: pendingEnd,
+			requestedDays: pendingDates.length,
+			calendarDates: pendingDates,
+			doesNotExtendPassExpiry: true,
+			resolutionNote: null,
+			resolvedAt: null,
+			createdAt: daysAgo(1),
+			updatedAt: daysAgo(1),
+		};
+		for (const dateStr of pendingDates) {
+			const existing = dayMap.get(dateStr);
+			dayMap.set(dateStr, {
+				id: existing?.id ?? `sday_${enrollment.id}_${dateStr}`,
+				enrollmentId: enrollment.id,
+				userId: learnerId,
+				calendarDate: dateStr,
+				sprintWeekNumber: computeSprintWeekNumber(enrollment, dateStr),
+				dayType: "extended_pause",
+				pauseStatus: "pending_approval",
+				pauseReviewRequestId: pendingReq.id,
+				plannedTasks: [],
+				focusedMinutes: 0,
+				isActiveDay: false,
+			});
+		}
+
+		record.sprintDays = Array.from(dayMap.values()).sort((a, b) =>
+			a.calendarDate.localeCompare(b.calendarDate),
+		);
+		record.activityRecords = seeded.activityRecords;
+		record.extendedPauseRequests = [pendingReq, approvedReq, rejectedReq];
+
+		const streak = computeEnrollmentStreak({
+			enrollment,
+			sprintDaysList: record.sprintDays,
+			asOfDate: now,
+		});
+		enrollment.currentStreak = streak.currentStreak;
+		enrollment.longestStreak = Math.max(streak.longestStreak, 6);
+
+		record.payments = [
+			createSeedPayment({
+				id: `pay_pauses_${learnerId}`,
+				userId: learnerId,
+				enrollmentId: enrollment.id,
+				track,
+				provider: "nagad",
+				status: "completed",
+				createdAt: activatedAt,
+				settledAt: activatedAt,
+				batchPlacement: {
+					batchId: placement.batch.id,
+					batchCode: placement.batch.code,
+					batchName: placement.batch.name,
+					autoCreatedBatch: placement.autoCreatedBatch,
+					alreadyPlaced: placement.alreadyPlaced,
+				},
+			}),
+		];
+		return record;
+	}
+
+	// Expired 3-Month Pass with preserved Sprint history, report, scores & achievements
+	const expiredStartAt = daysAgo(105);
+	const expiredEndAt = daysAgo(15);
+	const placement = batchStore.placeEnrollmentInOpenBatch({
+		enrollmentId: enrollment.id,
+		careerTrackSlug: track.slug,
+		careerTrackName: track.title,
+		joinedAt: expiredStartAt,
+		now: new Date(expiredStartAt),
+	});
+
+	enrollment.accessTier = "paid_pass";
+	enrollment.status = "expired";
+	enrollment.passStartedAt = expiredStartAt;
+	enrollment.passExpiresAt = expiredEndAt;
+	enrollment.batchId = placement.batch.id;
+	enrollment.batchJoinedAt = expiredStartAt;
+	enrollment.xpTotal = 960;
+	enrollment.preMentorScore = 46;
+	enrollment.achievementsCount = 5;
+	enrollment.completedProInterviewsInPass = 1;
+	enrollment.longestStreak = 9;
+
+	const seeded = seedSprintWeeks({
+		enrollment,
+		track,
+		report: record.report,
+		weekNumbers: [1, 2],
+		cutoffActiveDate: toDhakaDateString(expiredEndAt),
+	});
+
+	record.sprintDays = seeded.sprintDays;
+	record.activityRecords = seeded.activityRecords;
+	const streak = computeEnrollmentStreak({
+		enrollment,
+		sprintDaysList: record.sprintDays,
+		asOfDate: now,
+	});
+	enrollment.currentStreak = streak.currentStreak;
+	enrollment.longestStreak = Math.max(streak.longestStreak, 9);
+
+	record.payments = [
+		createSeedPayment({
+			id: `pay_expired_${learnerId}`,
+			userId: learnerId,
+			enrollmentId: enrollment.id,
+			track,
+			provider: "bkash",
+			status: "completed",
+			createdAt: expiredStartAt,
+			settledAt: expiredStartAt,
+			batchPlacement: {
+				batchId: placement.batch.id,
+				batchCode: placement.batch.code,
+				batchName: placement.batch.name,
+				autoCreatedBatch: placement.autoCreatedBatch,
+				alreadyPlaced: placement.alreadyPlaced,
+			},
+		}),
+	];
+
+	return record;
 }

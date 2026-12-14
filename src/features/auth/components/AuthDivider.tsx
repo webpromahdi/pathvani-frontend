@@ -1,5 +1,7 @@
-import { FieldSeparator } from "@/components/ui/field"
+import { FieldSeparator } from "@/components/ui/field";
 
 export default function AuthDivider({ label = "or" }: { label?: string }) {
-  return <FieldSeparator className="my-1 text-xs uppercase">{label}</FieldSeparator>
+	return (
+		<FieldSeparator className="my-1 text-xs uppercase">{label}</FieldSeparator>
+	);
 }

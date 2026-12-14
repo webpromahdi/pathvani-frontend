@@ -1,65 +1,103 @@
-import type { CareerTrackSummary } from "@/types/career-track"
-import type { DiagnosticStatusSummary } from "@/types/diagnostic"
-import type { Enrollment } from "@/types/enrollment"
+import type { CareerTrackSummary } from "@/types/career-track";
+import type { DiagnosticStatusSummary } from "@/types/diagnostic";
+import type { Enrollment } from "@/types/enrollment";
+import type {
+	PreparationScoringSummary,
+	SprintWeekSummaryMetrics,
+	StreakComputationResult,
+} from "@/types/sprint";
+import type {
+	EnrollmentSubscriptionStatus,
+	LearnerBatchView,
+} from "@/types/subscription";
 
 export interface LearnerPersonalInfo {
-  phone?: string
-  city?: string
+	phone?: string;
+	city?: string;
 }
 
 export interface Learner {
-  id: string
-  fullName: string
-  email: string
-  emailVerified: boolean
-  provider: "password" | "google"
-  personal: LearnerPersonalInfo
+	id: string;
+	fullName: string;
+	email: string;
+	emailVerified: boolean;
+	provider: "password" | "google";
+	personal: LearnerPersonalInfo;
 }
 
 export type LearnerStage =
-  | "select_track"
-  | "profile"
-  | "cv"
-  | "diagnostic_ready"
-  | "diagnostic_in_progress"
-  | "diagnosed"
-  | "paid_active"
+	| "select_track"
+	| "profile"
+	| "cv"
+	| "diagnostic_ready"
+	| "diagnostic_in_progress"
+	| "diagnosed"
+	| "paid_new"
+	| "paid_active"
+	| "paid_expired";
 
 export interface SprintTaskPreview {
-  id: string
-  title: string
-  kind: "quest_mission" | "review" | "daily_quest" | "checkpoint"
-  skill: string
-  estimatedMinutes: number
-  completed: boolean
+	id: string;
+	title: string;
+	kind:
+		| "quest_mission"
+		| "targeted_review"
+		| "daily_quest"
+		| "chapter_checkpoint"
+		| "peer_interview"
+		| "mentor_interview";
+	skill: string;
+	estimatedMinutes: number;
+	completed: boolean;
+	availableInCurrentPhase: boolean;
 }
 
 export interface UpcomingActivityPreview {
-  id: string
-  title: string
-  detail: string
-  when: string
+	id: string;
+	title: string;
+	detail: string;
+	when: string;
 }
 
-/** Paid-learner progress evidence. Present only when mock scoring evidence exists. */
+/** Paid-learner progress evidence derived from Sprint, Activity, and Scoring services. */
 export interface LearnerProgress {
-  sprintWeek: number
-  xp: number
-  currentStreakDays: number
-  preMentorScore: { value: number; max: 60; evidence: string } | null
-  /** Final Readiness Score stays null until required professional assessments are completed. */
-  readinessScore: null
-  todaysSprint: SprintTaskPreview[]
-  upcoming: UpcomingActivityPreview[]
+	sprintWeek: number;
+	xp: number;
+	currentStreakDays: number;
+	longestStreakDays: number;
+	activeDaysCount: number;
+	preMentorScore: { value: number; max: 60; evidence: string } | null;
+	/** Final Readiness Score stays null until required professional assessments are completed. */
+	readinessScore: number | null;
+	weeklyMetrics: SprintWeekSummaryMetrics | null;
+	streak: StreakComputationResult | null;
+	scoringSummary: PreparationScoringSummary | null;
+	todayStatusLabel: string | null;
+	todaysSprint: SprintTaskPreview[];
+	upcoming: UpcomingActivityPreview[];
 }
 
 export interface LearnerJourney {
-  learner: Learner
-  stage: LearnerStage
-  enrollment: Enrollment | null
-  careerTrack: CareerTrackSummary | null
-  diagnostic: DiagnosticStatusSummary
-  progress: LearnerProgress | null
+	learner: Learner;
+	stage: LearnerStage;
+	enrollment: Enrollment | null;
+	careerTrack: CareerTrackSummary | null;
+	diagnostic: DiagnosticStatusSummary;
+	subscription: EnrollmentSubscriptionStatus | null;
+	batch: LearnerBatchView | null;
+	hasGeneratedSprint: boolean;
+	progress: LearnerProgress | null;
 }
 
-export type LearnerScenario = "new" | "onboarding" | "assessing" | "diagnosed_free" | "paid"
+export type LearnerScenario =
+	| "new"
+	| "onboarding"
+	| "assessing"
+	| "diagnosed_free"
+	| "payment_pending"
+	| "payment_failed"
+	| "payment_cancelled"
+	| "paid_new"
+	| "paid"
+	| "paid_pauses"
+	| "paid_expired";

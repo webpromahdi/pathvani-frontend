@@ -1,10 +1,10 @@
-import type { Metadata } from "next"
-import PricingView from "./pricing-view"
+import type { Metadata } from "next";
+import PricingView from "./pricing-view";
 
 export const metadata: Metadata = {
-  title: "Pricing",
-}
+	title: "Pricing",
+};
 
 export default function PricingPage() {
-  return <PricingView />
+	return <PricingView />;
 }

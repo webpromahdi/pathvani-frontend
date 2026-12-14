@@ -1,10 +1,10 @@
-import type { Metadata } from "next"
-import LearnerOverviewView from "./learner-overview-view"
+import type { Metadata } from "next";
+import LearnerOverviewView from "./learner-overview-view";
 
 export const metadata: Metadata = {
-  title: "Overview",
-}
+	title: "Overview",
+};
 
 export default function LearnerOverviewPage() {
-  return <LearnerOverviewView />
+	return <LearnerOverviewView />;
 }

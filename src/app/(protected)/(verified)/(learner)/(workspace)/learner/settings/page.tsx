@@ -1,16 +1,16 @@
-import { Suspense } from "react"
-import type { Metadata } from "next"
-import { LoadingState } from "@/components/shared/QueryState"
-import LearnerSettingsView from "./learner-settings-view"
+import type { Metadata } from "next";
+import { Suspense } from "react";
+import { LoadingState } from "@/components/shared/QueryState";
+import LearnerSettingsView from "./learner-settings-view";
 
 export const metadata: Metadata = {
-  title: "Settings",
-}
+	title: "Settings",
+};
 
 export default function LearnerSettingsPage() {
-  return (
-    <Suspense fallback={<LoadingState />}>
-      <LearnerSettingsView />
-    </Suspense>
-  )
+	return (
+		<Suspense fallback={<LoadingState />}>
+			<LearnerSettingsView />
+		</Suspense>
+	);
 }
