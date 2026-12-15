@@ -31,6 +31,19 @@ const kindLabels: Record<
 	mentor_interview: "Professional Mock Interview",
 };
 
+function getOverviewTaskHref(
+	task: LearnerProgress["todaysSprint"][number],
+): string | null {
+	if (!task.availableInCurrentPhase) return null;
+	if (task.referenceId) {
+		return `${LEARNER_ROUTES.careerQuestMission(task.referenceId)}?sprintTaskId=${encodeURIComponent(task.id)}`;
+	}
+	if (task.kind === "targeted_review") {
+		return LEARNER_ROUTES.careerQuestReview;
+	}
+	return LEARNER_ROUTES.careerQuest;
+}
+
 /** State D2: active 3-Month Pass learner with a generated Weekly Sprint. */
 export default function PaidLearnerOverview({
 	journey,
@@ -40,6 +53,10 @@ export default function PaidLearnerOverview({
 	progress: LearnerProgress;
 }) {
 	const nextTask = progress.todaysSprint.find((task) => !task.completed);
+	const nextTaskHref = nextTask ? getOverviewTaskHref(nextTask) : null;
+	const primaryContinueHref = progress.todayStatusLabel
+		? LEARNER_ROUTES.sprint
+		: (nextTaskHref ?? LEARNER_ROUTES.careerQuest);
 	const completedToday = progress.todaysSprint.filter(
 		(task) => task.completed,
 	).length;
@@ -69,13 +86,16 @@ export default function PaidLearnerOverview({
 							</span>
 						) : null}
 						{progress.xp > 0 ? (
-							<span className="inline-flex items-center gap-1.5 font-mono text-[13px] text-foreground">
+							<AppLink
+								href={LEARNER_ROUTES.achievements}
+								className="inline-flex items-center gap-1.5 font-mono text-[13px] text-foreground underline-offset-4 hover:text-primary hover:underline"
+							>
 								<SparklesIcon
 									className="size-4 text-primary"
 									aria-hidden="true"
 								/>
 								{progress.xp} XP
-							</span>
+							</AppLink>
 						) : null}
 						{subscription ? (
 							<span className="font-mono text-xs text-muted-foreground">
@@ -96,7 +116,7 @@ export default function PaidLearnerOverview({
 							? nextTask.title
 							: progress.todaysSprint.length > 0
 								? "Today's Sprint tasks are complete"
-								: "Open your weekly Sprint"
+								: "Continue your Career Quest"
 				}
 				description={
 					progress.todayStatusLabel ? (
@@ -107,13 +127,13 @@ export default function PaidLearnerOverview({
 							{nextTask.estimatedMinutes} min
 						</>
 					) : (
-						"Review your Monday–Sunday weekly planner, adjust your pace, or manage rest days."
+						"Continue with your next Career Quest mission, review weak concepts, or adjust your weekly Sprint."
 					)
 				}
 				actions={
 					<>
 						<Button asChild size="xl" className={onPrimaryButton}>
-							<AppLink href={LEARNER_ROUTES.sprint}>
+							<AppLink href={primaryContinueHref}>
 								Continue Preparation
 								<ArrowRightIcon data-icon="inline-end" />
 							</AppLink>
@@ -124,8 +144,16 @@ export default function PaidLearnerOverview({
 							size="xl"
 							className={onPrimaryOutlineButton}
 						>
-							<AppLink href={LEARNER_ROUTES.sprintSchedule}>
-								Manage Schedule
+							<AppLink
+								href={
+									primaryContinueHref === LEARNER_ROUTES.sprint
+										? LEARNER_ROUTES.sprintSchedule
+										: LEARNER_ROUTES.sprint
+								}
+							>
+								{primaryContinueHref === LEARNER_ROUTES.sprint
+									? "Manage Schedule"
+									: "Weekly Sprint"}
 							</AppLink>
 						</Button>
 					</>
@@ -195,42 +223,53 @@ export default function PaidLearnerOverview({
 						) : progress.todaysSprint.length > 0 ? (
 							<>
 								<ul className="divide-y border-y">
-									{progress.todaysSprint.map((task) => (
-										<li
-											key={task.id}
-											className="flex items-center gap-3 py-3.5"
-										>
-											{task.completed ? (
-												<CheckIcon
-													className="size-4 shrink-0 text-primary"
-													aria-label="Completed"
-												/>
-											) : (
-												<CircleIcon
-													className="size-4 shrink-0 text-muted-foreground"
-													aria-label="Scheduled"
-												/>
-											)}
-											<div className="min-w-0 flex-1">
-												<p
-													className={cn(
-														"truncate text-sm",
-														task.completed
-															? "text-muted-foreground line-through"
-															: "font-medium text-foreground",
-													)}
-												>
-													{task.title}
-												</p>
-												<p className="text-xs text-muted-foreground">
-													{kindLabels[task.kind]} · {task.skill}
-												</p>
-											</div>
-											<span className="shrink-0 font-mono text-xs text-muted-foreground">
-												{task.estimatedMinutes} min
-											</span>
-										</li>
-									))}
+									{progress.todaysSprint.map((task) => {
+										const href = getOverviewTaskHref(task);
+										return (
+											<li
+												key={task.id}
+												className="flex items-center gap-3 py-3.5"
+											>
+												{task.completed ? (
+													<CheckIcon
+														className="size-4 shrink-0 text-primary"
+														aria-label="Completed"
+													/>
+												) : (
+													<CircleIcon
+														className="size-4 shrink-0 text-muted-foreground"
+														aria-label="Scheduled"
+													/>
+												)}
+												<div className="min-w-0 flex-1">
+													<p
+														className={cn(
+															"truncate text-sm",
+															task.completed
+																? "text-muted-foreground line-through"
+																: "font-medium text-foreground",
+														)}
+													>
+														{task.title}
+													</p>
+													<p className="text-xs text-muted-foreground">
+														{kindLabels[task.kind]} · {task.skill}
+													</p>
+												</div>
+												<span className="shrink-0 font-mono text-xs text-muted-foreground">
+													{task.estimatedMinutes} min
+												</span>
+												{!task.completed && href ? (
+													<AppLink
+														href={href}
+														className="shrink-0 text-xs font-medium text-primary underline-offset-4 hover:underline"
+													>
+														Start
+													</AppLink>
+												) : null}
+											</li>
+										);
+									})}
 								</ul>
 								<p className="font-mono text-xs text-muted-foreground">
 									{completedToday} of {progress.todaysSprint.length} tasks
@@ -240,7 +279,7 @@ export default function PaidLearnerOverview({
 						) : (
 							<p className="border-y py-5 text-sm text-muted-foreground">
 								No tasks scheduled for today. Check your weekly Sprint planner
-								for upcoming study days.
+								or continue directly in Career Quest.
 							</p>
 						)}
 					</section>
@@ -251,9 +290,17 @@ export default function PaidLearnerOverview({
 						aria-labelledby="readiness-title"
 						className="flex flex-col gap-4"
 					>
-						<h2 id="readiness-title" className="text-base font-semibold">
-							Readiness summary
-						</h2>
+						<div className="flex items-baseline justify-between gap-3">
+							<h2 id="readiness-title" className="text-base font-semibold">
+								Readiness summary
+							</h2>
+							<AppLink
+								href={LEARNER_ROUTES.readiness}
+								className="text-[13px] font-medium text-primary underline-offset-4 hover:underline"
+							>
+								Full breakdown
+							</AppLink>
+						</div>
 						<dl className="flex flex-col divide-y border-y">
 							<div className="flex flex-col gap-1 py-4">
 								<dt className="text-sm text-muted-foreground">
@@ -263,7 +310,7 @@ export default function PaidLearnerOverview({
 									{progress.preMentorScore ? (
 										<>
 											<span className="font-mono text-3xl font-semibold text-foreground">
-												{progress.preMentorScore.value}
+												{progress.preMentorScore.value.toFixed(1)}
 											</span>
 											<span className="font-mono text-sm text-muted-foreground">
 												/ {progress.preMentorScore.max}
@@ -281,8 +328,8 @@ export default function PaidLearnerOverview({
 									</p>
 								) : (
 									<p className="text-xs/relaxed text-muted-foreground">
-										Updates from eligible independent Career Quest and
-										Checkpoint assessments once available.
+										Updates from eligible independent Career Quest and Chapter
+										Checkpoint assessments.
 									</p>
 								)}
 							</div>
@@ -290,14 +337,57 @@ export default function PaidLearnerOverview({
 								<dt className="text-sm text-muted-foreground">
 									Readiness Score
 								</dt>
-								<dd className="text-sm font-medium text-foreground">Pending</dd>
+								<dd className="flex items-baseline gap-1.5">
+									{progress.readinessScore !== null ? (
+										<>
+											<span className="font-mono text-2xl font-semibold text-foreground">
+												{progress.readinessScore.toFixed(1)}
+											</span>
+											<span className="font-mono text-xs text-muted-foreground">
+												/ 100
+											</span>
+										</>
+									) : (
+										<span className="text-sm font-medium text-foreground">
+											Pending
+										</span>
+									)}
+								</dd>
 								<p className="text-xs/relaxed text-muted-foreground">
-									Finalized only after eligible Professional Mock Interviews.
-									Sprint completion, Streak, and XP are tracked separately.
+									{progress.readinessScore !== null
+										? "Finalized with qualifying Professional Mock Interview evidence."
+										: "Finalized only after eligible Professional Mock Interviews. Sprint completion, Streak, and XP are tracked separately."}
 								</p>
 							</div>
 						</dl>
 					</section>
+
+					{progress.nextMilestone ? (
+						<section
+							aria-labelledby="next-milestone-title"
+							className="flex flex-col gap-2 border-l-2 border-primary bg-surface px-4 py-3.5"
+						>
+							<p
+								id="next-milestone-title"
+								className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground"
+							>
+								Next milestone
+							</p>
+							<p className="text-sm font-medium text-foreground">
+								{progress.nextMilestone.label}
+							</p>
+							<p className="text-xs/relaxed text-muted-foreground">
+								{progress.nextMilestone.detail}
+							</p>
+							<AppLink
+								href={progress.nextMilestone.href}
+								className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-primary underline-offset-4 hover:underline"
+							>
+								Inspect milestone
+								<ArrowRightIcon className="size-3" aria-hidden="true" />
+							</AppLink>
+						</section>
+					) : null}
 
 					{progress.upcoming.length > 0 ? (
 						<section
@@ -330,7 +420,25 @@ export default function PaidLearnerOverview({
 						</section>
 					) : null}
 
-					<div className="flex flex-wrap gap-x-6 gap-y-2 text-[13px]">
+					<div className="flex flex-wrap gap-x-5 gap-y-2 text-[13px]">
+						<AppLink
+							href={LEARNER_ROUTES.careerQuest}
+							className="font-medium text-primary underline-offset-4 hover:underline"
+						>
+							Career Quest
+						</AppLink>
+						<AppLink
+							href={LEARNER_ROUTES.skillMap}
+							className="font-medium text-primary underline-offset-4 hover:underline"
+						>
+							Skill Map
+						</AppLink>
+						<AppLink
+							href={LEARNER_ROUTES.achievements}
+							className="font-medium text-primary underline-offset-4 hover:underline"
+						>
+							Achievements
+						</AppLink>
 						<AppLink
 							href={LEARNER_ROUTES.report}
 							className="font-medium text-primary underline-offset-4 hover:underline"
@@ -345,12 +453,6 @@ export default function PaidLearnerOverview({
 							{subscription?.passExpiresAt
 								? ` (ends ${formatIsoTimestampInDhaka(subscription.passExpiresAt)})`
 								: ""}
-						</AppLink>
-						<AppLink
-							href={LEARNER_ROUTES.accountBatch}
-							className="font-medium text-primary underline-offset-4 hover:underline"
-						>
-							My Batch
 						</AppLink>
 					</div>
 				</div>

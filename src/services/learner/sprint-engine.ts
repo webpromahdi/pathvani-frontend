@@ -1,4 +1,8 @@
 import {
+	getDailyQuestForBatchAndDate,
+	getTrackMissions,
+} from "@/data/mocks/career-quest";
+import {
 	addCalendarDays,
 	computeSprintWeekNumber,
 	type DhakaWeekBounds,
@@ -747,30 +751,40 @@ export function buildDeterministicWeeklyPlan(
 		return `tsk_w${weekSeed}_${dateStr.replace(/-/g, "")}_${taskCounter}`;
 	};
 
+	const trackMissions = getTrackMissions(track.slug);
+	const standardMissions = trackMissions.filter(
+		(m) => m.missionType === "standard",
+	);
+	const checkpointMissions = trackMissions.filter(
+		(m) => m.missionType === "chapter_checkpoint",
+	);
+
 	// 1. Mandatory Chapter Checkpoint on the final study day of the week (never bypassed)
 	if (plannedDates.length > 0) {
 		const checkpointSkill =
 			prioritizedSkills[(weekSeed - 1) % Math.max(1, prioritizedSkills.length)];
-		const checkpointGroup =
-			track.curriculum.find((g) => g.id === checkpointSkill?.skillId) ??
-			track.curriculum[0];
-		const checkpointTopic =
-			checkpointGroup?.topics[
-				(weekSeed - 1) % Math.max(1, checkpointGroup.topics.length)
+		const matchedCheckpoint =
+			checkpointMissions.find((m) => m.skillId === checkpointSkill?.skillId) ??
+			checkpointMissions[
+				(weekSeed - 1) % Math.max(1, checkpointMissions.length)
 			];
 		const checkpointDate = plannedDates[plannedDates.length - 1];
 		if (checkpointDate) {
 			tasksByDate.get(checkpointDate)?.push({
 				id: nextTaskId(checkpointDate),
 				taskType: "chapter_checkpoint",
-				title: `Chapter Checkpoint: ${checkpointTopic?.title ?? checkpointSkill?.skillName ?? track.title}`,
-				skillName: checkpointSkill?.skillName ?? track.title,
-				conceptLabel: checkpointTopic?.concepts[0],
-				estimatedMinutes: 30,
+				title:
+					matchedCheckpoint?.title ??
+					`Chapter Checkpoint: ${checkpointSkill?.skillName ?? track.title}`,
+				skillName:
+					matchedCheckpoint?.skillName ??
+					checkpointSkill?.skillName ??
+					track.title,
+				conceptLabel: matchedCheckpoint?.chapterTitle,
+				estimatedMinutes: matchedCheckpoint?.estimatedMinutes ?? 8,
+				referenceId: matchedCheckpoint?.id,
 				completed: false,
-				availableInCurrentPhase: false,
-				availabilityNote:
-					"Chapter Checkpoints open in Phase 04 (Career Quest). Mandatory checkpoints remain preserved across schedule changes.",
+				availableInCurrentPhase: Boolean(matchedCheckpoint),
 			});
 		}
 	}
@@ -838,39 +852,35 @@ export function buildDeterministicWeeklyPlan(
 		)[0];
 		if (!targetDate) break;
 
-		const concept =
-			weakConcepts[
-				(reviewCursor + weekSeed - 1) % Math.max(1, weakConcepts.length)
-			];
 		const priority = priorities[reviewCursor % Math.max(1, priorities.length)];
 		const relatedSkill =
 			prioritizedSkills.find((s) => s.skillId === priority?.skillId) ??
 			prioritizedSkills[reviewCursor % Math.max(1, prioritizedSkills.length)];
+		const reviewMission =
+			standardMissions.find((m) => m.skillId === relatedSkill?.skillId) ??
+			standardMissions[
+				(reviewCursor + weekSeed - 1) % Math.max(1, standardMissions.length)
+			];
 		reviewCursor += 1;
 
 		tasksByDate.get(targetDate)?.push({
 			id: nextTaskId(targetDate),
 			taskType: "targeted_review",
-			title: concept
-				? `Targeted Review: ${concept}`
-				: `Targeted Review: ${priority?.title ?? relatedSkill?.skillName ?? "Core concepts"}`,
-			skillName: relatedSkill?.skillName ?? track.title,
-			conceptLabel: concept ?? priority?.title,
-			estimatedMinutes: 15,
+			title: reviewMission
+				? `Targeted Review: ${reviewMission.conceptName}`
+				: `Targeted Review: ${relatedSkill?.skillName ?? "Core concepts"}`,
+			skillName:
+				reviewMission?.skillName ?? relatedSkill?.skillName ?? track.title,
+			conceptLabel: reviewMission?.chapterTitle,
+			estimatedMinutes: reviewMission?.estimatedMinutes ?? 8,
+			referenceId: reviewMission?.id,
 			completed: false,
-			availableInCurrentPhase: false,
-			availabilityNote:
-				"Targeted Review Queue launches with Career Quest in Phase 04.",
+			availableInCurrentPhase: true,
 		});
 	}
 
 	// 5. Fill each planned day with Daily Quest (standard/intensive) and Quest Missions for weak skills
 	let skillCursor = weekSeed - 1;
-	const missionStyles = [
-		"Core Concept Mission",
-		"Applied Problem Challenge",
-		"Role Scenario Mission",
-	] as const;
 
 	for (let dayIdx = 0; dayIdx < plannedDates.length; dayIdx += 1) {
 		const dateStr = plannedDates[dayIdx];
@@ -880,31 +890,26 @@ export function buildDeterministicWeeklyPlan(
 		const makeQuestMission = (): PlannedTaskItem => {
 			const skill =
 				prioritizedSkills[skillCursor % Math.max(1, prioritizedSkills.length)];
-			const priority = priorities[skillCursor % Math.max(1, priorities.length)];
-			const concept =
-				skill?.concepts.find(
-					(c) =>
-						c.proficiency === "needs_improvement" ||
-						c.proficiency === "developing",
-				)?.concept ??
-				weakConcepts[skillCursor % Math.max(1, weakConcepts.length)];
-			const style =
-				missionStyles[(dayIdx + skillCursor) % missionStyles.length];
+			const skillPool = standardMissions.filter(
+				(m) => m.skillId === skill?.skillId,
+			);
+			const chosenMission =
+				skillPool[skillCursor % Math.max(1, skillPool.length)] ??
+				standardMissions[skillCursor % Math.max(1, standardMissions.length)];
 			skillCursor += 1;
 
 			return {
 				id: nextTaskId(dateStr),
 				taskType: "quest_mission",
-				title: priority
-					? `${style}: ${priority.title}`
-					: `${style}: ${skill?.skillName ?? track.title}`,
-				skillName: skill?.skillName ?? track.title,
-				conceptLabel: concept,
-				estimatedMinutes: missionMinutes,
+				title:
+					chosenMission?.title ??
+					`Core Concept Mission: ${skill?.skillName ?? track.title}`,
+				skillName: chosenMission?.skillName ?? skill?.skillName ?? track.title,
+				conceptLabel: chosenMission?.conceptName,
+				estimatedMinutes: chosenMission?.estimatedMinutes ?? missionMinutes,
+				referenceId: chosenMission?.id,
 				completed: false,
-				availableInCurrentPhase: false,
-				availabilityNote:
-					"Career Quest Missions open in Phase 04. Progress is only awarded after completing eligible missions.",
+				availableInCurrentPhase: Boolean(chosenMission),
 			};
 		};
 
@@ -918,16 +923,21 @@ export function buildDeterministicWeeklyPlan(
 			preferredPace !== "relaxed" &&
 			bucket.length < targetTasksPerDay
 		) {
+			const dqMission = getDailyQuestForBatchAndDate(
+				track.slug,
+				enrollment.batchId,
+				dateStr,
+			);
 			bucket.unshift({
 				id: nextTaskId(dateStr),
 				taskType: "daily_quest",
-				title: `Daily Quest · ${track.title}`,
-				skillName: "Mixed track review",
-				conceptLabel: "Batch daily challenge",
-				estimatedMinutes: 10,
+				title: dqMission.title,
+				skillName: dqMission.skillName,
+				conceptLabel: "5-minute Batch daily challenge",
+				estimatedMinutes: dqMission.estimatedMinutes,
+				referenceId: dqMission.id,
 				completed: false,
-				availableInCurrentPhase: false,
-				availabilityNote: "Daily Quests open with Career Quest in Phase 04.",
+				availableInCurrentPhase: true,
 			});
 		}
 

@@ -6,6 +6,11 @@ import {
 } from "@/services/learner/learner-store";
 import { generateSkillGapReport } from "@/services/learner/report-generator";
 import {
+	buildDiagnosticLedgerEntries,
+	buildInitialReviewQueueFromDiagnostic,
+} from "@/services/learner/review-queue-engine";
+import { buildScoringConfiguration } from "@/services/learner/scoring-engine";
+import {
 	findAssessment,
 	findTrack,
 	requireEnrollment,
@@ -144,7 +149,32 @@ export const diagnosticService = {
 					attempt,
 					completedAt,
 				);
-				learnerStore.write(user.id, { ...record, attempt, report });
+				const config = buildScoringConfiguration(record.scoringConfigMode);
+				const diagLedger = buildDiagnosticLedgerEntries({
+					enrollmentId: enrollment.id,
+					userId: user.id,
+					careerTrackSlug: enrollment.careerTrackSlug,
+					report,
+					configId: config.id,
+					configVersion: config.version,
+				});
+				const initialReviews = buildInitialReviewQueueFromDiagnostic({
+					careerTrackSlug: enrollment.careerTrackSlug,
+					report,
+				});
+				const existingIds = new Set(record.scoreLedger.map((e) => e.id));
+				const nextScoreLedger = [
+					...record.scoreLedger,
+					...diagLedger.filter((e) => !existingIds.has(e.id)),
+				];
+				learnerStore.write(user.id, {
+					...record,
+					attempt,
+					report,
+					scoreLedger: nextScoreLedger,
+					reviewQueue:
+						record.reviewQueue.length > 0 ? record.reviewQueue : initialReviews,
+				});
 				return report;
 			},
 			"Assessment submitted. Your Skill-Gap Report is ready.",

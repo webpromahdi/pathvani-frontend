@@ -1,11 +1,20 @@
 import { seededLearnerScenarios } from "@/data/mocks/learner-scenarios";
+import { scoringConfig } from "@/lib/learner-config";
 import { mockPersistence } from "@/lib/storage";
 import { apiFail } from "@/services/api-client";
 import { authService } from "@/services/auth-service";
 import { buildScenarioRecord } from "@/services/learner/scenario-builder";
+import type { MissionAttempt, ReviewQueueItem } from "@/types/career-quest";
 import type { DiagnosticAttempt, SkillGapReport } from "@/types/diagnostic";
 import type { Enrollment } from "@/types/enrollment";
 import type { LearnerPersonalInfo, LearnerProgress } from "@/types/learner";
+import type {
+	DailyScoreSnapshot,
+	PersistedAchievementRecord,
+	ScoreLedgerEntry,
+	ScoringWeightMode,
+	XPEvent,
+} from "@/types/scoring";
 import type {
 	ExtendedPauseRequestView,
 	PreparationActivityRecord,
@@ -28,6 +37,14 @@ export interface LearnerRecord {
 	sprintDays: StoredSprintDay[];
 	activityRecords: PreparationActivityRecord[];
 	extendedPauseRequests: ExtendedPauseRequestView[];
+	// Phase 04 — Career Quest, Scoring Engine, Append-Only Score Ledger, Review Queue & XP
+	missionAttempts: MissionAttempt[];
+	scoreLedger: ScoreLedgerEntry[];
+	reviewQueue: ReviewQueueItem[];
+	xpEvents: XPEvent[];
+	persistedAchievements: PersistedAchievementRecord[];
+	dailyScoreHistory: DailyScoreSnapshot[];
+	scoringConfigMode: ScoringWeightMode;
 	devFlags: {
 		failNextSubmission: boolean;
 		failNextPaymentHistory?: boolean;
@@ -47,11 +64,18 @@ export function emptyLearnerRecord(): LearnerRecord {
 		sprintDays: [],
 		activityRecords: [],
 		extendedPauseRequests: [],
+		missionAttempts: [],
+		scoreLedger: [],
+		reviewQueue: [],
+		xpEvents: [],
+		persistedAchievements: [],
+		dailyScoreHistory: [],
+		scoringConfigMode: scoringConfig.mode,
 		devFlags: { failNextSubmission: false, failNextPaymentHistory: false },
 	};
 }
 
-/** Normalizes older Phase 02 persisted records so Phase 03 fields are always defined. */
+/** Normalizes older Phase 02/03 persisted records so Phase 04 fields are always defined. */
 function normalizeRecord(raw: Partial<LearnerRecord>): LearnerRecord {
 	return {
 		personal: raw.personal ?? {},
@@ -67,6 +91,23 @@ function normalizeRecord(raw: Partial<LearnerRecord>): LearnerRecord {
 		extendedPauseRequests: Array.isArray(raw.extendedPauseRequests)
 			? raw.extendedPauseRequests
 			: [],
+		missionAttempts: Array.isArray(raw.missionAttempts)
+			? raw.missionAttempts
+			: [],
+		scoreLedger: Array.isArray(raw.scoreLedger) ? raw.scoreLedger : [],
+		reviewQueue: Array.isArray(raw.reviewQueue) ? raw.reviewQueue : [],
+		xpEvents: Array.isArray(raw.xpEvents) ? raw.xpEvents : [],
+		persistedAchievements: Array.isArray(raw.persistedAchievements)
+			? raw.persistedAchievements
+			: [],
+		dailyScoreHistory: Array.isArray(raw.dailyScoreHistory)
+			? raw.dailyScoreHistory
+			: [],
+		scoringConfigMode:
+			raw.scoringConfigMode === "full_45_15_40" ||
+			raw.scoringConfigMode === "pre_peer_60_0_40"
+				? raw.scoringConfigMode
+				: scoringConfig.mode,
 		devFlags: {
 			failNextSubmission: Boolean(raw.devFlags?.failNextSubmission),
 			failNextPaymentHistory: Boolean(raw.devFlags?.failNextPaymentHistory),
@@ -90,18 +131,19 @@ export const learnerStore = {
 			keyFor(learnerId),
 		);
 		if (stored) {
-			// Upgrade legacy Phase 02 seeded paid learner record that had no Phase 03 payment/sprint history
-			if (
+			// Upgrade legacy Phase 02/03 seeded paid learner records that lack Phase 04 quest/ledger history
+			const isLegacySeedWithoutPhase4 =
 				stored.enrollment?.accessTier === "paid_pass" &&
-				!Array.isArray(stored.payments) &&
-				!Array.isArray(stored.sprintDays)
-			) {
+				!Array.isArray(stored.scoreLedger) &&
+				!Array.isArray(stored.missionAttempts);
+
+			if (isLegacySeedWithoutPhase4) {
 				const seed = seededLearnerScenarios[learnerId];
 				if (seed) {
 					const upgraded = buildScenarioRecord(
 						seed.scenario,
 						learnerId,
-						stored.enrollment.careerTrackSlug || seed.careerTrackSlug,
+						stored.enrollment?.careerTrackSlug || seed.careerTrackSlug,
 					);
 					const merged: LearnerRecord = {
 						...upgraded,

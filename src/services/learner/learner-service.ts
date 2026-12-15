@@ -8,6 +8,7 @@ import {
 	hasActivePaidPass,
 	isPassExpired,
 } from "@/lib/learner-stage";
+import { LEARNER_ROUTES } from "@/lib/routes";
 import { apiFail, mockApi } from "@/services/api-client";
 import { authService } from "@/services/auth-service";
 import { batchStore } from "@/services/learner/batch-store";
@@ -17,6 +18,8 @@ import {
 	requireLearnerSession,
 } from "@/services/learner/learner-store";
 import { buildEnrollmentSubscriptionStatus } from "@/services/learner/payment-service";
+import { refreshReviewQueueStatuses } from "@/services/learner/review-queue-engine";
+import { computeFullScoringEvaluation } from "@/services/learner/scoring-engine";
 import { findAssessment, findTrack } from "@/services/learner/shared";
 import {
 	buildPreparationScoringSummary,
@@ -81,6 +84,49 @@ function deriveProgress(record: LearnerRecord): LearnerProgress | null {
 		streak,
 		asOfDate: now,
 	});
+	const refreshedReviews = refreshReviewQueueStatuses(
+		record.reviewQueue,
+		todayDhaka,
+	);
+	const fullScoring = computeFullScoringEvaluation({
+		enrollment,
+		sprintDays,
+		missionAttempts: record.missionAttempts,
+		scoreLedger: record.scoreLedger,
+		reviewQueue: refreshedReviews,
+		xpEvents: record.xpEvents,
+		persistedAchievements: record.persistedAchievements,
+		dailyHistory: record.dailyScoreHistory,
+		scoringConfigMode: record.scoringConfigMode,
+		asOfDate: now,
+	});
+	const { readiness, achievementsAndRoad } = fullScoring;
+	const hasAnyScoringEvidence =
+		readiness.mastery.assessedSkillsCount > 0 ||
+		readiness.consistency.totalLifetimeActiveDays > 0;
+	const syncedScoringSummary = {
+		...scoringSummary,
+		consistencyPercent:
+			readiness.consistency.plannedDaysCount > 0 ||
+			readiness.consistency.activeDaysInWindowCount > 0
+				? readiness.consistency.consistencyScore
+				: scoringSummary.consistencyPercent,
+		masteryPercent:
+			readiness.mastery.assessedSkillsCount > 0
+				? readiness.mastery.overallMastery
+				: null,
+		xpTotal: readiness.xpAndEngagement.xpTotal,
+		preMentorScore: hasAnyScoringEvidence
+			? {
+					value: readiness.scores.preMentorScore,
+					max: 60 as const,
+					evidence: `${readiness.config.label} · Mastery ${readiness.mastery.overallMastery.toFixed(0)}% & Consistency ${readiness.consistency.consistencyScore.toFixed(0)}%. Mock Interview unlock threshold: ${readiness.gates.mockInterviewGate.requiredPreMentorScore}/60 + required checkpoints.`,
+				}
+			: null,
+		readinessScore: readiness.scores.isCompleteReadinessScore
+			? readiness.scores.readinessScore
+			: null,
+	};
 
 	const todayView = weekDays.find((d) => d.calendarDate === todayDhaka) ?? null;
 
@@ -107,9 +153,33 @@ function deriveProgress(record: LearnerRecord): LearnerProgress | null {
 		kind: task.taskType,
 		skill: task.skillName,
 		estimatedMinutes: task.estimatedMinutes,
+		referenceId: task.referenceId,
 		completed: task.completed,
 		availableInCurrentPhase: task.availableInCurrentPhase,
 	}));
+
+	const dueReviewsCount = refreshedReviews.filter(
+		(r) => r.status === "due",
+	).length;
+	const nextMilestone = readiness.gates.mockInterviewUnlocked
+		? {
+				label: "Professional Mock Interview eligibility met",
+				detail:
+					"Your Pre-Mentor Score and required checkpoints qualify. Booking launches in an upcoming phase.",
+				href: LEARNER_ROUTES.readiness,
+			}
+		: readiness.mastery.requiredCheckpointsPassed <
+				readiness.mastery.requiredCheckpointsTotal
+			? {
+					label: `${readiness.mastery.requiredCheckpointsPassed}/${readiness.mastery.requiredCheckpointsTotal} required Chapter Checkpoints passed`,
+					detail: `Next Career Road milestone: ${achievementsAndRoad.nextMilestone?.title ?? achievementsAndRoad.currentTitle} (${achievementsAndRoad.nextMilestone ? `${achievementsAndRoad.nextMilestone.xpRequired - achievementsAndRoad.xpTotal} XP to go` : "reached"}).`,
+					href: LEARNER_ROUTES.careerQuest,
+				}
+			: {
+					label: `Reach ${readiness.gates.mockInterviewGate.requiredPreMentorScore}/60 Pre-Mentor Score`,
+					detail: `Currently ${readiness.scores.preMentorScore.toFixed(1)}/60 under ${readiness.config.label}.`,
+					href: LEARNER_ROUTES.readiness,
+				};
 
 	const upcoming: UpcomingActivityPreview[] = [];
 	if (hasActivePaidPass(enrollment, now)) {
@@ -156,18 +226,23 @@ function deriveProgress(record: LearnerRecord): LearnerProgress | null {
 
 	return {
 		sprintWeek: currentWeekBounds.sprintWeekNumber,
-		xp: scoringSummary.xpTotal,
+		xp: syncedScoringSummary.xpTotal,
 		currentStreakDays: streak.currentStreak,
 		longestStreakDays: streak.longestStreak,
-		activeDaysCount: scoringSummary.activePreparationDaysCount,
-		preMentorScore: scoringSummary.preMentorScore,
-		readinessScore: scoringSummary.readinessScore,
+		activeDaysCount: syncedScoringSummary.activePreparationDaysCount,
+		preMentorScore: syncedScoringSummary.preMentorScore,
+		readinessScore: syncedScoringSummary.readinessScore,
 		weeklyMetrics,
 		streak,
-		scoringSummary,
+		scoringSummary: syncedScoringSummary,
 		todayStatusLabel,
 		todaysSprint,
 		upcoming,
+		nextMilestone,
+		dueReviewsCount,
+		requiredCheckpointsPassed: readiness.mastery.requiredCheckpointsPassed,
+		requiredCheckpointsTotal: readiness.mastery.requiredCheckpointsTotal,
+		mockInterviewUnlocked: readiness.gates.mockInterviewUnlocked,
 	};
 }
 

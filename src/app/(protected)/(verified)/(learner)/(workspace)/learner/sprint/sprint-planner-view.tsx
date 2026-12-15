@@ -608,8 +608,10 @@ export default function SprintPlannerView() {
 						aria-hidden="true"
 					/>
 					Sprint completion, Active preparation days, Streak, Consistency,
-					Mastery, XP, and Readiness Score are tracked separately. Completing
-					Career Quest missions and interviews opens in upcoming phases.
+					Mastery, XP, and Readiness Score are tracked separately. Career Quest
+					missions, Chapter Checkpoints, Daily Quests, and Targeted Reviews sync
+					directly with your Sprint; Peer and Professional Mock Interviews open
+					in upcoming phases.
 				</p>
 			</footer>
 		</div>

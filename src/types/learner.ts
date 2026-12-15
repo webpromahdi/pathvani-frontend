@@ -48,6 +48,7 @@ export interface SprintTaskPreview {
 		| "mentor_interview";
 	skill: string;
 	estimatedMinutes: number;
+	referenceId?: string;
 	completed: boolean;
 	availableInCurrentPhase: boolean;
 }
@@ -75,6 +76,15 @@ export interface LearnerProgress {
 	todayStatusLabel: string | null;
 	todaysSprint: SprintTaskPreview[];
 	upcoming: UpcomingActivityPreview[];
+	nextMilestone?: {
+		label: string;
+		detail: string;
+		href: string;
+	} | null;
+	dueReviewsCount?: number;
+	requiredCheckpointsPassed?: number;
+	requiredCheckpointsTotal?: number;
+	mockInterviewUnlocked?: boolean;
 }
 
 export interface LearnerJourney {
@@ -100,4 +110,15 @@ export type LearnerScenario =
 	| "paid_new"
 	| "paid"
 	| "paid_pauses"
-	| "paid_expired";
+	| "paid_expired"
+	| "quest_in_progress"
+	| "quest_draft"
+	| "quest_assisted"
+	| "quest_independent"
+	| "quest_retry"
+	| "checkpoint_failed"
+	| "checkpoint_passed"
+	| "daily_quest_done"
+	| "review_due"
+	| "mock_eligible"
+	| "readiness_finalized";

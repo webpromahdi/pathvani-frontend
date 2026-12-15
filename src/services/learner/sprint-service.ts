@@ -18,6 +18,10 @@ import {
 	learnerStore,
 	requireLearnerSession,
 } from "@/services/learner/learner-store";
+import {
+	buildScoringConfiguration,
+	computeFullScoringEvaluation,
+} from "@/services/learner/scoring-engine";
 import { findTrack, requireEnrollment } from "@/services/learner/shared";
 import {
 	buildDeterministicWeeklyPlan,
@@ -93,13 +97,50 @@ function assembleSprintWeek(params: {
 		sprintDaysList: record.sprintDays,
 		asOfDate,
 	});
-	const scoringSummary = buildPreparationScoringSummary({
+	const baseScoringSummary = buildPreparationScoringSummary({
 		enrollment,
 		sprintDaysList: record.sprintDays,
 		weekMetrics: metrics,
 		streak,
 		asOfDate,
 	});
+	const fullScoring = computeFullScoringEvaluation({
+		enrollment,
+		sprintDays: record.sprintDays,
+		missionAttempts: record.missionAttempts,
+		scoreLedger: record.scoreLedger,
+		reviewQueue: record.reviewQueue,
+		xpEvents: record.xpEvents,
+		persistedAchievements: record.persistedAchievements,
+		dailyHistory: record.dailyScoreHistory,
+		scoringConfigMode: record.scoringConfigMode,
+		asOfDate,
+	});
+	const scoringSummary = {
+		...baseScoringSummary,
+		consistencyPercent:
+			fullScoring.readiness.consistency.plannedDaysCount > 0 ||
+			fullScoring.readiness.consistency.activeDaysInWindowCount > 0
+				? fullScoring.readiness.consistency.consistencyScore
+				: baseScoringSummary.consistencyPercent,
+		masteryPercent:
+			fullScoring.readiness.mastery.assessedSkillsCount > 0
+				? fullScoring.readiness.mastery.overallMastery
+				: null,
+		xpTotal: fullScoring.readiness.xpAndEngagement.xpTotal,
+		preMentorScore:
+			fullScoring.readiness.mastery.assessedSkillsCount > 0 ||
+			fullScoring.readiness.consistency.totalLifetimeActiveDays > 0
+				? {
+						value: fullScoring.readiness.scores.preMentorScore,
+						max: 60 as const,
+						evidence: `${fullScoring.readiness.config.label} · Mastery ${fullScoring.readiness.mastery.overallMastery.toFixed(0)}% & Consistency ${fullScoring.readiness.consistency.consistencyScore.toFixed(0)}%.`,
+					}
+				: null,
+		readinessScore: fullScoring.readiness.scores.isCompleteReadinessScore
+			? fullScoring.readiness.scores.readinessScore
+			: null,
+	};
 	const personalization = buildPersonalizationSummary({
 		enrollment,
 		track,
@@ -898,11 +939,53 @@ export const sprintService = {
 					recordedAt: now.toISOString(),
 				};
 
+				const nextScoreLedger = [...record.scoreLedger];
+				if (isActiveDay) {
+					const hasActiveLedgerToday = nextScoreLedger.some(
+						(e) =>
+							e.eventType === "active_day" &&
+							toDhakaDateString(e.createdAt) === targetDate,
+					);
+					if (!hasActiveLedgerToday) {
+						const cfg = buildScoringConfiguration(record.scoringConfigMode);
+						nextScoreLedger.push({
+							id: `led_active_${enrollment.id}_${targetDate}`,
+							enrollmentId: enrollment.id,
+							userId: user.id,
+							careerTrackSlug: enrollment.careerTrackSlug,
+							configId: cfg.id,
+							configVersion: cfg.version,
+							configType: "scoring_weights",
+							packId: null,
+							packVersion: null,
+							skillNodeId: null,
+							skillNodeName: null,
+							skillNodeType: null,
+							eventType: "active_day",
+							missionAttemptId: null,
+							scorecardId: null,
+							sprintDayId: updatedDay.id,
+							correctsEntryId: null,
+							isSuperseded: false,
+							normalizedScore: 100,
+							pointsDelta: 0,
+							evidence: {
+								summary: `Qualified active preparation day on ${targetDate} (${nextFocusedMinutes} focused min).`,
+								activityTitle: "Active Preparation Day",
+								isIndependent: true,
+								isScoringEligible: true,
+							},
+							createdAt: now.toISOString(),
+						});
+					}
+				}
+
 				learnerStore.write(user.id, {
 					...record,
 					enrollment: updatedEnrollment,
 					sprintDays: nextSprintDays,
 					activityRecords: [activityRecord, ...record.activityRecords],
+					scoreLedger: nextScoreLedger,
 				});
 
 				return {

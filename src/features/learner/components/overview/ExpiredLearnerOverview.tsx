@@ -84,13 +84,48 @@ export default function ExpiredLearnerOverview({
 								</AppLink>
 							</dd>
 						</div>
+						<div className="flex items-center justify-between gap-4 py-3.5">
+							<dt className="text-muted-foreground">Skill Map</dt>
+							<dd>
+								<AppLink
+									href={LEARNER_ROUTES.skillMap}
+									className="font-medium text-primary underline-offset-4 hover:underline"
+								>
+									View preserved proficiency
+								</AppLink>
+							</dd>
+						</div>
+						<div className="flex items-center justify-between gap-4 py-3.5">
+							<dt className="text-muted-foreground">
+								Readiness Score &amp; Ledger
+							</dt>
+							<dd>
+								<AppLink
+									href={LEARNER_ROUTES.readiness}
+									className="font-medium text-primary underline-offset-4 hover:underline"
+								>
+									View score history
+								</AppLink>
+							</dd>
+						</div>
+						<div className="flex items-center justify-between gap-4 py-3.5">
+							<dt className="text-muted-foreground">Achievements &amp; XP</dt>
+							<dd>
+								<AppLink
+									href={LEARNER_ROUTES.achievements}
+									className="font-medium text-primary underline-offset-4 hover:underline"
+								>
+									View earned milestones
+								</AppLink>
+							</dd>
+						</div>
 						{progress?.preMentorScore ? (
 							<div className="flex items-center justify-between gap-4 py-3.5">
 								<dt className="text-muted-foreground">
 									Preserved Pre-Mentor Score
 								</dt>
 								<dd className="font-mono font-medium text-foreground">
-									{progress.preMentorScore.value} /{" "}
+									{progress.preMentorScore.value.toFixed(1)} /{" "}
 									{progress.preMentorScore.max}
 								</dd>
 							</div>

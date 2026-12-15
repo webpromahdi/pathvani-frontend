@@ -151,6 +151,27 @@ export default function NewlyActivatedPaidOverview({
 					)}
 				</section>
 			</div>
+
+			<div className="flex flex-wrap gap-x-6 gap-y-2 border-t pt-6 text-[13px]">
+				<AppLink
+					href={LEARNER_ROUTES.careerQuest}
+					className="font-medium text-primary underline-offset-4 hover:underline"
+				>
+					Explore Career Quest
+				</AppLink>
+				<AppLink
+					href={LEARNER_ROUTES.skillMap}
+					className="font-medium text-primary underline-offset-4 hover:underline"
+				>
+					Skill Map
+				</AppLink>
+				<AppLink
+					href={LEARNER_ROUTES.readiness}
+					className="font-medium text-primary underline-offset-4 hover:underline"
+				>
+					Readiness Score
+				</AppLink>
+			</div>
 		</div>
 	);
 }

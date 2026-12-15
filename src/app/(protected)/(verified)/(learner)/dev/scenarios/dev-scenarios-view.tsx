@@ -18,14 +18,32 @@ import {
 	useSetFailNextPaymentHistory,
 	useSetFailNextSubmission,
 } from "@/features/learner/hooks/use-learner-mutations";
+import { useLearnerJourney } from "@/features/learner/hooks/use-learner-queries";
+import {
+	useReadinessSummary,
+	useSetScoringConfigMode,
+} from "@/features/scoring/hooks/use-scoring";
+import { SCORING_WEIGHT_PRESETS, scoringConfig } from "@/lib/learner-config";
 import { LEARNER_ROUTES } from "@/lib/routes";
 import type { LearnerScenario } from "@/types/learner";
+import type { ScoringWeightMode } from "@/types/scoring";
 
 const DESTINATION_BY_SCENARIO: Partial<Record<LearnerScenario, string>> = {
 	payment_pending: LEARNER_ROUTES.accountPayments,
 	payment_failed: LEARNER_ROUTES.accountPayments,
 	payment_cancelled: LEARNER_ROUTES.accountPayments,
 	paid_pauses: LEARNER_ROUTES.sprintPauses,
+	quest_in_progress: LEARNER_ROUTES.careerQuest,
+	quest_draft: LEARNER_ROUTES.careerQuest,
+	quest_assisted: LEARNER_ROUTES.careerQuest,
+	quest_independent: LEARNER_ROUTES.skillMap,
+	quest_retry: LEARNER_ROUTES.careerQuest,
+	checkpoint_failed: LEARNER_ROUTES.careerQuest,
+	checkpoint_passed: LEARNER_ROUTES.skillMap,
+	daily_quest_done: LEARNER_ROUTES.careerQuest,
+	review_due: LEARNER_ROUTES.careerQuestReview,
+	mock_eligible: LEARNER_ROUTES.readiness,
+	readiness_finalized: LEARNER_ROUTES.readiness,
 };
 
 /** DEVELOPMENT ONLY. Not linked from product navigation. */
@@ -34,9 +52,15 @@ export default function DevScenariosView() {
 	const apply = useApplyScenario();
 	const setFailSubmission = useSetFailNextSubmission();
 	const setFailPaymentHistory = useSetFailNextPaymentHistory();
+	const journey = useLearnerJourney();
+	const setScoringMode = useSetScoringConfigMode();
+	const readiness = useReadinessSummary(5, Boolean(journey.data?.enrollment));
 	const [track, setTrack] = useState(careerTracks[0]?.slug ?? "");
 	const [failNextSubmission, setFailNextSubmissionState] = useState(false);
 	const [failNextPayments, setFailNextPaymentsState] = useState(false);
+
+	const activeScoringMode: ScoringWeightMode =
+		readiness.data?.config.mode ?? "pre_peer_60_0_40";
 
 	const allScenarios = Object.keys(scenarioDescriptions) as LearnerScenario[];
 	const foundationScenarios = allScenarios.filter(
@@ -44,6 +68,9 @@ export default function DevScenariosView() {
 	);
 	const phase3Scenarios = allScenarios.filter(
 		(s) => scenarioDescriptions[s].group === "phase3",
+	);
+	const phase4Scenarios = allScenarios.filter(
+		(s) => scenarioDescriptions[s].group === "phase4",
 	);
 
 	const onApply = (scenario: LearnerScenario, targetHref?: string) =>
@@ -115,6 +142,113 @@ export default function DevScenariosView() {
 							</div>
 						))}
 					</RadioGroup>
+				</section>
+
+				<section
+					aria-labelledby="scoring-config-title"
+					className="flex flex-col gap-3"
+				>
+					<h2 id="scoring-config-title" className="text-base font-semibold">
+						Active Scoring Configuration
+					</h2>
+					<div className="border bg-background p-4">
+						<RadioGroup
+							value={activeScoringMode}
+							onValueChange={(value) => {
+								const mode = value as ScoringWeightMode;
+								setScoringMode.mutate(mode, {
+									onSuccess: () =>
+										toast.success(
+											`Scoring config switched to ${SCORING_WEIGHT_PRESETS[mode].label}`,
+										),
+									onError: (error) => toast.error(getErrorMessage(error)),
+								});
+							}}
+							className="flex flex-col gap-3"
+						>
+							{(
+								Object.entries(SCORING_WEIGHT_PRESETS) as [
+									ScoringWeightMode,
+									(typeof SCORING_WEIGHT_PRESETS)[ScoringWeightMode],
+								][]
+							).map(([modeKey, preset]) => (
+								<div key={modeKey} className="flex items-start gap-2.5">
+									<RadioGroupItem
+										id={`dev-scoring-${modeKey}`}
+										value={modeKey}
+										disabled={setScoringMode.isPending}
+										className="mt-0.5"
+									/>
+									<Label
+										htmlFor={`dev-scoring-${modeKey}`}
+										className="flex flex-col gap-0.5 font-normal"
+									>
+										<span className="text-sm font-medium text-foreground">
+											{preset.label}
+										</span>
+										<span className="font-mono text-xs text-muted-foreground">
+											Practice {preset.practiceWeight} (Mastery{" "}
+											{Math.round(scoringConfig.practiceInternal.mastery * 100)}
+											% / Consistency{" "}
+											{Math.round(
+												scoringConfig.practiceInternal.consistency * 100,
+											)}
+											%) · Peer {preset.peerWeight} · Mentor{" "}
+											{preset.mentorWeight} · v{preset.configVersion}
+										</span>
+									</Label>
+								</div>
+							))}
+						</RadioGroup>
+					</div>
+				</section>
+
+				<section
+					aria-labelledby="phase4-scenario-title"
+					className="flex flex-col gap-3"
+				>
+					<h2 id="phase4-scenario-title" className="text-base font-semibold">
+						Phase 04 · Career Quest, Skill Map, Readiness &amp; Achievements
+					</h2>
+					<ul className="divide-y border bg-background">
+						{phase4Scenarios.map((scenario) => (
+							<li
+								key={scenario}
+								className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+							>
+								<div>
+									<p className="text-sm font-medium text-foreground">
+										{scenarioDescriptions[scenario].label}
+									</p>
+									<p className="text-[13px] text-muted-foreground">
+										{scenarioDescriptions[scenario].description}
+									</p>
+								</div>
+								<div className="flex shrink-0 gap-2">
+									<Button
+										variant="outline"
+										size="lg"
+										className="h-9 text-[13px]"
+										disabled={apply.isPending}
+										onClick={() => onApply(scenario, LEARNER_ROUTES.home)}
+									>
+										Apply
+									</Button>
+									{DESTINATION_BY_SCENARIO[scenario] ? (
+										<Button
+											variant="ghost"
+											size="lg"
+											className="h-9 text-[13px]"
+											disabled={apply.isPending}
+											onClick={() => onApply(scenario)}
+										>
+											Open Screen
+										</Button>
+									) : null}
+								</div>
+							</li>
+						))}
+					</ul>
 				</section>
 
 				<section

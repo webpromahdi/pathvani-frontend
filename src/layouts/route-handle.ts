@@ -32,6 +32,30 @@ const LEARNER_ROUTE_HANDLES: Record<string, RouteHandle> = {
 		title: "Rest Days and Pauses",
 		crumbs: [{ label: "Sprint", href: LEARNER_ROUTES.sprint }],
 	},
+	[LEARNER_ROUTES.careerQuest]: {
+		title: "Career Quest",
+		crumbs: [{ label: "Preparation" }],
+	},
+	[LEARNER_ROUTES.careerQuestReview]: {
+		title: "Targeted Review Queue",
+		crumbs: [{ label: "Career Quest", href: LEARNER_ROUTES.careerQuest }],
+	},
+	[LEARNER_ROUTES.skillMap]: {
+		title: "Skill Map",
+		crumbs: [{ label: "Preparation" }],
+	},
+	[LEARNER_ROUTES.readiness]: {
+		title: "Readiness Score",
+		crumbs: [{ label: "My Progress" }],
+	},
+	[LEARNER_ROUTES.readinessLedger]: {
+		title: "Score Ledger",
+		crumbs: [{ label: "Readiness Score", href: LEARNER_ROUTES.readiness }],
+	},
+	[LEARNER_ROUTES.achievements]: {
+		title: "Achievements & Career Road",
+		crumbs: [{ label: "My Progress" }],
+	},
 	[LEARNER_ROUTES.account]: {
 		title: "Account and Pass",
 		crumbs: [{ label: "Account" }],
@@ -55,5 +79,20 @@ export function getLearnerRouteHandle(pathname: string): RouteHandle {
 		pathname.endsWith("/") && pathname.length > 1
 			? pathname.slice(0, -1)
 			: pathname;
-	return LEARNER_ROUTE_HANDLES[normalized] ?? { title: "Overview", crumbs: [] };
+	if (LEARNER_ROUTE_HANDLES[normalized]) {
+		return LEARNER_ROUTE_HANDLES[normalized];
+	}
+	if (normalized.startsWith(`${LEARNER_ROUTES.careerQuest}/skills/`)) {
+		return {
+			title: "Skill Pathway",
+			crumbs: [{ label: "Career Quest", href: LEARNER_ROUTES.careerQuest }],
+		};
+	}
+	if (normalized.startsWith(`${LEARNER_ROUTES.careerQuest}/chapters/`)) {
+		return {
+			title: "Chapter Pathway",
+			crumbs: [{ label: "Career Quest", href: LEARNER_ROUTES.careerQuest }],
+		};
+	}
+	return { title: "Overview", crumbs: [] };
 }

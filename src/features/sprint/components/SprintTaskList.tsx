@@ -1,12 +1,14 @@
 "use client";
 
 import {
+	ArrowRightIcon,
 	CheckCircle2Icon,
 	CircleIcon,
 	ClockIcon,
 	LockIcon,
 } from "lucide-react";
 import { useState } from "react";
+import AppLink from "@/components/shared/AppLink";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,6 +19,7 @@ import {
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { getTaskTypeLabel } from "@/features/sprint/lib/sprint-labels";
+import { LEARNER_ROUTES } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 import type { PlannedTaskItem } from "@/types/sprint";
 
@@ -25,10 +28,34 @@ type SprintTaskListProps = {
 	isReadOnly: boolean;
 };
 
+function getSprintTaskHref(task: PlannedTaskItem): string | null {
+	if (!task.availableInCurrentPhase) return null;
+	if (task.referenceId) {
+		return `${LEARNER_ROUTES.careerQuestMission(task.referenceId)}?sprintTaskId=${encodeURIComponent(task.id)}`;
+	}
+	if (task.taskType === "targeted_review") {
+		return LEARNER_ROUTES.careerQuestReview;
+	}
+	return LEARNER_ROUTES.careerQuest;
+}
+
+function getSprintTaskActionLabel(task: PlannedTaskItem): string {
+	switch (task.taskType) {
+		case "chapter_checkpoint":
+			return "Start Checkpoint";
+		case "daily_quest":
+			return "Start Daily Quest";
+		case "targeted_review":
+			return "Start Review";
+		default:
+			return "Start Mission";
+	}
+}
+
 /**
  * Clean vertical task list separated by subtle dividers (never card-per-task).
- * Future-phase activities show clear unavailable states instead of broken routes
- * and never award progress for clicking unfinished activities.
+ * Active Career Quest activities launch directly into the shared Quest Mission
+ * player; future-phase interview modules show an explicit unavailable state.
  */
 export default function SprintTaskList({
 	tasks,
@@ -41,6 +68,11 @@ export default function SprintTaskList({
 			<ul className="divide-y border-y">
 				{tasks.map((task) => {
 					const typeLabel = getTaskTypeLabel(task.taskType);
+					const taskHref = getSprintTaskHref(task);
+					const revisitHref =
+						task.availableInCurrentPhase && task.referenceId
+							? LEARNER_ROUTES.careerQuestMission(task.referenceId)
+							: null;
 					return (
 						<li
 							key={task.id}
@@ -93,13 +125,39 @@ export default function SprintTaskList({
 								</span>
 
 								{task.completed ? (
-									<span className="font-mono text-xs font-medium text-success">
-										Completed
-									</span>
+									<div className="flex items-center gap-3">
+										<span className="font-mono text-xs font-medium text-success">
+											Completed
+										</span>
+										{!isReadOnly && revisitHref ? (
+											<AppLink
+												href={revisitHref}
+												className="text-xs font-medium text-primary underline-offset-4 hover:underline"
+											>
+												Review
+											</AppLink>
+										) : null}
+									</div>
 								) : isReadOnly ? (
 									<span className="font-mono text-xs text-muted-foreground">
 										Read-only
 									</span>
+								) : taskHref ? (
+									<Button
+										asChild
+										variant={
+											task.taskType === "chapter_checkpoint"
+												? "default"
+												: "outline"
+										}
+										size="sm"
+										className="gap-1.5 text-xs"
+									>
+										<AppLink href={taskHref}>
+											{getSprintTaskActionLabel(task)}
+											<ArrowRightIcon className="size-3" aria-hidden="true" />
+										</AppLink>
+									</Button>
 								) : (
 									<Button
 										type="button"

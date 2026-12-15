@@ -13,9 +13,14 @@ import {
 	getDhakaWeekBoundsForWeekNumber,
 	toDhakaDateString,
 } from "@/lib/dhaka-date";
-import { cvUploadConfig, subscriptionPlanConfig } from "@/lib/learner-config";
+import {
+	cvUploadConfig,
+	scoringConfig,
+	subscriptionPlanConfig,
+} from "@/lib/learner-config";
 import { batchStore } from "@/services/learner/batch-store";
 import type { LearnerRecord } from "@/services/learner/learner-store";
+import { hydratePhase4ScenarioState } from "@/services/learner/phase4-scenario-seeder";
 import { generateSkillGapReport } from "@/services/learner/report-generator";
 import {
 	buildDeterministicWeeklyPlan,
@@ -337,6 +342,13 @@ export function buildScenarioRecord(
 		sprintDays: [],
 		activityRecords: [],
 		extendedPauseRequests: [],
+		missionAttempts: [],
+		scoreLedger: [],
+		reviewQueue: [],
+		xpEvents: [],
+		persistedAchievements: [],
+		dailyScoreHistory: [],
+		scoringConfigMode: scoringConfig.mode,
 		devFlags: { failNextSubmission: false, failNextPaymentHistory: false },
 	};
 	if (scenario === "new") return record;
@@ -403,7 +415,9 @@ export function buildScenarioRecord(
 		completedAt,
 	);
 
-	if (scenario === "diagnosed_free") return record;
+	if (scenario === "diagnosed_free") {
+		return hydratePhase4ScenarioState(record, scenario);
+	}
 
 	if (scenario === "payment_pending") {
 		record.payments = [
@@ -417,7 +431,7 @@ export function buildScenarioRecord(
 				createdAt: new Date(Date.now() - 8 * 60 * 1000).toISOString(),
 			}),
 		];
-		return record;
+		return hydratePhase4ScenarioState(record, scenario);
 	}
 
 	if (scenario === "payment_failed") {
@@ -434,7 +448,7 @@ export function buildScenarioRecord(
 					"Sandbox payment authorization failed. No pass was activated.",
 			}),
 		];
-		return record;
+		return hydratePhase4ScenarioState(record, scenario);
 	}
 
 	if (scenario === "payment_cancelled") {
@@ -451,7 +465,7 @@ export function buildScenarioRecord(
 				failureReason: "Sandbox payment was cancelled before completion.",
 			}),
 		];
-		return record;
+		return hydratePhase4ScenarioState(record, scenario);
 	}
 
 	const now = new Date();
@@ -499,12 +513,30 @@ export function buildScenarioRecord(
 				},
 			}),
 		];
-		return record;
+		return hydratePhase4ScenarioState(record, scenario, now);
 	}
 
-	// Active paid pass with Sprint history (Week 1 historical + Week 2 current)
-	if (scenario === "paid") {
-		const activatedAt = daysAgo(9);
+	// Active paid pass with Sprint history (also base for all Phase 04 active scenarios)
+	const isActivePhase4Scenario =
+		scenario === "paid" ||
+		scenario === "quest_in_progress" ||
+		scenario === "quest_draft" ||
+		scenario === "quest_assisted" ||
+		scenario === "quest_independent" ||
+		scenario === "quest_retry" ||
+		scenario === "checkpoint_failed" ||
+		scenario === "checkpoint_passed" ||
+		scenario === "daily_quest_done" ||
+		scenario === "review_due" ||
+		scenario === "mock_eligible" ||
+		scenario === "readiness_finalized";
+
+	if (isActivePhase4Scenario) {
+		const activatedDays =
+			scenario === "mock_eligible" || scenario === "readiness_finalized"
+				? 18
+				: 9;
+		const activatedAt = daysAgo(activatedDays);
 		const placement = batchStore.placeEnrollmentInOpenBatch({
 			enrollmentId: enrollment.id,
 			careerTrackSlug: track.slug,
@@ -516,12 +548,9 @@ export function buildScenarioRecord(
 		enrollment.accessTier = "paid_pass";
 		enrollment.status = "active";
 		enrollment.passStartedAt = activatedAt;
-		enrollment.passExpiresAt = daysFromNow(PASS_DURATION_DAYS - 9);
+		enrollment.passExpiresAt = daysFromNow(PASS_DURATION_DAYS - activatedDays);
 		enrollment.batchId = placement.batch.id;
 		enrollment.batchJoinedAt = activatedAt;
-		enrollment.xpTotal = 420;
-		enrollment.preMentorScore = 34;
-		enrollment.achievementsCount = 3;
 
 		const currentWeekNum = computeSprintWeekNumber(enrollment, todayDhaka);
 		const weeksToSeed = Array.from(
@@ -568,7 +597,7 @@ export function buildScenarioRecord(
 				},
 			}),
 		];
-		return record;
+		return hydratePhase4ScenarioState(record, scenario, now);
 	}
 
 	// Active paid pass with self-declared pauses + approved, pending, and rejected extended pause requests
@@ -790,7 +819,7 @@ export function buildScenarioRecord(
 				},
 			}),
 		];
-		return record;
+		return hydratePhase4ScenarioState(record, scenario, now);
 	}
 
 	// Expired 3-Month Pass with preserved Sprint history, report, scores & achievements
@@ -854,5 +883,5 @@ export function buildScenarioRecord(
 		}),
 	];
 
-	return record;
+	return hydratePhase4ScenarioState(record, scenario, now);
 }

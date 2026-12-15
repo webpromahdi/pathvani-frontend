@@ -31,6 +31,26 @@ export const learnerKeys = {
 		["learner", learnerId, "pauses", "summary"] as const,
 	extendedPauses: (learnerId: string) =>
 		["learner", learnerId, "pauses", "extended"] as const,
+	careerQuestOverview: (learnerId: string) =>
+		["learner", learnerId, "career-quest", "overview"] as const,
+	careerQuestSkill: (learnerId: string, skillId: string) =>
+		["learner", learnerId, "career-quest", "skill", skillId] as const,
+	careerQuestChapter: (learnerId: string, chapterId: string) =>
+		["learner", learnerId, "career-quest", "chapter", chapterId] as const,
+	careerQuestMission: (learnerId: string, missionId: string) =>
+		["learner", learnerId, "career-quest", "mission", missionId] as const,
+	careerQuestReview: (learnerId: string) =>
+		["learner", learnerId, "career-quest", "review"] as const,
+	dailyQuest: (learnerId: string) =>
+		["learner", learnerId, "career-quest", "daily"] as const,
+	skillMap: (learnerId: string) =>
+		["learner", learnerId, "scoring", "skill-map"] as const,
+	readiness: (learnerId: string, historyLimit = 30) =>
+		["learner", learnerId, "scoring", "readiness", historyLimit] as const,
+	scoreLedger: (learnerId: string, filters?: object) =>
+		["learner", learnerId, "scoring", "ledger", filters ?? {}] as const,
+	achievements: (learnerId: string) =>
+		["learner", learnerId, "scoring", "achievements"] as const,
 };
 
 export function useLearnerId() {

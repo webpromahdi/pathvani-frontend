@@ -12,6 +12,18 @@ export const LEARNER_ROUTES = {
 	sprint: "/learner/sprint",
 	sprintSchedule: "/learner/sprint/schedule",
 	sprintPauses: "/learner/sprint/pauses",
+	careerQuest: "/learner/career-quest",
+	careerQuestSkill: (skillId: string) =>
+		`/learner/career-quest/skills/${skillId}`,
+	careerQuestChapter: (chapterId: string) =>
+		`/learner/career-quest/chapters/${chapterId}`,
+	careerQuestMission: (missionId: string) =>
+		`/learner/career-quest/missions/${missionId}`,
+	careerQuestReview: "/learner/career-quest/review",
+	skillMap: "/learner/skill-map",
+	readiness: "/learner/readiness",
+	readinessLedger: "/learner/readiness/ledger",
+	achievements: "/learner/achievements",
 	account: "/learner/account",
 	accountPayments: "/learner/account/payments",
 	accountBatch: "/learner/account/batch",
