@@ -2,6 +2,43 @@
 
 import { useEffect } from "react";
 
+/** Extracts the target element ID from a hash href such as `/#faq` or `#faq`. */
+export function getHashFromHref(href: string): string | null {
+	const hashIndex = href.indexOf("#");
+	if (hashIndex === -1) return null;
+	const raw = href.slice(hashIndex + 1);
+	if (!raw) return null;
+	try {
+		return decodeURIComponent(raw);
+	} catch {
+		return raw;
+	}
+}
+
+/** Smoothly scrolls to a section by ID while respecting reduced-motion preferences. */
+export function scrollToHashTarget(
+	id: string,
+	options?: { updateHistory?: boolean },
+): boolean {
+	if (typeof window === "undefined") return false;
+	const target = document.getElementById(id);
+	if (!target) return false;
+	const prefersReducedMotion = window.matchMedia(
+		"(prefers-reduced-motion: reduce)",
+	).matches;
+	if (options?.updateHistory) {
+		const nextHash = `#${encodeURIComponent(id)}`;
+		if (window.location.hash !== nextHash) {
+			window.history.pushState(null, "", nextHash);
+		}
+	}
+	target.scrollIntoView({
+		behavior: prefersReducedMotion ? "auto" : "smooth",
+		block: "start",
+	});
+	return true;
+}
+
 /** Scrolls to the hash target after navigation, or to the top for new pages. */
 export function useScrollToHash(pathname: string) {
 	useEffect(() => {
@@ -15,10 +52,23 @@ export function useScrollToHash(pathname: string) {
 			});
 			return;
 		}
-		const id = decodeURIComponent(hash.slice(1));
+		const id = getHashFromHref(hash);
+		if (!id) return;
 		const frame = window.requestAnimationFrame(() => {
-			document.getElementById(id)?.scrollIntoView({ block: "start" });
+			scrollToHashTarget(id);
 		});
 		return () => window.cancelAnimationFrame(frame);
 	}, [pathname]);
+
+	useEffect(() => {
+		if (typeof window === "undefined") return;
+		const handleHashChange = () => {
+			const id = getHashFromHref(window.location.hash);
+			if (id) {
+				scrollToHashTarget(id);
+			}
+		};
+		window.addEventListener("hashchange", handleHashChange);
+		return () => window.removeEventListener("hashchange", handleHashChange);
+	}, []);
 }

@@ -1,21 +1,21 @@
 import {
+	CalendarRangeIcon,
+	LaptopIcon,
 	type LucideIcon,
 	ShieldCheckIcon,
-	SparklesIcon,
-	UsersIcon,
 } from "lucide-react";
 import Image from "next/image";
-import SectionHeading from "@/components/shared/SectionHeading";
+import Eyebrow from "@/components/shared/Eyebrow";
 
 type Benefit = {
 	title: string;
 	description: string;
-	icon: "sparkles" | "users" | "shield-check";
+	icon: "calendar-range" | "laptop" | "shield-check";
 };
 
 const icons: Record<Benefit["icon"], LucideIcon> = {
-	sparkles: SparklesIcon,
-	users: UsersIcon,
+	"calendar-range": CalendarRangeIcon,
+	laptop: LaptopIcon,
 	"shield-check": ShieldCheckIcon,
 };
 
@@ -28,38 +28,40 @@ export default function WhyPathvaniSection({
 		<section
 			id="features"
 			aria-labelledby="why-title"
-			className="scroll-mt-20 border-t bg-surface py-20 sm:py-24 lg:py-32"
+			className="scroll-mt-20 border-t bg-surface py-16 sm:py-20 lg:py-24"
 		>
-			<div className="container-site grid items-center gap-12 lg:grid-cols-2 lg:gap-20">
-				<div className="relative aspect-[4/3] w-full overflow-hidden border bg-background lg:aspect-[4/5]">
+			<div className="container-site grid items-center gap-10 lg:grid-cols-12 lg:gap-16">
+				<div className="relative aspect-[4/3] w-full overflow-hidden border border-border/80 bg-background lg:col-span-6">
 					<Image
 						src="/why-pathvani.png"
 						alt="Learner discussing career preparation with an industry mentor"
 						fill
 						sizes="(max-width: 1024px) 100vw, 50vw"
-						className="object-cover object-center"
+						className="object-cover object-[center_35%]"
 					/>
 				</div>
-				<div className="flex flex-col gap-10">
-					<SectionHeading
+
+				<div className="flex flex-col lg:col-span-6">
+					<Eyebrow>Why Pathvani</Eyebrow>
+					<h2
 						id="why-title"
-						eyebrow="Why Pathvani"
-						title="More than learning. Real preparation."
-						description="Courses teach concepts. Pathvani prepares you for the moment that matters: demonstrating your skills to the people who hire."
-					/>
-					<ul className="divide-y border-y">
+						className="mt-3 scroll-mt-24 text-section font-semibold text-balance text-foreground"
+					>
+						More than learning. Real preparation.
+					</h2>
+					<ul className="mt-8 divide-y divide-border border-t border-border">
 						{benefits.map((benefit) => {
 							const Icon = icons[benefit.icon];
 							return (
-								<li key={benefit.title} className="flex gap-4 py-5">
-									<span className="flex size-10 shrink-0 items-center justify-center bg-secondary text-primary">
+								<li key={benefit.title} className="flex items-start gap-4 py-5">
+									<span className="flex size-10 shrink-0 items-center justify-center border border-border bg-background text-primary">
 										<Icon className="size-5" aria-hidden="true" />
 									</span>
 									<div className="flex flex-col gap-1">
 										<h3 className="text-base font-semibold text-foreground">
 											{benefit.title}
 										</h3>
-										<p className="text-[15px]/relaxed text-muted-foreground">
+										<p className="text-sm/relaxed text-muted-foreground sm:text-[15px]/relaxed">
 											{benefit.description}
 										</p>
 									</div>

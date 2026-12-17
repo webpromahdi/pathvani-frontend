@@ -1,23 +1,63 @@
 import { ROUTES } from "@/config/routes";
-import type { FaqItem, JourneyStage, NavItem } from "@/types/content";
+import type {
+	FaqItem,
+	FeatureNavItem,
+	JourneyStage,
+	NavItem,
+	PrimaryNavItem,
+} from "@/types/content";
 
 export const siteConfig = {
 	name: "Pathvani",
 	tagline: "Train with AI. Get verified by experts. Prove you're job-ready.",
 	description:
 		"AI-powered career preparation, professional skill assessment and verified opportunities for technology job seekers.",
+	footerDescription:
+		"AI-powered career preparation, real interview practice, and expert-verified skills for your next technology role.",
 };
 
-export const primaryNav: NavItem[] = [
+export const featureNavItems: FeatureNavItem[] = [
+	{
+		label: "Skill-Gap Report",
+		description:
+			"Take a free Skill Test to map your strengths and uncover exact gaps.",
+		href: ROUTES.howItWorks,
+		icon: "scan-search",
+	},
+	{
+		label: "Weekly Sprint & Career Quest",
+		description:
+			"Follow structured 7-day sprints, hands-on missions, and daily quests.",
+		href: ROUTES.features,
+		icon: "calendar-range",
+	},
+	{
+		label: "Skill Map & Readiness Score",
+		description:
+			"Track mastery across your Career Track and measure verified job readiness.",
+		href: ROUTES.careerTracks,
+		icon: "network",
+	},
+	{
+		label: "Mock Interviews & Verification",
+		description:
+			"Practice with peers, earn expert interviews, and unlock your Readiness Passport.",
+		href: ROUTES.pricing,
+		icon: "shield-check",
+	},
+];
+
+export const primaryNav: PrimaryNavItem[] = [
 	{ label: "How It Works", href: ROUTES.howItWorks },
 	{ label: "Career Tracks", href: ROUTES.careerTracks },
-	{ label: "Features", href: ROUTES.features },
+	{ label: "Features", href: ROUTES.features, children: featureNavItems },
 	{ label: "Pricing", href: ROUTES.pricing },
+	{ label: "FAQ", href: ROUTES.faqs },
 ];
 
 export const footerNav: { title: string; items: NavItem[] }[] = [
 	{
-		title: "Product",
+		title: "Platform",
 		items: [
 			{ label: "How It Works", href: ROUTES.howItWorks },
 			{ label: "Career Tracks", href: ROUTES.careerTracks },
@@ -29,7 +69,7 @@ export const footerNav: { title: string; items: NavItem[] }[] = [
 		title: "Resources",
 		items: [
 			{ label: "Free Skill Test", href: ROUTES.register },
-			{ label: "FAQs", href: ROUTES.faqs },
+			{ label: "FAQ", href: ROUTES.faqs },
 			{ label: "Help & Support", href: ROUTES.contact },
 		],
 	},
@@ -38,6 +78,11 @@ export const footerNav: { title: string; items: NavItem[] }[] = [
 		items: [
 			{ label: "About Us", href: ROUTES.about },
 			{ label: "Contact", href: ROUTES.contact },
+		],
+	},
+	{
+		title: "Legal",
+		items: [
 			{ label: "Terms of Service", href: ROUTES.terms },
 			{ label: "Privacy Policy", href: ROUTES.privacy },
 		],
@@ -46,38 +91,35 @@ export const footerNav: { title: string; items: NavItem[] }[] = [
 
 export const journeyStages: JourneyStage[] = [
 	{
-		id: "diagnose",
+		id: "skill-check",
 		title: "Skill Check",
-		description:
-			"Take a free Skill Test to map your current skills against your chosen Career Track.",
-		icon: "scan-search",
+		description: "Diagnose your skill gaps with a free assessment.",
+		icon: "search",
 	},
 	{
 		id: "train",
 		title: "Train",
+		description: "Build the right skills with personalized weekly Sprints.",
+		icon: "layers",
+	},
+	{
+		id: "practice",
+		title: "Practice",
 		description:
-			"Follow weekly Sprints and daily practice built around your personal skill gaps.",
-		icon: "dumbbell",
+			"Strengthen your skills through Career Quest and peer mock interviews.",
+		icon: "code",
 	},
 	{
 		id: "verify",
 		title: "Verify",
-		description:
-			"Practice with peers and earn professional mock interviews with industry experts.",
-		icon: "badge-check",
+		description: "Get your skills assessed by industry professionals.",
+		icon: "shield-check",
 	},
 	{
-		id: "prove",
-		title: "Prove",
+		id: "apply",
+		title: "Apply",
 		description:
-			"Earn a Readiness Passport that documents your professionally assessed skills.",
-		icon: "file-check",
-	},
-	{
-		id: "place",
-		title: "Place",
-		description:
-			"Access verified employment opportunities once your readiness is approved.",
+			"Unlock verified job opportunities when you meet eligibility requirements.",
 		icon: "briefcase",
 	},
 ];
@@ -87,57 +129,48 @@ export const homeFaqs: FaqItem[] = [
 		id: "what",
 		question: "What is Pathvani?",
 		answer:
-			"Pathvani is a career preparation platform for technology roles. It combines AI-powered practice, human mock interviews and professional skill assessment to help you become, and prove you are, job-ready.",
+			"Pathvani is an AI-powered career preparation platform for technology roles. It combines personalized weekly Sprints, hands-on practice, peer and professional mock interviews, and expert skill assessment to help you prove you are job-ready.",
 	},
 	{
-		id: "free",
-		question: "Can I start for free?",
+		id: "assessment",
+		question: "How does the skill assessment work?",
 		answer:
-			"Yes. Every learner can create an account, choose a Career Track, upload a CV and take one Skill Test for free, including an AI-generated Skill-Gap Report.",
+			"After choosing a Career Track and uploading your CV, you take one free Skill Test. Pathvani generates an AI Skill-Gap Report and initial read-only Skill Map showing your strengths and priority topics.",
 	},
 	{
 		id: "pass",
 		question: "What does the 3-Month Pass include?",
 		answer:
-			"Personalized weekly Sprints, Career Quests and Checkpoints, Daily Quests, peer mock interviews, the AI Coach and CV Studio, plus eligibility for Professional Mock Interviews and the Readiness Passport.",
-	},
-	{
-		id: "interviews",
-		question: "How do professional Mock Interviews unlock?",
-		answer:
-			"They are earned through consistent progress. Eligible learners can unlock up to one qualifying ten-minute professional interview per eligible week, with a maximum of 13 during the pass.",
+			"The 3-Month Pass is a one-time, non-auto-renewing 90-day pass with personalized weekly Sprints, Career Quest missions and Checkpoints, Daily Quests, targeted reviews, and eligibility for up to 13 ten-minute Professional Mock Interviews (max 1 per eligible week).",
 	},
 	{
 		id: "passport",
-		question: "What is the Readiness Passport?",
+		question: "Do I get a certificate or proof of readiness?",
 		answer:
-			"A verified record of your professionally assessed skills. It is issued only after assessment and approval, and it is what unlocks access to Verified Jobs.",
+			"Eligible learners who complete professional assessment and receive approval earn a Readiness Passport—a verified record of assessed skills that unlocks access to Verified Jobs. It cannot be purchased.",
 	},
 	{
 		id: "guarantee",
 		question: "Does Pathvani guarantee employment?",
 		answer:
-			"No. Pathvani helps you prepare, practice and prove your skills, but hiring decisions are made by employers and employment is not guaranteed.",
+			"No. Pathvani helps you prepare, practice, and prove your skills through expert verification, but hiring decisions are made by employers and employment is not guaranteed.",
 	},
 ];
 
 export const whyPathvaniBenefits = [
 	{
-		title: "Personalized AI-powered preparation",
-		description:
-			"Practice plans adapt to the gaps your Skill Test reveals, week by week.",
-		icon: "sparkles",
+		title: "Personalized weekly plans",
+		description: "A focused, structured plan based on your skill gaps.",
+		icon: "calendar-range",
 	},
 	{
-		title: "Real human interview practice",
-		description:
-			"Rehearse with peers, then earn time with professional interviewers.",
-		icon: "users",
+		title: "Real interview practice",
+		description: "Practice with industry-style questions and mock interviews.",
+		icon: "laptop",
 	},
 	{
-		title: "Professional skill verification",
-		description:
-			"Experts assess your readiness, so your skills carry real weight.",
+		title: "Professional assessment",
+		description: "Get expert feedback on your skills and readiness.",
 		icon: "shield-check",
 	},
 ] as const;
