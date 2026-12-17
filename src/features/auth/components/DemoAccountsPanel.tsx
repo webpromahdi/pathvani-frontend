@@ -1,14 +1,13 @@
 "use client";
 
 import { FlaskConicalIcon } from "lucide-react";
+import { type DemoAccount, getAuthDemoHints } from "@/api/clients/auth.client";
 import {
 	Accordion,
 	AccordionContent,
 	AccordionItem,
 	AccordionTrigger,
 } from "@/components/ui/accordion";
-import { demoAccounts } from "@/data/mocks/accounts";
-import type { DemoAccount } from "@/types/auth";
 
 /** Prototype helper that fills the login form with fictional demo credentials. */
 export default function DemoAccountsPanel({
@@ -16,6 +15,9 @@ export default function DemoAccountsPanel({
 }: {
 	onSelect: (account: DemoAccount) => void;
 }) {
+	const hints = getAuthDemoHints();
+	if (!hints) return null;
+
 	return (
 		<Accordion
 			type="single"
@@ -34,7 +36,7 @@ export default function DemoAccountsPanel({
 				</AccordionTrigger>
 				<AccordionContent className="px-4 pb-4">
 					<ul className="divide-y border bg-background">
-						{demoAccounts.map((account) => (
+						{hints.demoAccounts.map((account) => (
 							<li key={account.email}>
 								<button
 									type="button"

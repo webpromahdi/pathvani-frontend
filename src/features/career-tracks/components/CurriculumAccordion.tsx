@@ -1,10 +1,10 @@
+import type { CurriculumGroup } from "@/api/contracts/career-track";
 import {
 	Accordion,
 	AccordionContent,
 	AccordionItem,
 	AccordionTrigger,
 } from "@/components/ui/accordion";
-import type { CurriculumGroup } from "@/types/career-track";
 
 export default function CurriculumAccordion({
 	groups,

@@ -2,19 +2,19 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
+import type { Session } from "@/api/contracts/auth";
+import { getErrorMessage } from "@/api/errors";
+import FormErrorAlert from "@/components/shared/FormErrorAlert";
+import SubmitButton from "@/components/shared/SubmitButton";
 import { Button } from "@/components/ui/button";
 import { FieldGroup } from "@/components/ui/field";
 import { useChangePasswordMutation } from "@/features/auth/hooks/use-auth-mutations";
-import { getErrorMessage } from "@/features/auth/lib/errors";
 import {
 	type ChangePasswordValues,
 	changePasswordSchema,
 } from "@/features/auth/schemas";
-import type { Session } from "@/types/auth";
-import FormErrorAlert from "./FormErrorAlert";
 import NewPasswordFields from "./NewPasswordFields";
 import PasswordInput from "./PasswordInput";
-import SubmitButton from "./SubmitButton";
 import TextField from "./TextField";
 
 type ChangePasswordFormProps = {

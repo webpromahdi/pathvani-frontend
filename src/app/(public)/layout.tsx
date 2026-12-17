@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import PublicLayout from "@/layouts/PublicLayout";
+import PublicLayout from "@/components/shells/PublicShell";
 
 export default function PublicGroupLayout({
 	children,

@@ -3,7 +3,7 @@ import type {
 	AssessmentResponse,
 	QuestionFormat,
 	ResponseMap,
-} from "@/types/assessment";
+} from "@/api/contracts/assessment";
 
 export const questionFormatLabels: Record<QuestionFormat, string> = {
 	multiple_choice: "Multiple choice",

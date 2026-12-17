@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import AuthCenteredLayout from "@/layouts/AuthCenteredLayout";
+import AuthCenteredLayout from "@/components/shells/AuthCenteredShell";
 
 export default function ChangePasswordLayout({
 	children,

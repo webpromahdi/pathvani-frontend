@@ -2,16 +2,16 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
+import { getErrorMessage } from "@/api/errors";
+import FormErrorAlert from "@/components/shared/FormErrorAlert";
+import SubmitButton from "@/components/shared/SubmitButton";
 import { FieldGroup } from "@/components/ui/field";
 import { useResetPasswordMutation } from "@/features/auth/hooks/use-auth-mutations";
-import { getErrorMessage } from "@/features/auth/lib/errors";
 import {
 	type ResetPasswordValues,
 	resetPasswordSchema,
 } from "@/features/auth/schemas";
-import FormErrorAlert from "./FormErrorAlert";
 import NewPasswordFields from "./NewPasswordFields";
-import SubmitButton from "./SubmitButton";
 
 export default function ResetPasswordForm({
 	token,

@@ -4,8 +4,8 @@ import {
 	type LucideIcon,
 	ServerIcon,
 } from "lucide-react";
+import type { CareerTrackIcon } from "@/api/contracts/career-track";
 import { cn } from "@/lib/utils";
-import type { CareerTrackIcon } from "@/types/career-track";
 
 const icons: Record<CareerTrackIcon, LucideIcon> = {
 	layout: LayoutTemplateIcon,

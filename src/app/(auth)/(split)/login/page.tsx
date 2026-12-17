@@ -1,0 +1,16 @@
+import type { Metadata } from "next";
+import { Suspense } from "react";
+import { LoadingState } from "@/components/shared/QueryState";
+import LoginView from "@/features/auth/screens/LoginScreen";
+
+export const metadata: Metadata = {
+	title: "Log In",
+};
+
+export default function LoginPage() {
+	return (
+		<Suspense fallback={<LoadingState className="py-16" />}>
+			<LoginView />
+		</Suspense>
+	);
+}

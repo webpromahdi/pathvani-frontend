@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import AppLink from "@/components/shared/AppLink";
 import BrandLogo from "@/components/shared/BrandLogo";
 import { Button } from "@/components/ui/button";
-import { ROUTES } from "@/lib/routes";
+import { ROUTES } from "@/config/routes";
 
 export default function GlobalError({
 	error,

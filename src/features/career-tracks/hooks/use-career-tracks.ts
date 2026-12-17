@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { careerTrackService } from "@/services/career-track-service";
+import { careerTrackClient } from "@/api/clients/career-track.client";
 
 export const careerTrackKeys = {
 	all: ["career-tracks"] as const,
@@ -11,12 +11,12 @@ export const careerTrackKeys = {
 export const useCareerTracks = () =>
 	useQuery({
 		queryKey: careerTrackKeys.all,
-		queryFn: () => careerTrackService.list(),
+		queryFn: () => careerTrackClient.list(),
 	});
 
 export const useCareerTrack = (slug: string) =>
 	useQuery({
 		queryKey: careerTrackKeys.detail(slug),
-		queryFn: () => careerTrackService.getBySlug(slug),
+		queryFn: () => careerTrackClient.getBySlug(slug),
 		retry: false,
 	});

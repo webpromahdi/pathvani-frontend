@@ -3,7 +3,11 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
+import type { PendingVerification, Session } from "@/api/contracts/auth";
+import { getErrorMessage } from "@/api/errors";
 import AppLink from "@/components/shared/AppLink";
+import FormErrorAlert from "@/components/shared/FormErrorAlert";
+import SubmitButton from "@/components/shared/SubmitButton";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
 	Field,
@@ -11,16 +15,12 @@ import {
 	FieldGroup,
 	FieldLabel,
 } from "@/components/ui/field";
+import { ROUTES } from "@/config/routes";
 import { useRegisterMutation } from "@/features/auth/hooks/use-auth-mutations";
-import { getErrorMessage } from "@/features/auth/lib/errors";
 import { type RegisterValues, registerSchema } from "@/features/auth/schemas";
-import { ROUTES } from "@/lib/routes";
-import type { PendingVerification, Session } from "@/types/auth";
 import AuthDivider from "./AuthDivider";
-import FormErrorAlert from "./FormErrorAlert";
 import GoogleSignInButton from "./GoogleSignInButton";
 import PasswordInput from "./PasswordInput";
-import SubmitButton from "./SubmitButton";
 import TextField from "./TextField";
 
 type RegisterFormProps = {

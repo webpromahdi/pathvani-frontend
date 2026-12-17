@@ -2,14 +2,14 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
+import { getErrorMessage } from "@/api/errors";
+import FormErrorAlert from "@/components/shared/FormErrorAlert";
+import SubmitButton from "@/components/shared/SubmitButton";
 import { useForgotPasswordMutation } from "@/features/auth/hooks/use-auth-mutations";
-import { getErrorMessage } from "@/features/auth/lib/errors";
 import {
 	type ForgotPasswordValues,
 	forgotPasswordSchema,
 } from "@/features/auth/schemas";
-import FormErrorAlert from "./FormErrorAlert";
-import SubmitButton from "./SubmitButton";
 import TextField from "./TextField";
 
 export default function ForgotPasswordForm({

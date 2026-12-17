@@ -2,17 +2,17 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
+import type { PublicInvitation, Session } from "@/api/contracts/auth";
+import { getErrorMessage } from "@/api/errors";
+import FormErrorAlert from "@/components/shared/FormErrorAlert";
+import SubmitButton from "@/components/shared/SubmitButton";
 import { FieldGroup } from "@/components/ui/field";
 import { useAcceptInviteMutation } from "@/features/auth/hooks/use-auth-mutations";
-import { getErrorMessage } from "@/features/auth/lib/errors";
 import {
 	type AcceptInviteValues,
 	acceptInviteSchema,
 } from "@/features/auth/schemas";
-import type { PublicInvitation, Session } from "@/types/auth";
-import FormErrorAlert from "./FormErrorAlert";
 import PasswordInput from "./PasswordInput";
-import SubmitButton from "./SubmitButton";
 import TextField from "./TextField";
 
 type AcceptInviteFormProps = {

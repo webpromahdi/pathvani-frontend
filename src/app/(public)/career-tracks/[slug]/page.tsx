@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { careerTrackClient } from "@/api/clients/career-track.client";
 import { LoadingState } from "@/components/shared/QueryState";
-import { careerTracks } from "@/data/mocks/career-tracks";
-import CareerTrackDetailView from "./career-track-detail-view";
+import CareerTrackDetailView from "@/features/career-tracks/screens/CareerTrackDetailScreen";
 
 export function generateStaticParams() {
-	return careerTracks.map((track) => ({ slug: track.slug }));
+	return careerTrackClient.getStaticSlugs().map((slug) => ({ slug }));
 }
 
 export async function generateMetadata({
@@ -14,8 +14,7 @@ export async function generateMetadata({
 	params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
 	const { slug } = await params;
-	const track = careerTracks.find((item) => item.slug === slug);
-	return { title: track?.title ?? "Career Track" };
+	return { title: careerTrackClient.getMetaTitle(slug) ?? "Career Track" };
 }
 
 async function CareerTrackDetailResolver({

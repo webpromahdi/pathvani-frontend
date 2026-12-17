@@ -1,12 +1,12 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { useDebouncedCallback } from "@/hooks/use-debounced-callback";
 import type {
 	AssessmentQuestion,
 	AssessmentResponse,
 	ResponseMap,
-} from "@/types/assessment";
+} from "@/api/contracts/assessment";
+import { useDebouncedCallback } from "@/hooks/use-debounced-callback";
 
 type PlayerOptions = {
 	questions: AssessmentQuestion[];

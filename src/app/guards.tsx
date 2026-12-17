@@ -2,14 +2,14 @@
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { type ReactNode, useEffect } from "react";
+import type { UserRole } from "@/api/contracts/auth";
 import { LoadingState } from "@/components/shared/QueryState";
-import { useSession } from "@/features/auth/hooks/use-session";
 import {
 	getPostAuthDestination,
 	ROUTES,
 	resolveAuthRedirect,
-} from "@/lib/routes";
-import type { UserRole } from "@/types/auth";
+} from "@/config/routes";
+import { useSession } from "@/features/auth/hooks/use-session";
 
 /** Redirects anonymous visitors to login, preserving the intended destination. */
 export function RequireAuth({ children }: { children: ReactNode }) {

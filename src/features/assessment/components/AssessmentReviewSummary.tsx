@@ -1,8 +1,11 @@
 "use client";
 
 import { CircleCheckIcon, CircleDashedIcon } from "lucide-react";
+import type {
+	AssessmentQuestion,
+	ResponseMap,
+} from "@/api/contracts/assessment";
 import { isAnswered, questionFormatLabels } from "@/features/assessment/lib";
-import type { AssessmentQuestion, ResponseMap } from "@/types/assessment";
 
 type AssessmentReviewSummaryProps = {
 	questions: AssessmentQuestion[];

@@ -1,5 +1,5 @@
+import type { CodeSnippet } from "@/api/contracts/assessment";
 import { cn } from "@/lib/utils";
-import type { CodeSnippet } from "@/types/assessment";
 
 /** Monospaced, horizontally scrollable code container. */
 export default function CodeBlock({

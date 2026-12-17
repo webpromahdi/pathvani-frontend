@@ -1,11 +1,11 @@
 "use client";
 
 import { CheckIcon } from "lucide-react";
+import type { PricingPlan } from "@/api/contracts/pricing";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { formatCurrency } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import type { PricingPlan } from "@/types/pricing";
 
 type PlanCardProps = {
 	plan: PricingPlan;

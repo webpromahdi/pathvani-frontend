@@ -4,6 +4,10 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
+import type { Session } from "@/api/contracts/auth";
+import { getErrorCode, getErrorMessage } from "@/api/errors";
+import FormErrorAlert from "@/components/shared/FormErrorAlert";
+import SubmitButton from "@/components/shared/SubmitButton";
 import { Button } from "@/components/ui/button";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import {
@@ -11,17 +15,13 @@ import {
 	InputOTPGroup,
 	InputOTPSlot,
 } from "@/components/ui/input-otp";
-import { OTP_RESEND_SECONDS } from "@/data/mocks/accounts";
+import { OTP_RESEND_SECONDS } from "@/config/auth";
 import {
 	useResendCodeMutation,
 	useVerifyEmailMutation,
 } from "@/features/auth/hooks/use-auth-mutations";
-import { getErrorCode, getErrorMessage } from "@/features/auth/lib/errors";
 import { type OtpValues, otpSchema } from "@/features/auth/schemas";
 import { useCountdown } from "@/hooks/use-countdown";
-import type { Session } from "@/types/auth";
-import FormErrorAlert from "./FormErrorAlert";
-import SubmitButton from "./SubmitButton";
 
 const OTP_SLOT_INDICES = [0, 1, 2, 3, 4, 5] as const;
 

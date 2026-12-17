@@ -1,7 +1,7 @@
 import { ArrowLeftIcon } from "lucide-react";
 import AppLink from "@/components/shared/AppLink";
 import { Button } from "@/components/ui/button";
-import { ROUTES } from "@/lib/routes";
+import { ROUTES } from "@/config/routes";
 
 type NotFoundViewProps = {
 	title?: string;

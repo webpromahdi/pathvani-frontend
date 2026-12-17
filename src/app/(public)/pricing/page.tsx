@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import PricingView from "./pricing-view";
+import PricingView from "@/features/pricing/screens/PricingScreen";
 
 export const metadata: Metadata = {
 	title: "Pricing",

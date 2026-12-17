@@ -44,7 +44,18 @@
 			},
 			"style": {
 				"noNonNullAssertion": "info",
-				"useNodejsImportProtocol": "info"
+				"useNodejsImportProtocol": "info",
+				"noRestrictedImports": {
+					"level": "error",
+					"options": {
+						"patterns": [
+							{
+								"group": ["@/mocks/*"],
+								"message": "Import through @/api/clients/* instead of @/mocks/* directly."
+							}
+						]
+					}
+				}
 			}
 		}
 	},
@@ -63,6 +74,20 @@
 					"suspicious": {
 						"noArrayIndexKey": "off",
 						"noDoubleEquals": "off"
+					}
+				}
+			}
+		},
+		{
+			"includes": [
+				"src/mocks/**",
+				"src/api/clients/**",
+				"src/app/**/dev/**"
+			],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": "off"
 					}
 				}
 			}

@@ -1,8 +1,4 @@
-import {
-	homeFaqs,
-	journeyStages,
-	whyPathvaniBenefits,
-} from "@/data/mocks/site-content";
+import { homeFaqs, journeyStages, whyPathvaniBenefits } from "@/config/site";
 import FaqSection from "@/features/marketing/components/FaqSection";
 import {
 	HomeFinalCtaIsland,

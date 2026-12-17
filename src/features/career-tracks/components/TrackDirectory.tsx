@@ -1,8 +1,8 @@
 import { ArrowRightIcon } from "lucide-react";
+import type { CareerTrackSummary } from "@/api/contracts/career-track";
 import AppLink from "@/components/shared/AppLink";
 import { Button } from "@/components/ui/button";
-import { ROUTES } from "@/lib/routes";
-import type { CareerTrackSummary } from "@/types/career-track";
+import { ROUTES } from "@/config/routes";
 import SkillTags from "./SkillTags";
 import TrackIcon from "./TrackIcon";
 

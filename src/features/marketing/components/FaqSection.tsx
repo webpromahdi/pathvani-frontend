@@ -1,7 +1,7 @@
 import AppLink from "@/components/shared/AppLink";
 import FaqAccordion from "@/components/shared/FaqAccordion";
 import SectionHeading from "@/components/shared/SectionHeading";
-import { ROUTES } from "@/lib/routes";
+import { ROUTES } from "@/config/routes";
 import type { FaqItem } from "@/types/content";
 
 export default function FaqSection({ items }: { items: FaqItem[] }) {

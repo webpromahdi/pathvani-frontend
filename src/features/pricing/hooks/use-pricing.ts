@@ -1,10 +1,10 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { pricingService } from "@/services/pricing-service";
+import { pricingClient } from "@/api/clients/pricing.client";
 
 export const usePricing = () =>
 	useQuery({
 		queryKey: ["pricing"],
-		queryFn: () => pricingService.getPricing(),
+		queryFn: () => pricingClient.getPricing(),
 	});

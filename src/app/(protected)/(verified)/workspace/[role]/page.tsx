@@ -1,41 +1,32 @@
-import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { LoadingState } from "@/components/shared/QueryState";
-import { ROLE_LABELS } from "@/lib/roles";
-import { ROLE_SEGMENTS, roleFromSegment } from "@/lib/routes";
-import WorkspacePlaceholderView from "./workspace-placeholder-view";
+import { ROLE_SEGMENTS, ROUTES, roleFromSegment } from "@/config/routes";
 
 export function generateStaticParams() {
 	return Object.values(ROLE_SEGMENTS).map((role) => ({ role }));
 }
 
-export async function generateMetadata({
-	params,
-}: {
-	params: Promise<{ role: string }>;
-}): Promise<Metadata> {
-	const { role: segment } = await params;
-	const role = roleFromSegment(segment);
-	return { title: role ? `${ROLE_LABELS[role]} Workspace` : "Workspace" };
-}
-
-async function WorkspaceResolver({
+async function LegacyWorkspaceRedirect({
 	params,
 }: {
 	params: Promise<{ role: string }>;
 }) {
-	const { role } = await params;
-	return <WorkspacePlaceholderView segment={role} />;
+	const { role: segment } = await params;
+	const role = roleFromSegment(segment);
+	redirect(role ? ROUTES.workspace(role) : ROUTES.home);
+	return null;
 }
 
-export default function WorkspacePlaceholderPage({
+/** Backwards-compatible redirect from legacy `/workspace/:role` URLs to dedicated role routes. */
+export default function LegacyWorkspaceRolePage({
 	params,
 }: {
 	params: Promise<{ role: string }>;
 }) {
 	return (
 		<Suspense fallback={<LoadingState className="min-h-svh" />}>
-			<WorkspaceResolver params={params} />
+			<LegacyWorkspaceRedirect params={params} />
 		</Suspense>
 	);
 }

@@ -3,20 +3,19 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
+import type { Session } from "@/api/contracts/auth";
+import { getErrorCode, getErrorMessage, isServiceError } from "@/api/errors";
 import AppLink from "@/components/shared/AppLink";
+import FormErrorAlert from "@/components/shared/FormErrorAlert";
+import SubmitButton from "@/components/shared/SubmitButton";
 import { FieldGroup } from "@/components/ui/field";
+import { ROUTES } from "@/config/routes";
 import { useLoginMutation } from "@/features/auth/hooks/use-auth-mutations";
-import { getErrorCode, getErrorMessage } from "@/features/auth/lib/errors";
 import { type LoginValues, loginSchema } from "@/features/auth/schemas";
-import { ROUTES } from "@/lib/routes";
-import { isServiceError } from "@/services/mock-client";
-import type { Session } from "@/types/auth";
 import AuthDivider from "./AuthDivider";
 import DemoAccountsPanel from "./DemoAccountsPanel";
-import FormErrorAlert from "./FormErrorAlert";
 import GoogleSignInButton from "./GoogleSignInButton";
 import PasswordInput from "./PasswordInput";
-import SubmitButton from "./SubmitButton";
 import TextField from "./TextField";
 
 type LoginFormProps = {

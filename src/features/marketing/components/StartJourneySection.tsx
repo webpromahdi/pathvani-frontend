@@ -2,7 +2,7 @@ import { ArrowRightIcon } from "lucide-react";
 import AppLink from "@/components/shared/AppLink";
 import Eyebrow from "@/components/shared/Eyebrow";
 import { Button } from "@/components/ui/button";
-import { ROUTES } from "@/lib/routes";
+import { ROUTES } from "@/config/routes";
 
 export default function StartJourneySection() {
 	return (
@@ -17,9 +17,8 @@ export default function StartJourneySection() {
 						Start your career journey
 					</h2>
 					<p className="text-lg/relaxed text-muted-foreground">
-						Begin with a free Skill Test to see where you stand.
-						Upgrade to the 3-Month Pass whenever you&apos;re ready for
-						structured preparation.
+						Begin with a free Skill Test to see where you stand. Upgrade to the
+						3-Month Pass whenever you&apos;re ready for structured preparation.
 					</p>
 				</div>
 				<div className="flex flex-col gap-3 sm:flex-row">

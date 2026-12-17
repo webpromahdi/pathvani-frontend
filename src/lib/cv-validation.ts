@@ -1,4 +1,4 @@
-import { cvUploadConfig } from "@/lib/learner-config";
+import { cvUploadConfig } from "@/config/learner";
 
 export interface CvUploadInput {
 	fileName: string;

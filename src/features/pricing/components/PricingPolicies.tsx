@@ -5,7 +5,7 @@ import {
 	ShieldAlertIcon,
 	TrophyIcon,
 } from "lucide-react";
-import type { PricingPolicy } from "@/types/pricing";
+import type { PricingPolicy } from "@/api/contracts/pricing";
 
 const icons: LucideIcon[] = [
 	CalendarCheckIcon,

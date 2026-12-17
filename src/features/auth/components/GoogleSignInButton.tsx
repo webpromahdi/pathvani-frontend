@@ -1,10 +1,10 @@
 "use client";
 
 import { Loader2Icon } from "lucide-react";
+import type { Session } from "@/api/contracts/auth";
+import { getErrorMessage } from "@/api/errors";
 import { Button } from "@/components/ui/button";
 import { useGoogleSignInMutation } from "@/features/auth/hooks/use-auth-mutations";
-import { getErrorMessage } from "@/features/auth/lib/errors";
-import type { Session } from "@/types/auth";
 
 type GoogleSignInButtonProps = {
 	onSuccess: (session: Session) => void;

@@ -1,8 +1,11 @@
 "use client";
 
+import type {
+	AssessmentQuestion,
+	ResponseMap,
+} from "@/api/contracts/assessment";
 import { isAnswered } from "@/features/assessment/lib";
 import { cn } from "@/lib/utils";
-import type { AssessmentQuestion, ResponseMap } from "@/types/assessment";
 
 type QuestionNavigatorProps = {
 	questions: AssessmentQuestion[];

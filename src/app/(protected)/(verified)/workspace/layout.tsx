@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import WorkspaceLayout from "@/layouts/WorkspaceLayout";
+import WorkspaceLayout from "@/components/shells/WorkspaceShell";
 
 export default function WorkspaceGroupLayout({
 	children,

@@ -1,7 +1,7 @@
-import { LEARNER_ROUTES } from "@/lib/routes";
-import type { DiagnosticAttempt } from "@/types/diagnostic";
-import type { Enrollment } from "@/types/enrollment";
-import type { LearnerStage } from "@/types/learner";
+import type { DiagnosticAttempt } from "@/api/contracts/learner/diagnostic";
+import type { Enrollment } from "@/api/contracts/learner/enrollment";
+import type { LearnerStage } from "@/api/contracts/learner/learner";
+import { LEARNER_ROUTES } from "@/config/routes";
 
 export function hasActivePaidPass(
 	enrollment: Enrollment | null,

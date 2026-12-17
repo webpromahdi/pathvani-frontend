@@ -1,11 +1,11 @@
 "use client";
 
-import CodeBlock from "@/components/shared/CodeBlock";
-import { questionFormatLabels } from "@/features/assessment/lib";
 import type {
 	AssessmentQuestion,
 	AssessmentResponse,
-} from "@/types/assessment";
+} from "@/api/contracts/assessment";
+import CodeBlock from "@/components/shared/CodeBlock";
+import { questionFormatLabels } from "@/features/assessment/lib";
 import ChoiceResponse from "./ChoiceResponse";
 import TextResponse from "./TextResponse";
 

@@ -3,7 +3,7 @@ import Image from "next/image";
 import AppLink from "@/components/shared/AppLink";
 import Eyebrow from "@/components/shared/Eyebrow";
 import { Button } from "@/components/ui/button";
-import { ROUTES } from "@/lib/routes";
+import { ROUTES } from "@/config/routes";
 
 export default function HeroSection({
 	diagnosticHref,

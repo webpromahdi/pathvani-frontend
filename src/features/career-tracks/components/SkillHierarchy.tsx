@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
+import type { CurriculumGroup } from "@/api/contracts/career-track";
 import {
 	Accordion,
 	AccordionContent,
 	AccordionItem,
 	AccordionTrigger,
 } from "@/components/ui/accordion";
-import type { CurriculumGroup } from "@/types/career-track";
 
 type SkillHierarchyProps = {
 	groups: CurriculumGroup[];

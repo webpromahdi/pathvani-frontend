@@ -1,14 +1,14 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { authService } from "@/services/auth-service";
+import { authClient } from "@/api/clients/auth.client";
 
 const emptySubscribe = () => () => {};
 
 export function useSession() {
 	const session = useSyncExternalStore(
-		authService.subscribe,
-		authService.getSession,
+		authClient.subscribe,
+		authClient.getSession,
 		() => null,
 	);
 	const isHydrated = useSyncExternalStore(
