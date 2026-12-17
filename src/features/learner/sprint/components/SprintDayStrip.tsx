@@ -126,7 +126,9 @@ export default function SprintDayStrip({
 							<span
 								className={cn(
 									"font-mono text-[10px] tracking-wider uppercase",
-									isSelected ? "text-white/80" : "text-muted-foreground",
+									isSelected
+										? "text-primary-foreground/80"
+										: "text-muted-foreground",
 								)}
 							>
 								{shortName}
@@ -139,7 +141,8 @@ export default function SprintDayStrip({
 							<span
 								className={cn(
 									"flex h-4 items-center justify-center",
-									isSelected && "[&_svg]:text-white [&_span]:text-white/85",
+									isSelected &&
+										"[&_svg]:text-primary-foreground [&_span]:text-primary-foreground/85",
 								)}
 							>
 								<DayStatusMarker day={day} />

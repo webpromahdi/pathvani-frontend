@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { LEARNER_ROUTES } from "@/config/routes";
 import { useLogout } from "@/features/auth/hooks/use-logout";
+import AppearanceSettings from "@/features/learner/settings/components/AppearanceSettings";
 import PreferencesSettingsForm from "@/features/learner/settings/components/PreferencesSettingsForm";
 import ProfileSettingsForm from "@/features/learner/settings/components/ProfileSettingsForm";
 import SecuritySettings from "@/features/learner/settings/components/SecuritySettings";
@@ -16,6 +17,7 @@ import { useLearnerJourney } from "@/features/learner/shared/hooks/use-learner-q
 const tabs = [
 	{ value: "profile", label: "Profile" },
 	{ value: "preferences", label: "Preparation" },
+	{ value: "appearance", label: "Appearance" },
 	{ value: "security", label: "Security" },
 ];
 
@@ -38,7 +40,7 @@ export default function LearnerSettingsView() {
 			<WorkspacePageHeader
 				eyebrow="Account"
 				title="Settings"
-				description="Manage your profile, preparation preferences and account security."
+				description="Manage your profile, preparation preferences, appearance and account security."
 			/>
 			<Tabs
 				value={active}
@@ -86,6 +88,9 @@ export default function LearnerSettingsView() {
 							</Button>
 						</div>
 					)}
+				</TabsContent>
+				<TabsContent value="appearance">
+					<AppearanceSettings />
 				</TabsContent>
 				<TabsContent value="security">
 					<SecuritySettings learner={journey.data.learner} onLogout={logout} />

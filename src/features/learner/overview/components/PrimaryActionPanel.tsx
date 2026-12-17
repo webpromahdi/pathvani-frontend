@@ -24,7 +24,7 @@ export default function PrimaryActionPanel({
 		<section
 			aria-labelledby="primary-action-title"
 			className={cn(
-				"relative overflow-hidden border border-primary bg-primary px-6 py-7 text-primary-foreground sm:px-8 sm:py-8",
+				"relative overflow-hidden border border-brand-purple bg-brand-purple px-6 py-7 text-brand-white sm:px-8 sm:py-8 dark:border-primary/35",
 				className,
 			)}
 			style={{
@@ -110,6 +110,6 @@ export default function PrimaryActionPanel({
 }
 
 export const onPrimaryButton =
-	"bg-white text-primary hover:bg-white/90 focus-visible:ring-white";
+	"bg-brand-white text-brand-purple hover:bg-brand-white/90 focus-visible:ring-brand-white";
 export const onPrimaryOutlineButton =
-	"border-white/30 bg-transparent text-white hover:bg-white/10 hover:text-white";
+	"border-brand-white/30 bg-transparent text-brand-white hover:bg-brand-white/10 hover:text-brand-white";

@@ -144,8 +144,8 @@ export default function DashboardRightRail({
 								x2="100%"
 								y2="0%"
 							>
-								<stop offset="0%" stopColor="#35006f" />
-								<stop offset="100%" stopColor="#f000d8" />
+								<stop offset="0%" stopColor="var(--primary)" />
+								<stop offset="100%" stopColor="var(--highlight)" />
 							</linearGradient>
 						</defs>
 						{/* Background track */}
