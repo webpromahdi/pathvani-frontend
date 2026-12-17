@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import AppLink from "@/components/shared/AppLink";
 import BrandLogo from "@/components/shared/BrandLogo";
 import MobileNavDrawer from "@/components/shared/MobileNavDrawer";
+import ModeToggle from "@/components/shared/ModeToggle";
 import { Button } from "@/components/ui/button";
 import { ROLE_LABELS } from "@/config/roles";
 import { getPostAuthDestination, ROUTES } from "@/config/routes";
@@ -37,9 +38,9 @@ export default function WorkspaceLayout({ children }: { children: ReactNode }) {
 						<AppLink
 							href={ROUTES.home}
 							aria-label="Pathvani home"
-							className="shrink-0"
+							className="inline-flex w-fit shrink-0 items-center"
 						>
-							<BrandLogo />
+							<BrandLogo decorative className="h-7 sm:h-8" />
 						</AppLink>
 						<span
 							className="hidden h-6 w-px bg-border sm:block"
@@ -70,6 +71,7 @@ export default function WorkspaceLayout({ children }: { children: ReactNode }) {
 						))}
 					</nav>
 					<div className="flex items-center gap-2">
+						<ModeToggle className="size-9" />
 						<div className="hidden md:block">
 							<UserMenu
 								user={user}

@@ -12,9 +12,9 @@ export default function SiteFooter() {
 					<AppLink
 						href={ROUTES.home}
 						aria-label="Pathvani home"
-						className="w-fit rounded-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+						className="inline-flex w-fit shrink-0 items-center rounded-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
 					>
-						<BrandLogo size="sm" />
+						<BrandLogo decorative className="h-8" />
 					</AppLink>
 					<p className="max-w-xs text-sm/relaxed text-muted-foreground">
 						{siteConfig.footerDescription}

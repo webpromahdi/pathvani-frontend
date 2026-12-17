@@ -1,5 +1,4 @@
 import BrandLogo from "@/components/shared/BrandLogo";
-import LogoPlaceholder from "@/components/shared/LogoPlaceholder";
 import { Badge } from "@/components/ui/badge";
 
 const SAMPLE_SCORE = 78;
@@ -99,7 +98,7 @@ function PassportSeal() {
 					strokeWidth="1"
 				/>
 			</svg>
-			<LogoPlaceholder width={22} className="relative z-10" />
+			<BrandLogo variant="mark" decorative className="relative z-10 h-6" />
 		</div>
 	);
 }
@@ -190,7 +189,7 @@ export default function ReadinessProofSection() {
 						<PassportGuillocheBackdrop />
 
 						<div className="relative z-10 flex items-center justify-between gap-3">
-							<BrandLogo size="sm" />
+							<BrandLogo className="h-6" />
 							<Badge
 								variant="outline"
 								className="h-6 border-border bg-background/90 px-2.5 font-mono text-[10px] font-medium tracking-[0.14em] text-muted-foreground uppercase"

@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import type { ReactNode } from "react";
 
 import { Providers } from "@/app/providers";
+import { ThemeProvider } from "@/components/shared/ThemeProvider";
 import { cn } from "@/lib/utils";
 import "./globals.css";
 
@@ -26,7 +27,19 @@ export const metadata: Metadata = {
 	description:
 		"AI-powered technology career preparation, skill assessment, professional verification and employment readiness.",
 	icons: {
-		icon: "/favicon.png",
+		icon: [
+			{ url: "/brand/favicon.ico", sizes: "any" },
+			{ url: "/brand/favicon.svg", type: "image/svg+xml" },
+			{ url: "/brand/icon-192.png", sizes: "192x192", type: "image/png" },
+			{ url: "/brand/icon-512.png", sizes: "512x512", type: "image/png" },
+		],
+		apple: [
+			{
+				url: "/brand/apple-touch-icon.png",
+				sizes: "180x180",
+				type: "image/png",
+			},
+		],
 	},
 };
 
@@ -38,10 +51,18 @@ export default function RootLayout({ children }: RootLayoutProps) {
 	return (
 		<html
 			lang="en"
+			suppressHydrationWarning
 			className={cn("h-full", geistSans.variable, geistMono.variable)}
 		>
 			<body className="flex min-h-full flex-col font-sans">
-				<Providers>{children}</Providers>
+				<ThemeProvider
+					attribute="class"
+					defaultTheme="system"
+					enableSystem
+					disableTransitionOnChange
+				>
+					<Providers>{children}</Providers>
+				</ThemeProvider>
 			</body>
 		</html>
 	);

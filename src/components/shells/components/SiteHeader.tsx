@@ -14,6 +14,7 @@ import type { UserAccount } from "@/api/contracts/auth";
 import AppLink from "@/components/shared/AppLink";
 import BrandLogo from "@/components/shared/BrandLogo";
 import MobileNavDrawer from "@/components/shared/MobileNavDrawer";
+import ModeToggle from "@/components/shared/ModeToggle";
 import { Button } from "@/components/ui/button";
 import {
 	Collapsible,
@@ -194,9 +195,9 @@ export default function SiteHeader({
 					href={ROUTES.home}
 					aria-label="Pathvani home"
 					onClick={handleLogoClick}
-					className="w-fit shrink-0"
+					className="inline-flex w-fit shrink-0 items-center"
 				>
-					<BrandLogo />
+					<BrandLogo decorative className="h-7 sm:h-8" />
 				</AppLink>
 
 				<NavigationMenu
@@ -337,6 +338,7 @@ export default function SiteHeader({
 				</NavigationMenu>
 
 				<div className="hidden items-center justify-end gap-2 lg:flex">
+					<ModeToggle className="size-10" />
 					{user ? (
 						<>
 							<Button
@@ -377,7 +379,8 @@ export default function SiteHeader({
 					)}
 				</div>
 
-				<div className="lg:hidden">
+				<div className="flex items-center gap-1.5 lg:hidden">
+					<ModeToggle className="size-10" />
 					<MobileNavDrawer
 						title="Main navigation"
 						content={(close) => (

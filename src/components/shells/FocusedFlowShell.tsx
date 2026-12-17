@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import AppLink from "@/components/shared/AppLink";
 import BrandLogo from "@/components/shared/BrandLogo";
+import ModeToggle from "@/components/shared/ModeToggle";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -34,18 +35,25 @@ export default function FocusedFlowShell({
 		<div className="flex min-h-svh flex-col bg-background">
 			<header className="sticky top-0 z-30 border-b bg-background">
 				<div className="mx-auto flex h-(--header-height) w-full max-w-5xl items-center justify-between gap-4 px-4 sm:px-6">
-					<AppLink href={homeHref} aria-label={homeLabel}>
-						<BrandLogo size="sm" />
+					<AppLink
+						href={homeHref}
+						aria-label={homeLabel}
+						className="inline-flex w-fit shrink-0 items-center"
+					>
+						<BrandLogo decorative className="h-7" />
 					</AppLink>
 					{headerCenter}
-					<Button
-						asChild
-						variant="outline"
-						size="lg"
-						className="h-9 px-3 text-[13px]"
-					>
-						<AppLink href={exitHref}>{exitLabel}</AppLink>
-					</Button>
+					<div className="flex shrink-0 items-center gap-2">
+						<ModeToggle className="size-9" />
+						<Button
+							asChild
+							variant="outline"
+							size="lg"
+							className="h-9 px-3 text-[13px]"
+						>
+							<AppLink href={exitHref}>{exitLabel}</AppLink>
+						</Button>
+					</div>
 				</div>
 			</header>
 			<main id="main" className={cn("flex-1", mainClassName)}>

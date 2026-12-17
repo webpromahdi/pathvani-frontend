@@ -98,7 +98,7 @@ export default function DevScenariosView() {
 		<div className="min-h-svh bg-surface">
 			<header className="border-b bg-background">
 				<div className="mx-auto flex h-16 max-w-3xl items-center justify-between px-4 sm:px-6">
-					<BrandLogo size="sm" />
+					<BrandLogo className="h-7" />
 					<AppLink
 						href={LEARNER_ROUTES.home}
 						className="text-sm font-medium text-primary underline-offset-4 hover:underline"

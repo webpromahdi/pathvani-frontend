@@ -61,8 +61,8 @@ export default function MobileNavDrawer({
 			>
 				<SheetHeader className="h-16 justify-center border-b px-5">
 					<SheetTitle asChild>
-						<div>
-							<BrandLogo size="sm" />
+						<div className="flex items-center">
+							<BrandLogo className="h-7" />
 						</div>
 					</SheetTitle>
 					<SheetDescription className="sr-only">{title}</SheetDescription>
