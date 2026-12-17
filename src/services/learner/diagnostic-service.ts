@@ -56,13 +56,13 @@ export const diagnosticService = {
 			if (!hasCompletedOnboarding(enrollment)) {
 				apiFail(
 					"ONBOARDING_INCOMPLETE",
-					"Complete your Career Track, profile and CV before starting the diagnostic.",
+					"Complete your Career Track, profile and CV before starting the Skill Test.",
 				);
 			}
 			if (record.attempt?.status === "submitted") {
 				apiFail(
 					"FREE_ATTEMPT_USED",
-					"Your free diagnostic has already been submitted.",
+					"Your free Skill Test has already been submitted.",
 				);
 			}
 			if (record.attempt) return record.attempt;
@@ -90,7 +90,7 @@ export const diagnosticService = {
 				if (!record.attempt)
 					apiFail(
 						"ATTEMPT_NOT_FOUND",
-						"Start the diagnostic before saving answers.",
+						"Start the Skill Test before saving answers.",
 					);
 				if (record.attempt.status === "submitted") {
 					apiFail(
@@ -117,7 +117,7 @@ export const diagnosticService = {
 				if (!record.attempt)
 					apiFail(
 						"ATTEMPT_NOT_FOUND",
-						"Start the diagnostic before submitting.",
+						"Start the Skill Test before submitting.",
 					);
 				if (record.attempt.status === "submitted") {
 					apiFail(
@@ -188,7 +188,7 @@ export const diagnosticService = {
 				if (!record.report)
 					apiFail(
 						"REPORT_NOT_FOUND",
-						"Your Skill-Gap Report is available after you submit the diagnostic.",
+						"Your Skill-Gap Report is available after you submit the Skill Test.",
 					);
 				return record.report;
 			},

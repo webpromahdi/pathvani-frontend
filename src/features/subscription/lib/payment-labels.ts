@@ -71,7 +71,7 @@ export function getPaymentStatusLabel(
 export function getSubscriptionStateLabel(state: SubscriptionState): string {
 	switch (state) {
 		case "free":
-			return "Free · Diagnose";
+			return "Free · Skill Check";
 		case "active_paid_pass":
 			return "Active";
 		case "expired_paid_pass":

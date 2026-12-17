@@ -27,7 +27,7 @@ export default function VerifyEmailView() {
 			<AuthStatusPanel
 				tone="success"
 				title="Email verified"
-				description="Your learner account is active. Next, choose your Career Track, complete your profile and take your free diagnostic."
+				description="Your learner account is active. Next, choose your Career Track, complete your profile and take your free Skill Test."
 			>
 				<Button
 					size="xl"

@@ -65,7 +65,7 @@ export default function OnboardingCvView() {
 			<WorkspacePageHeader
 				eyebrow="Step 3 · CV"
 				title="Upload your CV"
-				description="Your CV helps us understand your experience so the diagnostic and preparation recommendations fit you."
+				description="Your CV helps us understand your experience so the Skill Test and preparation recommendations fit you."
 			/>
 			<CvDropzone
 				uploaded={enrollment.cv}

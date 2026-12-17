@@ -56,12 +56,12 @@ export default function OnboardingCareerTrackView() {
 			<WorkspacePageHeader
 				eyebrow="Step 1 · Career Track"
 				title="Which role are you preparing for?"
-				description="Your Career Track shapes your diagnostic assessment, Skill-Gap Report and future preparation plan."
+				description="Your Career Track shapes your Skill Test, Skill-Gap Report and future preparation plan."
 			/>
 			{locked ? (
 				<p className="flex items-start gap-2.5 border-l-2 border-primary bg-secondary px-4 py-3 text-[13px]/relaxed text-secondary-foreground">
 					<LockIcon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-					Your Career Track is locked because your diagnostic assessment has
+					Your Career Track is locked because your Skill Test has
 					started.
 				</p>
 			) : null}

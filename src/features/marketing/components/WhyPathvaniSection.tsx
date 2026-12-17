@@ -4,7 +4,7 @@ import {
 	SparklesIcon,
 	UsersIcon,
 } from "lucide-react";
-import ImagePlaceholder from "@/components/shared/ImagePlaceholder";
+import Image from "next/image";
 import SectionHeading from "@/components/shared/SectionHeading";
 
 type Benefit = {
@@ -26,14 +26,20 @@ export default function WhyPathvaniSection({
 }) {
 	return (
 		<section
+			id="features"
 			aria-labelledby="why-title"
-			className="border-t bg-surface py-20 sm:py-24 lg:py-32"
+			className="scroll-mt-20 border-t bg-surface py-20 sm:py-24 lg:py-32"
 		>
 			<div className="container-site grid items-center gap-12 lg:grid-cols-2 lg:gap-20">
-				<ImagePlaceholder
-					label="Career visual"
-					className="aspect-[4/3] bg-background lg:aspect-[4/5]"
-				/>
+				<div className="relative aspect-[4/3] w-full overflow-hidden border bg-background lg:aspect-[4/5]">
+					<Image
+						src="/why-pathvani.png"
+						alt="Learner discussing career preparation with an industry mentor"
+						fill
+						sizes="(max-width: 1024px) 100vw, 50vw"
+						className="object-cover object-center"
+					/>
+				</div>
 				<div className="flex flex-col gap-10">
 					<SectionHeading
 						id="why-title"

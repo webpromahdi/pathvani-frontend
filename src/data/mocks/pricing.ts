@@ -5,7 +5,7 @@ import type { PricingPlan, PricingPolicy } from "@/types/pricing";
 export const pricingPlans: PricingPlan[] = [
 	{
 		id: "free",
-		name: "Diagnose",
+		name: "Skill Check",
 		label: "Free",
 		description: "Discover where you stand and what to prepare first.",
 		price: 0,
@@ -13,12 +13,12 @@ export const pricingPlans: PricingPlan[] = [
 		billingNote: "Free forever",
 		isIllustrative: false,
 		featured: false,
-		ctaLabel: "Start Free Diagnostic",
+		ctaLabel: "Start Free Skill Test",
 		features: [
 			{ text: "Account registration" },
 			{ text: "Career Track selection" },
 			{ text: "CV upload" },
-			{ text: "One diagnostic assessment" },
+			{ text: "One Skill Test" },
 			{ text: "One AI-generated Skill-Gap Report" },
 			{ text: "Initial Skill Map and preparation overview" },
 		],
@@ -83,7 +83,7 @@ export const pricingFaqs: FaqItem[] = [
 		id: "upgrade",
 		question: "Do I need to start with the free plan?",
 		answer:
-			"Every learner begins with the free diagnostic. It creates your Skill-Gap Report and Skill Map, which the 3-Month Pass uses to personalize your weekly Sprints.",
+			"Every learner begins with the free Skill Test. It creates your Skill-Gap Report and Skill Map, which the 3-Month Pass uses to personalize your weekly Sprints.",
 	},
 	{
 		id: "interviews",

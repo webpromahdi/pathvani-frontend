@@ -41,7 +41,7 @@ export default function FinalCtaSection({
 							className="w-full bg-white px-6 text-primary hover:bg-white/90 focus-visible:ring-white sm:w-auto"
 						>
 							<AppLink href={diagnosticHref}>
-								Start Free Diagnostic
+								Start Free Skill Test
 								<ArrowRightIcon data-icon="inline-end" />
 							</AppLink>
 						</Button>

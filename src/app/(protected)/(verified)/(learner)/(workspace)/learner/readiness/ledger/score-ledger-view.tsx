@@ -41,7 +41,7 @@ import type {
 } from "@/types/scoring";
 
 const eventTypeLabels: Record<ScoreLedgerEventType, string> = {
-	diagnostic: "Diagnostic",
+	diagnostic: "Skill Test",
 	quest_mission: "Quest Mission",
 	chapter_checkpoint: "Chapter Checkpoint",
 	daily_quest: "Daily Quest",

@@ -63,9 +63,9 @@ export function buildDiagnosticLedgerEntries(params: {
 			normalizedScore: skill.estimate,
 			pointsDelta: 0,
 			evidence: {
-				summary: `Baseline Diagnostic assessment for ${packSkill.name} (${skill.estimate}/100).`,
+				summary: `Baseline Skill Test for ${packSkill.name} (${skill.estimate}/100).`,
 				packVersion: pack.version,
-				activityTitle: `${pack.careerTrackName} Diagnostic`,
+				activityTitle: `${pack.careerTrackName} Skill Test`,
 				isIndependent: true,
 				isScoringEligible: true,
 				passed: skill.estimate >= 60,
@@ -123,7 +123,7 @@ export function buildInitialReviewQueueFromDiagnostic(params: {
 				missionId: mission.id,
 				reason:
 					weakSkill.improvementAreas[0] ??
-					`Diagnostic flagged ${mission.skillName} (${weakSkill.estimate}/100) as a priority gap.`,
+					`Skill Test flagged ${mission.skillName} (${weakSkill.estimate}/100) as a priority gap.`,
 				source: "diagnostic",
 				scheduledFor,
 				status: scheduledFor <= todayDhaka ? "due" : "upcoming",

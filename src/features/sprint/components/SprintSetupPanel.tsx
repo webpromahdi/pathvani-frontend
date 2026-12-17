@@ -153,7 +153,7 @@ export default function SprintSetupPanel({
 						Built from your Skill-Gap Report
 					</h2>
 					<p className="text-xs/relaxed text-muted-foreground">
-						Your {sprint.careerTrackName} Sprint prioritizes weaker diagnostic
+						Your {sprint.careerTrackName} Sprint prioritizes weaker Skill Test
 						skills while preserving mandatory Chapter Checkpoints.
 					</p>
 				</div>

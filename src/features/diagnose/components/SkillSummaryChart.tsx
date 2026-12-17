@@ -17,7 +17,7 @@ import {
 import type { SkillAssessment } from "@/types/diagnostic";
 
 const config = {
-	estimate: { label: "Diagnostic estimate", color: "var(--primary)" },
+	estimate: { label: "Skill Test estimate", color: "var(--primary)" },
 } satisfies ChartConfig;
 
 /** One horizontal bar per assessed skill. Unassessed skills are listed, never charted as zero. */
@@ -83,7 +83,7 @@ export default function SkillSummaryChart({
 				</BarChart>
 			</ChartContainer>
 			<table className="sr-only">
-				<caption>Diagnostic estimate by skill, out of 100</caption>
+				<caption>Skill Test estimate by skill, out of 100</caption>
 				<thead>
 					<tr>
 						<th scope="col">Skill</th>
@@ -101,12 +101,12 @@ export default function SkillSummaryChart({
 			</table>
 			<figcaption className="flex flex-col gap-1 text-xs/relaxed text-muted-foreground">
 				<span>
-					Diagnostic estimate out of 100, based on your submitted answers. This
+					Skill Test estimate out of 100, based on your submitted answers. This
 					is not a Readiness Score.
 				</span>
 				{unassessed.length > 0 ? (
 					<span>
-						Not assessed in this diagnostic:{" "}
+						Not assessed in this Skill Test:{" "}
 						{unassessed.map((skill) => skill.skillName).join(", ")}.
 					</span>
 				) : null}

@@ -51,7 +51,7 @@ export default function ReadinessView() {
 				<WorkspacePageHeader
 					eyebrow="My Progress"
 					title="Readiness Score"
-					description="Select a Career Track and complete your diagnostic to begin building verified Readiness Score evidence."
+					description="Select a Career Track and complete your Skill Test to begin building verified Readiness Score evidence."
 				/>
 				<Button asChild size="xl" className="w-fit">
 					<AppLink href={LEARNER_ROUTES.onboardingTrack}>

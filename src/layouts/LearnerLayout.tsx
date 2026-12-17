@@ -144,11 +144,11 @@ export default function LearnerLayout({ children }: { children: ReactNode }) {
 						/>
 					</div>
 				</header>
-				<main id="main" className="flex-1 px-4 py-8 sm:px-6 lg:px-10 lg:py-10">
-					<div className="mx-auto w-full max-w-6xl">{children}</div>
+				<main id="main" className="flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+					<div className="mx-auto w-full max-w-7xl">{children}</div>
 				</main>
-				<footer className="border-t px-4 py-5 text-xs text-muted-foreground sm:px-6 lg:px-10">
-					<div className="mx-auto flex max-w-6xl flex-wrap gap-x-4 gap-y-1">
+				<footer className="border-t px-4 py-5 text-xs text-muted-foreground sm:px-6 lg:px-8">
+					<div className="mx-auto flex max-w-7xl flex-wrap gap-x-4 gap-y-1">
 						<span>Pathvani prototype · Illustrative data only</span>
 						<AppLink href={ROUTES.home} className="hover:text-foreground">
 							Public website

@@ -60,7 +60,7 @@ export default function CareerQuestOverviewView() {
 				<WorkspacePageHeader
 					eyebrow="Preparation"
 					title="Career Quest"
-					description="Select a Career Track and complete your free diagnostic to unlock your guided Career Quest pathway."
+					description="Select a Career Track and complete your free Skill Test to unlock your guided Career Quest pathway."
 				/>
 				<Button asChild size="xl" className="w-fit">
 					<AppLink href={LEARNER_ROUTES.onboardingTrack}>

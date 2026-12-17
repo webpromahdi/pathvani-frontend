@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import DiagnoseIntroView from "./diagnose-intro-view";
 
 export const metadata: Metadata = {
-	title: "Diagnose",
+	title: "Skill Check",
 };
 
 export default function DiagnoseIntroPage() {

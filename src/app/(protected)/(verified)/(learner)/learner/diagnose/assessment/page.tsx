@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import AssessmentPlayerView from "./assessment-player-view";
 
 export const metadata: Metadata = {
-	title: "Diagnostic Assessment",
+	title: "Skill Test",
 };
 
 export default function AssessmentPlayerPage() {

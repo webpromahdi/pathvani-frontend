@@ -17,7 +17,7 @@ export default function StartJourneySection() {
 						Start your career journey
 					</h2>
 					<p className="text-lg/relaxed text-muted-foreground">
-						Begin with a free diagnostic assessment to see where you stand.
+						Begin with a free Skill Test to see where you stand.
 						Upgrade to the 3-Month Pass whenever you&apos;re ready for
 						structured preparation.
 					</p>

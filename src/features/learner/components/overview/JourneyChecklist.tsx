@@ -31,7 +31,7 @@ export function buildChecklist(journey: LearnerJourney): ChecklistItem[] {
 			href: LEARNER_ROUTES.onboardingCv,
 		},
 		{
-			label: "Take your free diagnostic",
+			label: "Take your free Skill Test",
 			done: journey.diagnostic.status === "submitted",
 			href: LEARNER_ROUTES.diagnose,
 		},

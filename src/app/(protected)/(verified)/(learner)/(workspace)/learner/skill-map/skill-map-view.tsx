@@ -48,7 +48,7 @@ export default function SkillMapView() {
 				<WorkspacePageHeader
 					eyebrow="Preparation"
 					title="Skill Map"
-					description="Select a Career Track and complete your diagnostic to populate your interactive Skill Map."
+					description="Select a Career Track and complete your Skill Test to populate your interactive Skill Map."
 				/>
 				<Button asChild size="xl" className="w-fit">
 					<AppLink href={LEARNER_ROUTES.onboardingTrack}>
@@ -355,7 +355,7 @@ export default function SkillMapView() {
 								aria-hidden="true"
 							/>
 							Mastery reflects only eligible independent assessments
-							(Diagnostic, Quest Missions, Checkpoints, Daily Quests, and Mentor
+							(Skill Test, Quest Missions, Checkpoints, Daily Quests, and Mentor
 							Scorecards), never mission completion percentage.
 						</p>
 					</aside>

@@ -33,12 +33,6 @@ export default function DemoAccountsPanel({
 					</span>
 				</AccordionTrigger>
 				<AccordionContent className="px-4 pb-4">
-					<p className="mb-3 text-xs text-muted-foreground">
-						Mock data only. Select an account to fill the form; the role is
-						determined by the account. Learner accounts open at different
-						journey stages; once signed in, use “Dev: learner scenarios” in the
-						workspace footer to switch.
-					</p>
 					<ul className="divide-y border bg-background">
 						{demoAccounts.map((account) => (
 							<li key={account.email}>

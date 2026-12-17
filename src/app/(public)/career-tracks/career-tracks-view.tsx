@@ -21,7 +21,7 @@ export default function CareerTracksView() {
 						as="h1"
 						eyebrow="Career Tracks"
 						title="Choose the role you're preparing for"
-						description="Each Career Track defines the responsibilities, technical skills and curriculum that your diagnostic and preparation plan are built around."
+						description="Each Career Track defines the responsibilities, technical skills and curriculum that your Skill Test and preparation plan are built around."
 					/>
 				</div>
 			</section>
@@ -50,12 +50,12 @@ export default function CareerTracksView() {
 						</h2>
 						<p className="max-w-xl text-[15px]/relaxed text-muted-foreground">
 							Create a free account and choose your track during onboarding.
-							Your diagnostic shows where you stand.
+							Your Skill Test shows where you stand.
 						</p>
 					</div>
 					<Button asChild size="xl" className="w-full sm:w-fit">
 						<AppLink href={diagnosticHref}>
-							Start Free Diagnostic
+							Start Free Skill Test
 							<ArrowRightIcon data-icon="inline-end" />
 						</AppLink>
 					</Button>

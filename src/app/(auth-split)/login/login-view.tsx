@@ -35,15 +35,6 @@ export default function LoginView() {
 						Create a learner account
 					</AppLink>
 				</p>
-				<p className="text-[13px]">
-					Mentor, Admin or Recruiter?{" "}
-					<AppLink
-						href={ROUTES.acceptInvite}
-						className="font-medium text-foreground underline underline-offset-4"
-					>
-						Activate your invitation
-					</AppLink>
-				</p>
 			</div>
 		</div>
 	);

@@ -20,7 +20,6 @@ import AuthDivider from "./AuthDivider";
 import FormErrorAlert from "./FormErrorAlert";
 import GoogleSignInButton from "./GoogleSignInButton";
 import PasswordInput from "./PasswordInput";
-import PasswordRequirements from "./PasswordRequirements";
 import SubmitButton from "./SubmitButton";
 import TextField from "./TextField";
 
@@ -46,7 +45,6 @@ export default function RegisterForm({
 		},
 	});
 	const { errors } = form.formState;
-	const password = form.watch("password");
 
 	const onSubmit = form.handleSubmit(({ fullName, email, password: value }) => {
 		setFormError(null);
@@ -91,19 +89,15 @@ export default function RegisterForm({
 						id="register-password"
 						label="Password"
 						error={errors.password?.message}
-						hint={
-							<PasswordRequirements
-								id="register-password-rules"
-								value={password}
-							/>
-						}
 						control={
 							<PasswordInput
 								id="register-password"
 								autoComplete="new-password"
 								placeholder="Create a password"
 								aria-invalid={errors.password ? true : undefined}
-								aria-describedby="register-password-rules"
+								aria-describedby={
+									errors.password ? "register-password-error" : undefined
+								}
 								{...form.register("password")}
 							/>
 						}

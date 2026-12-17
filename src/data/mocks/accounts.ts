@@ -196,7 +196,7 @@ export const demoAccounts: DemoAccount[] = [
 	},
 	{
 		label: "Assessing Learner",
-		description: "Diagnostic draft saved",
+		description: "Skill Test draft saved",
 		email: "assessing@pathvani.test",
 		password: "Learner@123",
 		role: "learner",

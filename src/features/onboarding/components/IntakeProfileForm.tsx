@@ -197,7 +197,7 @@ export default function IntakeProfileForm({
 
 			<FormSection
 				title="Skills and experience"
-				description="Select anything you have used before. Your diagnostic will measure your actual level."
+				description="Select anything you have used before. Your Skill Test will measure your actual level."
 			>
 				<Controller
 					control={form.control}

@@ -13,12 +13,12 @@ const LEARNER_ROUTE_HANDLES: Record<string, RouteHandle> = {
 		crumbs: [{ label: "Preparation" }],
 	},
 	[LEARNER_ROUTES.diagnose]: {
-		title: "Diagnose",
+		title: "Skill Check",
 		crumbs: [{ label: "Overview", href: LEARNER_ROUTES.home }],
 	},
 	[LEARNER_ROUTES.report]: {
 		title: "Skill-Gap Report",
-		crumbs: [{ label: "Diagnose", href: LEARNER_ROUTES.diagnose }],
+		crumbs: [{ label: "Skill Check", href: LEARNER_ROUTES.diagnose }],
 	},
 	[LEARNER_ROUTES.sprint]: {
 		title: "Weekly Sprint",

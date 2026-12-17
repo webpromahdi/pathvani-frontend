@@ -16,13 +16,13 @@ export default function RegisterView() {
 		<div className="flex flex-col gap-8">
 			<AuthFormHeader
 				title="Create your learner account"
-				description="Start with a free diagnostic. You'll choose your Career Track after signing up."
+				description="Start with a free Skill Test. You'll choose your Career Track after signing up."
 			/>
 			{selectedPass ? (
 				<p className="flex gap-2.5 border-l-2 border-primary bg-secondary px-4 py-3 text-[13px]/relaxed text-secondary-foreground">
 					<InfoIcon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
 					You selected the 3-Month Pass. Every learner begins with the free
-					diagnostic, then upgrades when ready.
+					Skill Test, then upgrades when ready.
 				</p>
 			) : null}
 			<RegisterForm
@@ -40,10 +40,6 @@ export default function RegisterView() {
 					>
 						Log in
 					</AppLink>
-				</p>
-				<p className="text-[13px]">
-					Mentor, Platform Admin and Recruiter accounts are created by
-					invitation only.
 				</p>
 			</div>
 		</div>

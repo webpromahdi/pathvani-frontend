@@ -73,7 +73,7 @@ export default function PricingView() {
 						as="h1"
 						eyebrow="Pricing"
 						title="Start free. Upgrade when you're ready."
-						description="Diagnose your skills at no cost, then choose a one-time 3-Month Pass for structured preparation and professional verification."
+						description="Start with a free Skill Check, then choose a one-time 3-Month Pass for structured preparation and professional verification."
 						align="center"
 					/>
 				</div>
@@ -129,7 +129,7 @@ export default function PricingView() {
 						className="border-t py-20 sm:py-24"
 					>
 						<div className="container-site grid gap-10 lg:grid-cols-12 lg:gap-16">
-							<div className="lg:col-span-4">
+							<div className="lg:col-span-4 lg:self-center">
 								<SectionHeading
 									id="pricing-faq-title"
 									eyebrow="FAQ"

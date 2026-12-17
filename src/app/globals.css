@@ -221,3 +221,33 @@
 		}
 	}
 }
+
+/* Scoped visual refinements for the split Login & Registration layout in shadcn Lyra style. */
+.auth-split-form h1 {
+	font-weight: 700;
+	letter-spacing: -0.025em;
+}
+
+.auth-split-form [data-slot="input"] {
+	height: 2.75rem;
+	background-color: var(--surface);
+	padding-inline: 0.875rem;
+}
+
+.auth-split-form [data-slot="input"].pr-11 {
+	padding-inline-end: 2.75rem;
+}
+
+.auth-split-form [data-slot="input"]:focus-visible {
+	background-color: var(--background);
+}
+
+.auth-split-form [data-slot="accordion"] {
+	border-style: solid;
+	border-color: var(--border);
+	background-color: var(--surface);
+}
+
+.auth-split-form [data-slot="accordion-trigger"] {
+	min-height: 2.75rem;
+}

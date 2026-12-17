@@ -42,13 +42,13 @@ export const scenarioDescriptions: Record<
 	},
 	assessing: {
 		label: "Assessment in progress",
-		description: "Onboarding complete; diagnostic draft saved.",
+		description: "Onboarding complete; Skill Test draft saved.",
 		group: "foundation",
 	},
 	diagnosed_free: {
 		label: "Diagnosed · Free plan",
 		description:
-			"Diagnostic submitted; Skill-Gap Report ready for 3-Month Pass checkout.",
+			"Skill Test submitted; Skill-Gap Report ready for 3-Month Pass checkout.",
 		group: "phase3",
 	},
 	payment_pending: {
@@ -144,7 +144,7 @@ export const scenarioDescriptions: Record<
 	review_due: {
 		label: "Targeted Review Queue due today",
 		description:
-			"Weak concepts from diagnostic and mission attempts are due today in the spaced-repetition Targeted Review Queue.",
+			"Weak concepts from Skill Test and mission attempts are due today in the spaced-repetition Targeted Review Queue.",
 		group: "phase4",
 	},
 	mock_eligible: {

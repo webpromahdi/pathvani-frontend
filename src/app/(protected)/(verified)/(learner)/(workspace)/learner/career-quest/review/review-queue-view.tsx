@@ -25,7 +25,7 @@ import { LEARNER_ROUTES } from "@/lib/routes";
 import type { ReviewQueueItem, ReviewQueueSource } from "@/types/career-quest";
 
 const sourceLabels: Record<ReviewQueueSource, string> = {
-	diagnostic: "Diagnostic",
+	diagnostic: "Skill Test",
 	quest_mission: "Quest Mission",
 	chapter_checkpoint: "Chapter Checkpoint",
 	peer_interview: "Peer Interview",
@@ -156,7 +156,7 @@ export default function ReviewQueueView() {
 				<WorkspacePageHeader
 					eyebrow="Career Quest"
 					title="Targeted Review Queue"
-					description="Select a Career Track and complete your diagnostic to receive spaced-repetition concept recommendations."
+					description="Select a Career Track and complete your Skill Test to receive spaced-repetition concept recommendations."
 				/>
 				<Button asChild size="xl" className="w-fit">
 					<AppLink href={LEARNER_ROUTES.onboardingTrack}>
@@ -197,7 +197,7 @@ export default function ReviewQueueView() {
 				<WorkspacePageHeader
 					eyebrow={`Career Quest · ${data.careerTrackName}`}
 					title="Targeted Review Queue"
-					description="Prioritized spaced-repetition queue generated from Diagnostic gaps, Quest Mission attempts, and Chapter Checkpoints. Reuses existing mission content with equivalent retry variations."
+					description="Prioritized spaced-repetition queue generated from Skill Test gaps, Quest Mission attempts, and Chapter Checkpoints. Reuses existing mission content with equivalent retry variations."
 				/>
 			</div>
 

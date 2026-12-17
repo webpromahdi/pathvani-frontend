@@ -288,7 +288,7 @@ export function generateSkillGapReport(
 			id: `rec-baseline-${excludedGroup.id}`,
 			skillId: excludedGroup.id,
 			title: `Establish a baseline in ${excludedGroup.skill}`,
-			whatToImprove: `${excludedGroup.skill} was not covered by the diagnostic, so your level is still unknown.`,
+			whatToImprove: `${excludedGroup.skill} was not covered by the Skill Test, so your level is still unknown.`,
 			whyItMatters: skillRelevance[excludedGroup.id] ?? "",
 			practiceNext: `Start with introductory ${excludedGroup.skill.toLowerCase()} practice so this skill can be assessed.`,
 		});
@@ -307,7 +307,7 @@ export function generateSkillGapReport(
 	const weakest = assessed[assessed.length - 1];
 	const summary =
 		strongest && weakest && strongest !== weakest
-			? `Your diagnostic suggests ${strongest.skillName} is your strongest area so far, while ${weakest.skillName} needs the most attention. You answered ${answered.length} of ${outcomes.length} questions.`
+			? `Your Skill Test suggests ${strongest.skillName} is your strongest area so far, while ${weakest.skillName} needs the most attention. You answered ${answered.length} of ${outcomes.length} questions.`
 			: `You answered ${answered.length} of ${outcomes.length} questions. The priorities below show where to focus first.`;
 
 	return {

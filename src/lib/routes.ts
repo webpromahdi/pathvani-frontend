@@ -36,6 +36,9 @@ export const LEARNER_ROUTES = {
 export const ROUTES = {
 	home: "/",
 	howItWorks: "/#how-it-works",
+	features: "/#features",
+	faqs: "/#faq",
+	about: "/#why-title",
 	careerTracks: "/career-tracks",
 	careerTrack: (slug: string) => `/career-tracks/${slug}`,
 	pricing: "/pricing",

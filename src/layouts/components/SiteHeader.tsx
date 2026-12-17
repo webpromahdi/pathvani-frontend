@@ -23,17 +23,20 @@ export default function SiteHeader({
 		!href.includes("#") && href !== "/" && pathname.startsWith(href);
 
 	return (
-		<header className="sticky top-0 z-40 border-b bg-background/95 supports-backdrop-filter:bg-background/85 supports-backdrop-filter:backdrop-blur">
-			<div className="container-site flex h-(--header-height) items-center justify-between gap-6">
+		<header className="sticky top-0 z-40 border-b border-border/80 bg-background/95 supports-backdrop-filter:bg-background/85 supports-backdrop-filter:backdrop-blur">
+			<div className="container-site flex h-(--header-height) items-center justify-between gap-4 lg:grid lg:grid-cols-[1fr_auto_1fr] lg:gap-6">
 				<AppLink
 					href={ROUTES.home}
 					aria-label="Pathvani home"
-					className="shrink-0"
+					className="w-fit shrink-0"
 				>
 					<BrandLogo />
 				</AppLink>
 
-				<nav aria-label="Primary" className="hidden items-center gap-1 md:flex">
+				<nav
+					aria-label="Primary"
+					className="hidden items-center justify-center gap-1 md:flex"
+				>
 					{primaryNav.map((item) => {
 						const active = isActive(item.href);
 						return (
@@ -42,7 +45,7 @@ export default function SiteHeader({
 								href={item.href}
 								aria-current={active ? "page" : undefined}
 								className={cn(
-									"relative px-3 py-2 text-sm font-medium transition-colors",
+									"relative px-3 py-2 text-sm font-medium whitespace-nowrap transition-colors",
 									active
 										? "text-primary"
 										: "text-muted-foreground hover:text-foreground",
@@ -52,7 +55,7 @@ export default function SiteHeader({
 								{active ? (
 									<span
 										aria-hidden="true"
-										className="absolute inset-x-3 -bottom-[13px] h-0.5 bg-primary"
+										className="absolute bottom-0.5 left-1/2 h-0.5 w-6 -translate-x-1/2 bg-highlight"
 									/>
 								) : null}
 							</AppLink>
@@ -60,7 +63,7 @@ export default function SiteHeader({
 					})}
 				</nav>
 
-				<div className="hidden items-center gap-2 md:flex">
+				<div className="hidden items-center justify-end gap-2 md:flex">
 					{user ? (
 						<>
 							<Button

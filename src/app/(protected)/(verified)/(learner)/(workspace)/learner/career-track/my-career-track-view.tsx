@@ -72,10 +72,10 @@ export default function MyCareerTrackView() {
 					? journey.data.subscription?.isPassExpired
 						? "3-Month Pass (Expired)"
 						: "3-Month Pass"
-					: "Free · Diagnose",
+					: "Free · Skill Check",
 		},
 		{
-			label: "Diagnostic",
+			label: "Skill Test",
 			value: submitted ? (
 				<AppLink
 					href={LEARNER_ROUTES.report}
@@ -179,7 +179,7 @@ export default function MyCareerTrackView() {
 						if (!result) return null;
 						return (
 							<div className="flex flex-wrap items-center gap-3 text-[13px]">
-								<span className="text-muted-foreground">Diagnostic result</span>
+								<span className="text-muted-foreground">Skill Test result</span>
 								<ProficiencyBadge level={result.proficiency} />
 								<AppLink
 									href={`${LEARNER_ROUTES.report}#skill-${group.id}`}

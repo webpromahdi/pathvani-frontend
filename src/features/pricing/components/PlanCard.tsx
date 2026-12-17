@@ -80,7 +80,7 @@ export default function PlanCard({ plan, onSelect }: PlanCardProps) {
 			</div>
 			<div className="flex flex-1 flex-col gap-4 border-t bg-surface p-6 sm:p-8">
 				<p className="text-sm font-medium text-foreground">
-					{featured ? "Everything in Diagnose, plus:" : "Includes:"}
+					{featured ? "Everything in Skill Check, plus:" : "Includes:"}
 				</p>
 				<ul className="flex flex-col gap-3">
 					{plan.features.map((feature) => (

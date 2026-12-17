@@ -62,7 +62,7 @@ export const careerTracks: CareerTrack[] = [
 			"Explains technical decisions clearly in interviews and code review",
 		],
 		preparationObjectives: [
-			"Close the JavaScript fundamentals gaps identified in your diagnostic",
+			"Close the JavaScript fundamentals gaps identified in your Skill Test",
 			"Practice component design and state management with realistic missions",
 			"Build fluency explaining trade-offs out loud for technical interviews",
 			"Demonstrate accessibility and testing habits in submitted work",

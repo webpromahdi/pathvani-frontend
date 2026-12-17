@@ -7,11 +7,12 @@ import type { FaqItem } from "@/types/content";
 export default function FaqSection({ items }: { items: FaqItem[] }) {
 	return (
 		<section
+			id="faq"
 			aria-labelledby="faq-title"
-			className="border-t py-20 sm:py-24 lg:py-32"
+			className="scroll-mt-20 border-t py-20 sm:py-24 lg:py-32"
 		>
 			<div className="container-site grid gap-10 lg:grid-cols-12 lg:gap-16">
-				<div className="flex flex-col gap-6 lg:sticky lg:top-28 lg:col-span-4 lg:self-start">
+				<div className="flex flex-col gap-6 lg:col-span-4 lg:self-center">
 					<SectionHeading
 						id="faq-title"
 						eyebrow="FAQ"

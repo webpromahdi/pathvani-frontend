@@ -124,7 +124,7 @@ export default function AccountSubscriptionView() {
 								Payment pending verification ({pendingPayment.providerRef})
 							</p>
 							<p className="text-muted-foreground">
-								Your enrollment remains on the Free Diagnose tier until gateway
+								Your enrollment remains on the Free Skill Check tier until gateway
 								verification succeeds.
 							</p>
 						</div>
@@ -177,7 +177,7 @@ export default function AccountSubscriptionView() {
 							<div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-center sm:justify-between">
 								<dt className="text-muted-foreground">Current plan</dt>
 								<dd className="font-medium text-foreground">
-									{isFree ? "Diagnose (Free)" : "3-Month Pass"}
+									{isFree ? "Skill Check (Free)" : "3-Month Pass"}
 								</dd>
 							</div>
 							<div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-center sm:justify-between">
@@ -187,7 +187,7 @@ export default function AccountSubscriptionView() {
 										? "Active paid preparation"
 										: isExpired
 											? "Expired · Historical records preserved"
-											: "Free diagnostic access only"}
+											: "Free Skill Test access only"}
 								</dd>
 							</div>
 							<div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-center sm:justify-between">

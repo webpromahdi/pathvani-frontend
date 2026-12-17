@@ -51,9 +51,9 @@ export default function DiagnoseIntroView() {
 		return (
 			<div className="flex max-w-2xl flex-col gap-6 py-6">
 				<WorkspacePageHeader
-					eyebrow="Diagnose"
-					title="Finish setup to unlock your diagnostic"
-					description="The diagnostic is built around your Career Track, profile and CV. Complete those steps first."
+					eyebrow="Skill Check"
+					title="Finish setup to unlock your Skill Test"
+					description="The Skill Test is built around your Career Track, profile and CV. Complete those steps first."
 				/>
 				<Button asChild size="xl" className="w-fit">
 					<AppLink href={getOnboardingRoute(journey.data.stage)}>
@@ -101,7 +101,7 @@ export default function DiagnoseIntroView() {
 	return (
 		<div className="flex flex-col gap-12">
 			<WorkspacePageHeader
-				eyebrow={`Diagnose · ${journey.data.careerTrack?.title ?? ""}`}
+				eyebrow={`Skill Check · ${journey.data.careerTrack?.title ?? ""}`}
 				title={assessment.title}
 				description={assessment.description}
 			/>
@@ -133,7 +133,7 @@ export default function DiagnoseIntroView() {
 						className="flex flex-col gap-4"
 					>
 						<h2 id="skills-title" className="text-lg font-semibold">
-							What the diagnostic covers
+							What the Skill Test covers
 						</h2>
 						<ul className="divide-y border-y">
 							{assessment.skillCategories.map((category) => (
@@ -195,13 +195,13 @@ export default function DiagnoseIntroView() {
 					</section>
 				</div>
 
-				<aside aria-label="Start diagnostic" className="lg:col-span-5">
+				<aside aria-label="Start Skill Test" className="lg:col-span-5">
 					<div className="flex flex-col gap-5 border-t-2 border-primary bg-surface p-6 sm:p-8 lg:sticky lg:top-24">
 						{diagnostic.status === "submitted" ? (
 							<>
-								<p className="text-lg font-semibold">Diagnostic completed</p>
+								<p className="text-lg font-semibold">Skill Test completed</p>
 								<p className="text-sm/relaxed text-muted-foreground">
-									You submitted your free diagnostic on{" "}
+									You submitted your free Skill Test on{" "}
 									{new Date(diagnostic.submittedAt ?? "").toLocaleDateString()}.
 									Your Skill-Gap Report is ready.
 								</p>
@@ -255,7 +255,7 @@ export default function DiagnoseIntroView() {
 						)}
 						<p className="border-t pt-4 text-xs/relaxed text-muted-foreground">
 							Each enrollment includes{" "}
-							{diagnosticPolicy.freeAttemptsPerEnrollment} free diagnostic. Once
+							{diagnosticPolicy.freeAttemptsPerEnrollment} free Skill Test. Once
 							submitted, it can&apos;t be retaken, so your report reflects a
 							genuine baseline.
 						</p>

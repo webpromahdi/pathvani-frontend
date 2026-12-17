@@ -5,7 +5,7 @@ export const diagnosticAssessments: DiagnosticAssessment[] = [
 	{
 		id: "diag-frontend-v1",
 		careerTrackSlug: "frontend-developer",
-		title: "Frontend Developer Diagnostic",
+		title: "Frontend Developer Skill Test",
 		version: "1.0.0",
 		description:
 			"A baseline assessment of the web, JavaScript and React fundamentals that Frontend Developer interviews rely on.",
@@ -205,7 +205,7 @@ export const diagnosticAssessments: DiagnosticAssessment[] = [
 	{
 		id: "diag-backend-v1",
 		careerTrackSlug: "backend-developer",
-		title: "Backend Developer Diagnostic",
+		title: "Backend Developer Skill Test",
 		version: "1.0.0",
 		description:
 			"A baseline assessment of the server, API design and data fundamentals that Backend Developer interviews rely on.",

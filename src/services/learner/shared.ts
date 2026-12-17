@@ -16,7 +16,7 @@ export function findAssessment(slug: string) {
 	if (!assessment)
 		apiFail(
 			"ASSESSMENT_NOT_FOUND",
-			"No diagnostic assessment is available for this Career Track.",
+			"No Skill Test is available for this Career Track.",
 		);
 	return assessment;
 }

@@ -307,7 +307,7 @@ export default function DevScenariosView() {
 						id="foundation-scenario-title"
 						className="text-base font-semibold"
 					>
-						Phase 01–02 · Onboarding &amp; Diagnostic
+						Phase 01–02 · Onboarding &amp; Skill Test
 					</h2>
 					<ul className="divide-y border bg-background">
 						{foundationScenarios.map((scenario) => (
@@ -353,8 +353,8 @@ export default function DevScenariosView() {
 										onSuccess: () =>
 											toast.success(
 												value
-													? "Next diagnostic submission will fail once."
-													: "Diagnostic failure simulation off.",
+													? "Next Skill Test submission will fail once."
+													: "Skill Test failure simulation off.",
 											),
 									});
 								}}
@@ -364,7 +364,7 @@ export default function DevScenariosView() {
 								htmlFor="dev-fail-next"
 								className="block text-sm/relaxed font-normal"
 							>
-								Fail the next diagnostic submission once, to preview the error
+								Fail the next Skill Test submission once, to preview the error
 								and retry state.
 							</Label>
 						</div>

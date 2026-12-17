@@ -43,7 +43,7 @@ export function FreeQuestGate({
 						<p className="text-sm/relaxed text-muted-foreground">
 							{pendingPaymentId
 								? `Your transaction ${pendingPaymentRef ?? ""} is still pending verification. Paid preparation activates only after verification completes.`
-								: "Free learners retain full access to diagnostic results, Skill-Gap recommendations, and read-only Skill Map previews. Activate the 3-Month Pass to start Quest Missions, Checkpoints, and Daily Quests."}
+								: "Free learners retain full access to Skill Test results, Skill-Gap recommendations, and read-only Skill Map previews. Activate the 3-Month Pass to start Quest Missions, Checkpoints, and Daily Quests."}
 						</p>
 					</div>
 				</div>

@@ -52,7 +52,7 @@ export function buildServiceConditions(): string[] {
 		"Successful payment verification automatically assigns you to an eligible open Batch for your selected Career Track.",
 		`Includes up to ${subscriptionPlanConfig.maxProInterviewsTotal} Professional Mock Interviews (${subscriptionPlanConfig.maxProInterviewsPerWeek} per eligible week, ${subscriptionPlanConfig.interviewDurationMinutes} minutes each). Unused weeks do not carry forward.`,
 		"Purchasing a pass does not automatically unlock Professional Mock Interviews, Readiness Passport, or Verified Jobs — those require meeting independent assessment and eligibility thresholds.",
-		"When a pass expires, your diagnostic report, historical Sprints, score history, achievements, valid Readiness Passports, and eligible Verified Jobs access remain preserved, and freshness decay is suspended.",
+		"When a pass expires, your Skill-Gap Report, historical Sprints, score history, achievements, valid Readiness Passports, and eligible Verified Jobs access remain preserved, and freshness decay is suspended.",
 	];
 }
 

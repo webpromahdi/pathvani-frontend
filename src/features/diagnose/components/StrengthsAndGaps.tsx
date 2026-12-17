@@ -9,7 +9,7 @@ export default function StrengthsAndGaps({
 		{
 			title: "Existing strengths",
 			items: report.strengths,
-			empty: "No clear strengths were identified in this diagnostic yet.",
+			empty: "No clear strengths were identified in this Skill Test yet.",
 		},
 		{
 			title: "Weak concepts",

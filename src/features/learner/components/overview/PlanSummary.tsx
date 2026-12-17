@@ -29,7 +29,7 @@ export default function PlanSummary({ journey }: { journey: LearnerJourney }) {
 						? "3-Month Pass"
 						: expiredPaid
 							? "3-Month Pass (Expired)"
-							: "Free · Diagnose"}
+							: "Free · Skill Check"}
 				</dd>
 			</div>
 			{(activePaid || expiredPaid) && expires ? (
@@ -45,7 +45,7 @@ export default function PlanSummary({ journey }: { journey: LearnerJourney }) {
 				<div className="flex items-center justify-between gap-4 py-3">
 					<dt className="text-muted-foreground">Includes</dt>
 					<dd className="text-right text-foreground">
-						1 diagnostic and Skill-Gap Report ·{" "}
+						1 Skill Test and Skill-Gap Report ·{" "}
 						<AppLink
 							href={ROUTES.pricing}
 							className="text-primary underline-offset-4 hover:underline"

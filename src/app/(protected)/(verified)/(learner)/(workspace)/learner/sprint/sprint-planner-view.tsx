@@ -152,7 +152,7 @@ export default function SprintPlannerView() {
 				<WorkspacePageHeader
 					eyebrow="Preparation"
 					title="Weekly Sprint"
-					description="Select a Career Track and complete your free diagnostic first to build a personalized weekly Sprint."
+					description="Select a Career Track and complete your free Skill Test first to build a personalized weekly Sprint."
 				/>
 				<Button asChild size="xl" className="w-fit">
 					<AppLink href={LEARNER_ROUTES.onboardingTrack}>
@@ -199,7 +199,7 @@ export default function SprintPlannerView() {
 							<p className="text-sm/relaxed text-muted-foreground">
 								{pendingPayment
 									? `Your transaction ${pendingPayment.providerRef} is still pending verification. Paid preparation activates only after verification succeeds.`
-									: "Free learners retain full access to Career Track selection, CV upload, one diagnostic assessment, and their Skill-Gap Report. Upgrade to the 3-Month Pass to generate personalized weekly Sprints."}
+									: "Free learners retain full access to Career Track selection, CV upload, one Skill Test, and their Skill-Gap Report. Upgrade to the 3-Month Pass to generate personalized weekly Sprints."}
 							</p>
 						</div>
 					</div>
@@ -309,7 +309,7 @@ export default function SprintPlannerView() {
 						</span>
 					</span>
 				}
-				description="Monday–Sunday preparation plan in Asia/Dhaka time, built from your diagnostic Skill-Gap Report and saved pace."
+				description="Monday–Sunday preparation plan in Asia/Dhaka time, built from your Skill-Gap Report and saved pace."
 				actions={
 					<div className="flex flex-wrap gap-2.5">
 						{isActivePaid ? (
@@ -534,7 +534,7 @@ export default function SprintPlannerView() {
 								<p className="text-sm/relaxed text-muted-foreground">
 									{isExpired || isWeekInPast
 										? "No preparation plan was recorded for this week."
-										: "Generate this week's personalized Sprint using your saved study days, pace, and diagnostic priorities."}
+										: "Generate this week's personalized Sprint using your saved study days, pace, and Skill Test priorities."}
 								</p>
 							</div>
 						</div>

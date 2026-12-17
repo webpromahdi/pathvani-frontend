@@ -39,7 +39,7 @@ export const enrollmentService = {
 			if (record.attempt) {
 				apiFail(
 					"CAREER_TRACK_LOCKED",
-					"Your Career Track is locked once the diagnostic assessment has started.",
+					"Your Career Track is locked once the Skill Test has started.",
 				);
 			}
 			return save(user.id, {

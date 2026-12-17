@@ -24,10 +24,10 @@ export const notAssessedSkills: Record<
 > = {
 	"frontend-developer": {
 		skillId: "quality",
-		note: "Not covered by the diagnostic. Accessibility, performance and testing are assessed during preparation.",
+		note: "Not covered by the Skill Test. Accessibility, performance and testing are assessed during preparation.",
 	},
 	"backend-developer": {
 		skillId: "security-scale",
-		note: "Not covered by the diagnostic. Security and scaling are assessed during preparation.",
+		note: "Not covered by the Skill Test. Security and scaling are assessed during preparation.",
 	},
 };

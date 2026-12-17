@@ -366,7 +366,7 @@ export default function PaymentStatusView() {
 				tone="cancelled"
 				eyebrow="Payment cancelled"
 				title="Checkout was cancelled"
-				description="No pass was activated and your enrollment remains on the Free Diagnose plan. You can return to checkout whenever you are ready."
+				description="No pass was activated and your enrollment remains on the Free Skill Check plan. You can return to checkout whenever you are ready."
 				details={[
 					{ label: "Reference", value: payment.providerRef, mono: true },
 					{

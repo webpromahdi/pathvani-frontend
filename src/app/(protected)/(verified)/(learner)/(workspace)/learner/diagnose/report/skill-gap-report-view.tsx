@@ -74,7 +74,7 @@ export default function SkillGapReportView() {
 		<article className="flex flex-col gap-12">
 			<div className="flex flex-col gap-6">
 				<WorkspacePageHeader
-					eyebrow={journey.data.careerTrack?.title ?? "Diagnose"}
+					eyebrow={journey.data.careerTrack?.title ?? "Skill Check"}
 					title="Skill-Gap Report"
 					description={data.summary}
 					actions={
@@ -95,7 +95,7 @@ export default function SkillGapReportView() {
 					<div className="flex items-center gap-2">
 						<dt className="text-muted-foreground">Status</dt>
 						<dd className="border border-primary/30 bg-secondary px-2 py-0.5 text-xs font-medium text-primary">
-							Initial diagnostic estimate
+							Initial Skill Test estimate
 						</dd>
 					</div>
 				</dl>
@@ -104,7 +104,7 @@ export default function SkillGapReportView() {
 						className="mt-0.5 size-4 shrink-0 text-primary"
 						aria-hidden="true"
 					/>
-					This report is a diagnostic estimate from one assessment. It is not
+					This report is an initial Skill Test estimate from one assessment. It is not
 					professional verification and does not represent a Readiness Score.
 				</p>
 				<PrototypeNote>
@@ -160,7 +160,7 @@ export default function SkillGapReportView() {
 							: isActivePaid
 								? "Your 3-Month Pass uses this report to shape your weekly Sprints."
 								: isExpired
-									? "Your diagnostic report and historical progress remain preserved. Renew your 3-Month Pass to continue active preparation."
+									? "Your Skill-Gap Report and historical progress remain preserved. Renew your 3-Month Pass to continue active preparation."
 									: "The 3-Month Pass turns this report into personalized weekly Sprints, structured practice, and Batch membership. One-time payment, no automatic renewal."}
 					</p>
 				</div>

@@ -123,7 +123,7 @@ function AssessmentPlayer({
 
 	const saveAndExit = () => {
 		player.flush();
-		toast.success("Progress saved. Resume any time from Diagnose.");
+		toast.success("Progress saved. Resume any time from Skill Check.");
 		router.push(LEARNER_ROUTES.diagnose);
 	};
 
@@ -172,7 +172,7 @@ function AssessmentPlayer({
 					</Button>
 					<div className="flex min-w-0 flex-col items-end text-right">
 						<p className="truncate text-[13px] font-medium text-foreground">
-							{trackTitle} Diagnostic
+							{trackTitle} Skill Test
 						</p>
 						<p
 							className="max-w-full truncate font-mono text-xs text-muted-foreground"
@@ -321,14 +321,14 @@ function AssessmentPlayer({
 				<AlertDialogContent className="max-w-md gap-5 p-6">
 					<AlertDialogHeader>
 						<AlertDialogTitle className="text-lg font-semibold">
-							Submit your diagnostic?
+							Submit your Skill Test?
 						</AlertDialogTitle>
 						<AlertDialogDescription className="text-sm/relaxed">
 							You answered {answered} of {total} questions.
 							{answered < total
 								? " Unanswered questions will be marked not assessed."
 								: ""}{" "}
-							This is your one free diagnostic, and answers can&apos;t be
+							This is your one free Skill Test, and answers can&apos;t be
 							changed after submission.
 						</AlertDialogDescription>
 					</AlertDialogHeader>

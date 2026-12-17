@@ -3,9 +3,9 @@ import type { FaqItem, JourneyStage } from "@/types/content";
 export const journeyStages: JourneyStage[] = [
 	{
 		id: "diagnose",
-		title: "Diagnose",
+		title: "Skill Check",
 		description:
-			"Take a free diagnostic to map your current skills against your chosen Career Track.",
+			"Take a free Skill Test to map your current skills against your chosen Career Track.",
 		icon: "scan-search",
 	},
 	{
@@ -49,7 +49,7 @@ export const homeFaqs: FaqItem[] = [
 		id: "free",
 		question: "Can I start for free?",
 		answer:
-			"Yes. Every learner can create an account, choose a Career Track, upload a CV and take one diagnostic assessment for free, including an AI-generated Skill-Gap Report.",
+			"Yes. Every learner can create an account, choose a Career Track, upload a CV and take one Skill Test for free, including an AI-generated Skill-Gap Report.",
 	},
 	{
 		id: "pass",
@@ -81,7 +81,7 @@ export const whyPathvaniBenefits = [
 	{
 		title: "Personalized AI-powered preparation",
 		description:
-			"Practice plans adapt to the gaps your diagnostic reveals, week by week.",
+			"Practice plans adapt to the gaps your Skill Test reveals, week by week.",
 		icon: "sparkles",
 	},
 	{

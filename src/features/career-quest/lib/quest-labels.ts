@@ -11,7 +11,7 @@ export const missionTypeLabels: Record<MissionType, string> = {
 	chapter_checkpoint: "Chapter Checkpoint",
 	daily_quest: "Daily Quest",
 	review: "Targeted Review",
-	diagnostic: "Diagnostic",
+	diagnostic: "Skill Test",
 };
 
 export const difficultyLabels: Record<DifficultyLevel, string> = {

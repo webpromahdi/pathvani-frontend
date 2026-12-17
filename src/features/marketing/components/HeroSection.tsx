@@ -1,7 +1,7 @@
 import { ArrowRightIcon } from "lucide-react";
+import Image from "next/image";
 import AppLink from "@/components/shared/AppLink";
 import Eyebrow from "@/components/shared/Eyebrow";
-import ImagePlaceholder from "@/components/shared/ImagePlaceholder";
 import { Button } from "@/components/ui/button";
 import { ROUTES } from "@/lib/routes";
 
@@ -35,7 +35,7 @@ export default function HeroSection({
 				<div className="mt-10 flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
 					<Button asChild size="xl" className="px-6">
 						<AppLink href={diagnosticHref}>
-							Start Free Diagnostic
+							Start Free Skill Test
 							<ArrowRightIcon data-icon="inline-end" />
 						</AppLink>
 					</Button>
@@ -49,11 +49,18 @@ export default function HeroSection({
 						aria-hidden="true"
 						className="absolute -top-px -left-px z-10 h-0.5 w-20 bg-highlight"
 					/>
-					<ImagePlaceholder
-						variant="brand"
-						label="Product visual"
-						className="aspect-[4/3] bg-background sm:aspect-[16/9] lg:aspect-[21/9]"
-					/>
+					<div className="relative overflow-hidden border bg-background">
+						<Image
+							src="/Pathvani-dashboard-workspace.png"
+							alt="Pathvani learner workspace dashboard showing today's sprint, skill progress and career track"
+							width={1672}
+							height={941}
+							preload
+							fetchPriority="high"
+							sizes="(max-width: 1280px) 100vw, 1152px"
+							className="h-auto w-full object-cover"
+						/>
+					</div>
 				</div>
 			</div>
 		</section>
