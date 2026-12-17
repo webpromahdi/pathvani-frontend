@@ -22,14 +22,13 @@ type PricingPreviewSectionProps = {
 
 function selectPreviewFeatures(plan: PricingPlan) {
 	if (plan.id === "free") {
-		return plan.features.length >= 6
-			? plan.features.slice(3, 6)
+		return plan.features.length >= 3
+			? plan.features.slice(-3)
 			: plan.features.slice(0, 3);
 	}
-	const curated = [plan.features[0], plan.features[3], plan.features[5]].filter(
-		(item): item is PricingPlan["features"][number] => Boolean(item),
-	);
-	return curated.length === 3 ? curated : plan.features.slice(0, 3);
+	return plan.features.length >= 4
+		? plan.features.slice(1, 4)
+		: plan.features.slice(0, 3);
 }
 
 export default function PricingPreviewSection({

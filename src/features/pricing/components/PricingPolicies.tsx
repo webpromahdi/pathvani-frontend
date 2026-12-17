@@ -1,18 +1,22 @@
 import {
-	BanIcon,
+	AwardIcon,
 	CalendarCheckIcon,
+	CreditCardIcon,
 	type LucideIcon,
-	ShieldAlertIcon,
-	TrophyIcon,
+	RefreshCwIcon,
+	ShieldIcon,
+	UsersIcon,
 } from "lucide-react";
-import type { PricingPolicy } from "@/api/contracts/pricing";
+import type { PricingPolicy, PricingPolicyIcon } from "@/api/contracts/pricing";
 
-const icons: LucideIcon[] = [
-	CalendarCheckIcon,
-	TrophyIcon,
-	BanIcon,
-	ShieldAlertIcon,
-];
+const POLICY_ICONS: Record<PricingPolicyIcon, LucideIcon> = {
+	"one-time-payment": CreditCardIcon,
+	"pass-activation": CalendarCheckIcon,
+	"interview-eligibility": UsersIcon,
+	"refunds-extensions": RefreshCwIcon,
+	"verified-credentials": AwardIcon,
+	"no-employment-guarantee": ShieldIcon,
+};
 
 export default function PricingPolicies({
 	policies,
@@ -20,23 +24,23 @@ export default function PricingPolicies({
 	policies: PricingPolicy[];
 }) {
 	return (
-		<dl className="grid gap-px border bg-border sm:grid-cols-2">
-			{policies.map((policy, index) => {
-				const Icon = icons[index % icons.length];
+		<dl className="grid grid-cols-1 gap-px border border-border bg-border sm:grid-cols-2 lg:grid-cols-3">
+			{policies.map((policy) => {
+				const Icon = POLICY_ICONS[policy.icon] ?? ShieldIcon;
 				return (
 					<div
-						key={policy.title}
-						className="flex gap-4 bg-background p-6 sm:p-8"
+						key={policy.id}
+						className="flex items-start gap-4 bg-card p-6 sm:p-7"
 					>
 						<Icon
 							className="mt-0.5 size-5 shrink-0 text-primary"
 							aria-hidden="true"
 						/>
-						<div className="flex flex-col gap-1.5">
+						<div className="flex min-w-0 flex-col gap-1">
 							<dt className="text-base font-semibold text-foreground">
 								{policy.title}
 							</dt>
-							<dd className="text-[15px]/relaxed text-muted-foreground">
+							<dd className="text-sm/relaxed text-muted-foreground">
 								{policy.description}
 							</dd>
 						</div>

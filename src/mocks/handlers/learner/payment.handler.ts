@@ -312,7 +312,7 @@ export const paymentService = {
 					subscriptionPlanConfig.interviewDurationMinutes,
 				refundCutoffCompletedProInterviews:
 					subscriptionPlanConfig.refundCutoffCompletedProInterviews,
-				supportedProviders: ["bkash", "nagad", "card"] as const,
+				supportedProviders: subscriptionPlanConfig.supportedProviders,
 				serviceConditions: buildServiceConditions(),
 				refundPolicyDisclosure: buildRefundPolicyDisclosure(),
 			}),

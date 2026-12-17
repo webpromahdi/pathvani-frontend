@@ -1,4 +1,6 @@
 import {
+	pricingComparisonFootnote,
+	pricingComparisonGroups,
 	pricingFaqs,
 	pricingPlans,
 	pricingPolicies,
@@ -11,6 +13,8 @@ export const pricingService = {
 			() =>
 				clone({
 					plans: pricingPlans,
+					comparisonGroups: pricingComparisonGroups,
+					comparisonFootnote: pricingComparisonFootnote,
 					policies: pricingPolicies,
 					faqs: pricingFaqs,
 				}),
