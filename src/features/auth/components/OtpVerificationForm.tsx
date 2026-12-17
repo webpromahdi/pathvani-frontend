@@ -14,8 +14,7 @@ import {
 	InputOTPGroup,
 	InputOTPSlot,
 } from "@/components/ui/input-otp";
-import { HTTP_OTP_RESEND_SECONDS, OTP_RESEND_SECONDS } from "@/config/auth";
-import { isAuthMockMode } from "@/config/env";
+import { OTP_RESEND_SECONDS } from "@/config/auth";
 import {
 	useResendCodeMutation,
 	useVerifyEmailMutation,
@@ -36,7 +35,6 @@ type OtpVerificationFormProps = {
 function getOtpErrorTitle(code: string | null): string {
 	switch (code) {
 		case "OTP_EXPIRED_OR_INVALID":
-		case "expired_code":
 			return "Code expired or invalid";
 		case "OTP_MAX_ATTEMPTS_EXCEEDED":
 			return "Too many attempts";
@@ -49,19 +47,16 @@ function getOtpErrorTitle(code: string | null): string {
 
 export default function OtpVerificationForm({
 	email,
-	initialCooldownSeconds,
+	initialCooldownSeconds = OTP_RESEND_SECONDS,
 	onVerified,
 	onResent,
 }: OtpVerificationFormProps) {
-	const defaultCooldown =
-		initialCooldownSeconds ??
-		(isAuthMockMode ? OTP_RESEND_SECONDS : HTTP_OTP_RESEND_SECONDS);
 	const [error, setError] = useState<{ title: string; message: string } | null>(
 		null,
 	);
 	const verify = useVerifyEmailMutation();
 	const resend = useResendCodeMutation();
-	const countdown = useCountdown(defaultCooldown);
+	const countdown = useCountdown(initialCooldownSeconds);
 
 	const form = useForm({
 		defaultValues: { code: "" } satisfies OtpValues,
@@ -94,7 +89,7 @@ export default function OtpVerificationForm({
 					setError(null);
 					form.reset({ code: "" });
 					countdown.restart(
-						pending.resendAvailableInSeconds ?? defaultCooldown,
+						pending.resendAvailableInSeconds ?? OTP_RESEND_SECONDS,
 					);
 					onResent?.(pending);
 					toast.success("A new verification code has been sent.");

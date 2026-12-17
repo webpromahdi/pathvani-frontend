@@ -3,7 +3,7 @@
 import { InfoIcon } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import AppLink from "@/components/shared/AppLink";
-import { ROUTES, resolveAuthRedirect } from "@/config/routes";
+import { ROUTES } from "@/config/routes";
 import AuthFormHeader from "@/features/auth/components/AuthFormHeader";
 import RegisterForm from "@/features/auth/components/RegisterForm";
 
@@ -31,10 +31,6 @@ export default function RegisterView() {
 						`${ROUTES.verifyEmail}?email=${encodeURIComponent(pending.email)}`,
 					)
 				}
-				onGoogleSuccess={(session) => {
-					router.replace(resolveAuthRedirect(session.user, null));
-					router.refresh();
-				}}
 			/>
 			<div className="text-sm text-muted-foreground">
 				<p>

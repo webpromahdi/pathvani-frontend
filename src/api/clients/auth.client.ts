@@ -1,8 +1,6 @@
 import { httpSessionStore } from "@/api/auth-session-store";
 import type {
-	AcceptInviteHttpInput,
 	AcceptInviteInput,
-	AcceptInviteMockInput,
 	BackendAuthSessionData,
 	BackendMeData,
 	BackendRegisterData,
@@ -11,12 +9,10 @@ import type {
 	ForgotPasswordResult,
 	LoginInput,
 	PendingVerification,
-	PublicInvitation,
 	RefreshTokenResult,
 	RegisterInput,
 	ResendOtpInput,
 	ResetPasswordInput,
-	ResetTokenStatus,
 	Session,
 	VerifyEmailInput,
 } from "@/api/contracts/auth";
@@ -30,45 +26,10 @@ import {
 } from "@/api/http-client";
 import {
 	GOOGLE_AUTH_ENDPOINT,
-	HTTP_OTP_RESEND_SECONDS,
 	OAUTH_REDIRECT_STORAGE_KEY,
+	OTP_RESEND_SECONDS,
 } from "@/config/auth";
-import { isAuthMockMode } from "@/config/env";
 import { getSafeRedirect } from "@/config/routes";
-import {
-	demoAccounts,
-	MOCK_EXPIRED_OTP_CODE,
-	MOCK_OTP_CODE,
-	MOCK_RESET_TOKENS,
-	seedInvitations,
-} from "@/mocks/data/accounts";
-import { authService } from "@/mocks/handlers/auth.handler";
-import type { DemoAccount, MockInvitationRecord } from "@/mocks/types";
-
-export type { DemoAccount, MockInvitationRecord };
-
-export interface AuthDemoHints {
-	otpCode: string;
-	expiredOtpCode: string;
-	resetTokens: { valid: string; expired: string };
-	demoAccounts: DemoAccount[];
-	sampleInvitations: MockInvitationRecord[];
-}
-
-/**
- * Returns prototype demo hints strictly while authentication runs in mock mode.
- * Returns `null` in live HTTP auth mode so prototype helpers never leak.
- */
-export function getAuthDemoHints(): AuthDemoHints | null {
-	if (!isAuthMockMode) return null;
-	return {
-		otpCode: MOCK_OTP_CODE,
-		expiredOtpCode: MOCK_EXPIRED_OTP_CODE,
-		resetTokens: MOCK_RESET_TOKENS,
-		demoAccounts,
-		sampleInvitations: seedInvitations,
-	};
-}
 
 function toPendingVerification(data: BackendRegisterData): PendingVerification {
 	const now = Date.now();
@@ -78,14 +39,8 @@ function toPendingVerification(data: BackendRegisterData): PendingVerification {
 		expiresAt: now + data.expiresInSeconds * 1000,
 		expiresInSeconds: data.expiresInSeconds,
 		resendAvailableInSeconds:
-			data.resendAvailableInSeconds ?? HTTP_OTP_RESEND_SECONDS,
+			data.resendAvailableInSeconds ?? OTP_RESEND_SECONDS,
 	};
-}
-
-function isHttpAcceptInviteInput(
-	input: AcceptInviteInput,
-): input is AcceptInviteHttpInput {
-	return "inviteToken" in input;
 }
 
 export function getGoogleAuthStartUrl(): string {
@@ -120,13 +75,9 @@ export function consumeOAuthRedirectHint(): string | null {
 }
 
 export const authClient = {
-	getSession: (): Session | null =>
-		isAuthMockMode ? authService.getSession() : httpSessionStore.getSession(),
+	getSession: (): Session | null => httpSessionStore.getSession(),
 
-	subscribe: (listener: () => void) =>
-		isAuthMockMode
-			? authService.subscribe(listener)
-			: httpSessionStore.subscribe(listener),
+	subscribe: (listener: () => void) => httpSessionStore.subscribe(listener),
 
 	/**
 	 * Fetches the authoritative current session from `GET /api/v1/auth/me` (with
@@ -134,9 +85,6 @@ export const authClient = {
 	 * Returns `null` cleanly for anonymous visitors without throwing.
 	 */
 	fetchSession: async (): Promise<Session | null> => {
-		if (isAuthMockMode) {
-			return authService.getSession();
-		}
 		try {
 			const data = await httpRequest<BackendMeData>("/api/v1/auth/me", {
 				method: "GET",
@@ -157,13 +105,6 @@ export const authClient = {
 
 	/** Authoritative `GET /api/v1/auth/me` call that throws if unauthenticated. */
 	getMe: async (): Promise<Session> => {
-		if (isAuthMockMode) {
-			const session = authService.getSession();
-			if (!session) {
-				throw new Error("Unauthenticated");
-			}
-			return session;
-		}
 		const data = await httpRequest<BackendMeData>("/api/v1/auth/me", {
 			method: "GET",
 		});
@@ -172,17 +113,9 @@ export const authClient = {
 		return session;
 	},
 
-	refreshToken: async (): Promise<RefreshTokenResult> => {
-		if (isAuthMockMode) {
-			return {};
-		}
-		return refreshAuthSession();
-	},
+	refreshToken: async (): Promise<RefreshTokenResult> => refreshAuthSession(),
 
 	login: async (input: LoginInput): Promise<Session> => {
-		if (isAuthMockMode) {
-			return authService.login(input);
-		}
 		const data = await httpRequest<BackendAuthSessionData>(
 			"/api/v1/auth/login",
 			{
@@ -199,26 +132,36 @@ export const authClient = {
 	},
 
 	/**
-	 * In mock mode, resolves a simulated Google Learner session.
-	 * In HTTP mode, redirects the browser to `GET /api/v1/auth/google`.
+	 * Authenticates a locally enabled backend-seeded demo account through the
+	 * same-origin Next.js Route Handler (`POST /api/auth/demo-login`), which reads
+	 * the server-only password and calls the real backend `POST /api/v1/auth/login`.
 	 */
+	demoLogin: async (email: string): Promise<Session> => {
+		const data = await httpRequest<BackendAuthSessionData>(
+			"/api/auth/demo-login",
+			{
+				method: "POST",
+				baseUrl: "",
+				skipAuthRefresh: true,
+				body: { email: email.trim().toLowerCase() },
+			},
+		);
+		const session = createSessionFromBackendUser(data.user);
+		httpSessionStore.setSession(session, { broadcast: true });
+		return session;
+	},
+
+	/** Redirects the browser to `GET /api/v1/auth/google` for Google OAuth 2.0. */
 	signInWithGoogle: async (options?: {
 		redirect?: string | null;
-	}): Promise<Session | null> => {
-		if (isAuthMockMode) {
-			return authService.signInWithGoogle();
-		}
+	}): Promise<void> => {
 		saveOAuthRedirectHint(options?.redirect);
 		if (typeof window !== "undefined") {
 			window.location.assign(getGoogleAuthStartUrl());
 		}
-		return null;
 	},
 
 	register: async (input: RegisterInput): Promise<PendingVerification> => {
-		if (isAuthMockMode) {
-			return authService.register(input);
-		}
 		const trimmedPhone = input.phone?.trim();
 		const payload: RegisterInput = {
 			fullName: input.fullName.trim(),
@@ -239,22 +182,13 @@ export const authClient = {
 	},
 
 	getPendingVerification: (): PendingVerification | null =>
-		isAuthMockMode
-			? authService.getPendingVerification()
-			: httpSessionStore.getPendingVerification(),
+		httpSessionStore.getPendingVerification(),
 
 	cancelPendingVerification: () => {
-		if (isAuthMockMode) {
-			authService.cancelPendingVerification();
-		} else {
-			httpSessionStore.setPendingVerification(null);
-		}
+		httpSessionStore.setPendingVerification(null);
 	},
 
 	verifyEmail: async (input: VerifyEmailInput): Promise<Session> => {
-		if (isAuthMockMode) {
-			return authService.verifyEmail(input.otp);
-		}
 		const data = await httpRequest<BackendAuthSessionData>(
 			"/api/v1/auth/verify-email",
 			{
@@ -274,9 +208,6 @@ export const authClient = {
 	resendVerificationCode: async (
 		input?: ResendOtpInput,
 	): Promise<PendingVerification> => {
-		if (isAuthMockMode) {
-			return authService.resendVerificationCode();
-		}
 		const email =
 			input?.email?.trim().toLowerCase() ??
 			httpSessionStore.getPendingVerification()?.email ??
@@ -297,9 +228,6 @@ export const authClient = {
 		email: string,
 	): Promise<ForgotPasswordResult> => {
 		const normalizedEmail = email.trim().toLowerCase();
-		if (isAuthMockMode) {
-			return authService.requestPasswordReset(normalizedEmail);
-		}
 		const data = await httpRequest<{ expiresInSeconds?: number }>(
 			"/api/v1/auth/forgot-password",
 			{
@@ -313,62 +241,31 @@ export const authClient = {
 		};
 	},
 
-	checkResetToken: async (token: string | null): Promise<ResetTokenStatus> => {
-		if (isAuthMockMode) {
-			return authService.checkResetToken(token);
-		}
-		// Backend password reset uses email + 6-digit OTP directly without a token-check endpoint.
-		return "valid";
-	},
-
 	resetPassword: async (
 		input: ResetPasswordInput,
-	): Promise<{ email?: string; message: string }> => {
-		if (isAuthMockMode) {
-			const res = await authService.resetPassword(
-				input.token ?? "",
-				input.newPassword,
-			);
-			return { email: res.email, message: "Password reset successfully." };
-		}
+	): Promise<{ email: string; message: string }> => {
+		const normalizedEmail = input.email.trim().toLowerCase();
 		const envelope = await httpRequestWithMeta<undefined>(
 			"/api/v1/auth/reset-password",
 			{
 				method: "POST",
 				body: {
-					email: (input.email ?? "").trim().toLowerCase(),
-					otp: (input.otp ?? "").trim(),
+					email: normalizedEmail,
+					otp: input.otp.trim(),
 					newPassword: input.newPassword,
 				},
 			},
 		);
 		httpSessionStore.clearSession({ broadcast: true });
 		return {
-			email: input.email?.trim().toLowerCase(),
+			email: normalizedEmail,
 			message:
 				envelope.message ||
 				"Password reset successfully. Please log in with your new password.",
 		};
 	},
 
-	getInvitation: async (token: string | null): Promise<PublicInvitation> => {
-		if (isAuthMockMode) {
-			return authService.getInvitation(token);
-		}
-		// Backend does not expose an unauthenticated invitation lookup endpoint;
-		// invitation email + token come from the invite URL query parameters.
-		throw new Error("Invitation lookup is only available in mock auth mode.");
-	},
-
 	acceptInvitation: async (input: AcceptInviteInput): Promise<Session> => {
-		if (isAuthMockMode) {
-			return authService.acceptInvitation(input as AcceptInviteMockInput);
-		}
-		if (!isHttpAcceptInviteInput(input)) {
-			throw new Error(
-				"Expected backend invite payload with email, inviteToken, and password.",
-			);
-		}
 		const data = await httpRequest<BackendAuthSessionData>(
 			"/api/v1/auth/accept-invite",
 			{
@@ -388,14 +285,6 @@ export const authClient = {
 	changePassword: async (
 		input: ChangePasswordInput,
 	): Promise<ChangePasswordResult> => {
-		if (isAuthMockMode) {
-			const session = await authService.changePassword(input);
-			return {
-				session,
-				requiresReauth: false,
-				message: "Your password has been updated.",
-			};
-		}
 		const body: ChangePasswordInput = {
 			newPassword: input.newPassword,
 			...(input.currentPassword && input.currentPassword.length > 0
@@ -412,8 +301,6 @@ export const authClient = {
 		// Backend revokes all sessions and clears auth cookies on password change.
 		httpSessionStore.clearSession({ broadcast: true });
 		return {
-			session: null,
-			requiresReauth: true,
 			message:
 				envelope.message ||
 				"Password changed successfully. Please log in again with your new password.",
@@ -421,16 +308,12 @@ export const authClient = {
 	},
 
 	logout: async (): Promise<void> => {
-		if (isAuthMockMode) {
-			return authService.logout();
-		}
 		try {
 			await httpRequest<undefined>("/api/v1/auth/logout", {
 				method: "POST",
 				suppressSessionExpiredHandler: true,
 			});
 		} catch (error) {
-			// If session already expired server-side, still complete local logout cleanup cleanly.
 			if (!(isServiceError(error) && error.status === 401)) {
 				throw error;
 			}
@@ -440,9 +323,6 @@ export const authClient = {
 	},
 
 	logoutAll: async (): Promise<void> => {
-		if (isAuthMockMode) {
-			return authService.logoutAll();
-		}
 		try {
 			await httpRequest<undefined>("/api/v1/auth/logout-all", {
 				method: "POST",

@@ -2,15 +2,12 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
-import { getAuthDemoHints } from "@/api/clients/auth.client";
 import type { Session } from "@/api/contracts/auth";
 import AppLink from "@/components/shared/AppLink";
 import ClientRedirect from "@/components/shared/ClientRedirect";
-import PrototypeNote from "@/components/shared/PrototypeNote";
 import { LoadingState } from "@/components/shared/QueryState";
 import { Button } from "@/components/ui/button";
-import { HTTP_OTP_RESEND_SECONDS, OTP_RESEND_SECONDS } from "@/config/auth";
-import { isAuthMockMode } from "@/config/env";
+import { OTP_RESEND_SECONDS } from "@/config/auth";
 import {
 	getPostAuthDestination,
 	LEARNER_ROUTES,
@@ -30,7 +27,6 @@ export default function VerifyEmailView() {
 	const { pending, cancel: cancelPendingVerification } =
 		usePendingVerification();
 	const [verified, setVerified] = useState<Session | null>(null);
-	const demoHints = getAuthDemoHints();
 
 	const emailFromQuery = params.get("email")?.trim().toLowerCase() ?? "";
 	const targetEmail = pending?.email ?? emailFromQuery;
@@ -77,8 +73,7 @@ export default function VerifyEmailView() {
 	}
 
 	const initialCooldownSeconds =
-		pending?.resendAvailableInSeconds ??
-		(isAuthMockMode ? OTP_RESEND_SECONDS : HTTP_OTP_RESEND_SECONDS);
+		pending?.resendAvailableInSeconds ?? OTP_RESEND_SECONDS;
 
 	return (
 		<div className="flex flex-col gap-8">
@@ -112,15 +107,6 @@ export default function VerifyEmailView() {
 				>
 					Use a different email
 				</Button>
-				{demoHints ? (
-					<PrototypeNote scope="auth">
-						<p>
-							Use <code>{demoHints.otpCode}</code> to verify. Enter{" "}
-							<code>{demoHints.expiredOtpCode}</code> to see the expired state;
-							any other code is rejected.
-						</p>
-					</PrototypeNote>
-				) : null}
 			</div>
 		</div>
 	);

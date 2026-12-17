@@ -4,7 +4,6 @@ import { InfoIcon, ShieldAlertIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { isAuthMockMode } from "@/config/env";
 import { getPostAuthDestination, ROUTES } from "@/config/routes";
 import AuthFormHeader from "@/features/auth/components/AuthFormHeader";
 import ChangePasswordForm from "@/features/auth/components/ChangePasswordForm";
@@ -18,7 +17,7 @@ export default function ChangePasswordView() {
 	if (!user) return null;
 
 	const mandatory = user.mustChangePassword;
-	const isGoogleAccount = !isAuthMockMode && user.provider === "google";
+	const isGoogleAccount = user.provider === "google";
 
 	return (
 		<div className="flex flex-col gap-8">
@@ -57,15 +56,10 @@ export default function ChangePasswordView() {
 				mandatory={mandatory}
 				onChanged={(result) => {
 					toast.success(result.message);
-					if (result.requiresReauth || !result.session) {
-						const loginUrl = user.email
-							? `${ROUTES.login}?email=${encodeURIComponent(user.email)}&reason=password_changed`
-							: `${ROUTES.login}?reason=password_changed`;
-						router.replace(loginUrl);
-						router.refresh();
-						return;
-					}
-					router.replace(getPostAuthDestination(result.session.user));
+					const loginUrl = user.email
+						? `${ROUTES.login}?email=${encodeURIComponent(user.email)}&reason=password_changed`
+						: `${ROUTES.login}?reason=password_changed`;
+					router.replace(loginUrl);
 					router.refresh();
 				}}
 				onCancel={() => router.push(getPostAuthDestination(user))}

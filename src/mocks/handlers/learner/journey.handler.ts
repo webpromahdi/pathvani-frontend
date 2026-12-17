@@ -7,7 +7,6 @@ import type {
 	LearnerProgress,
 	UpcomingActivityPreview,
 } from "@/api/contracts/learner/learner";
-import { isAuthMockMode } from "@/config/env";
 import { LEARNER_ROUTES } from "@/config/routes";
 import {
 	formatShortMonthDay,
@@ -29,7 +28,6 @@ import {
 	computeSprintWeekMetrics,
 	formatSprintDayView,
 } from "@/mocks/engines/sprint-engine";
-import { authService } from "@/mocks/handlers/auth.handler";
 import { buildEnrollmentSubscriptionStatus } from "@/mocks/handlers/learner/payment.handler";
 import { apiFail, mockApi } from "@/mocks/runtime";
 import { batchStore } from "@/mocks/stores/batch-store";
@@ -310,16 +308,12 @@ export const learnerService = {
 	updateProfile: (input: ProfileUpdateInput) =>
 		mockApi(() => {
 			const user = requireLearnerSession();
-			if (isAuthMockMode) {
-				authService.applyAccountUpdate({ fullName: input.fullName });
-			} else {
-				const current = httpSessionStore.getSession();
-				if (current) {
-					httpSessionStore.setSession({
-						...current,
-						user: { ...current.user, fullName: input.fullName.trim() },
-					});
-				}
+			const current = httpSessionStore.getSession();
+			if (current) {
+				httpSessionStore.setSession({
+					...current,
+					user: { ...current.user, fullName: input.fullName.trim() },
+				});
 			}
 			learnerStore.update(user.id, (record) => ({
 				...record,

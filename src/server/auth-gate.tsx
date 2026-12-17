@@ -15,10 +15,9 @@ export interface ServerProtectedGateProps {
  * Authoritative Server Component protection boundary compatible with Next.js 16
  * `cacheComponents: true` (always mount inside `<Suspense>`).
  *
- * - In mock auth mode: passes straight through to client mock guards.
- * - In HTTP auth mode: verifies the session via `verifyServerAuth()` (memoized per request),
- *   enforces `mustChangePassword` and optional RBAC roles on the server, and hydrates
- *   the verified session to client hooks without exposing protected UI to unauthenticated users.
+ * Verifies the cookie-backed backend session via `verifyServerAuth()` (memoized per request),
+ * enforces `mustChangePassword` and optional RBAC roles on the server, and hydrates
+ * the verified session to client hooks without exposing protected UI to unauthenticated users.
  */
 export async function ServerProtectedGate({
 	children,
@@ -26,10 +25,6 @@ export async function ServerProtectedGate({
 	allowMustChangePassword = false,
 }: ServerProtectedGateProps) {
 	const auth = await verifyServerAuth();
-
-	if (auth.status === "mock") {
-		return <>{children}</>;
-	}
 
 	if (auth.status === "unauthenticated") {
 		redirect(ROUTES.login);

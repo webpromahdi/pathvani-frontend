@@ -1,22 +1,29 @@
 "use client";
 
-import { FlaskConicalIcon } from "lucide-react";
-import { type DemoAccount, getAuthDemoHints } from "@/api/clients/auth.client";
+import { CheckIcon, FlaskConicalIcon } from "lucide-react";
+import type { DemoAccountOption } from "@/api/contracts/auth";
 import {
 	Accordion,
 	AccordionContent,
 	AccordionItem,
 	AccordionTrigger,
 } from "@/components/ui/accordion";
+import { cn } from "@/lib/utils";
 
-/** Prototype helper that fills the login form with fictional demo credentials. */
+/**
+ * Local development helper populated strictly from server-configured seeded accounts.
+ * Renders nothing in production or when `ENABLE_DEMO_ACCOUNTS` is not enabled.
+ */
 export default function DemoAccountsPanel({
+	accounts,
+	selectedEmail,
 	onSelect,
 }: {
-	onSelect: (account: DemoAccount) => void;
+	accounts: DemoAccountOption[];
+	selectedEmail?: string | null;
+	onSelect: (account: DemoAccountOption) => void;
 }) {
-	const hints = getAuthDemoHints();
-	if (!hints) return null;
+	if (accounts.length === 0) return null;
 
 	return (
 		<Accordion
@@ -31,32 +38,46 @@ export default function DemoAccountsPanel({
 							className="size-4 shrink-0 text-primary"
 							aria-hidden="true"
 						/>
-						<span>Prototype demo accounts</span>
+						<span>Demo Accounts</span>
 					</span>
 				</AccordionTrigger>
 				<AccordionContent className="px-3 pb-3">
 					<ul className="max-h-56 divide-y overflow-y-auto overscroll-contain border border-border bg-background [scrollbar-gutter:stable] sm:max-h-64">
-						{hints.demoAccounts.map((account) => (
-							<li key={account.email}>
-								<button
-									type="button"
-									onClick={() => onSelect(account)}
-									className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left transition-colors outline-none hover:bg-secondary focus-visible:bg-secondary focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
-								>
-									<span className="min-w-0">
-										<span className="block text-xs font-medium text-foreground">
-											{account.label}
+						{accounts.map((account) => {
+							const isSelected =
+								selectedEmail?.toLowerCase() === account.email.toLowerCase();
+							return (
+								<li key={account.email}>
+									<button
+										type="button"
+										aria-pressed={isSelected}
+										onClick={() => onSelect(account)}
+										className={cn(
+											"flex w-full items-center justify-between gap-3 px-3 py-2 text-left transition-colors outline-none hover:bg-secondary focus-visible:bg-secondary focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
+											isSelected && "bg-secondary/80",
+										)}
+									>
+										<span className="min-w-0">
+											<span className="flex items-center gap-1.5 text-xs font-medium text-foreground">
+												<span>{account.label}</span>
+												{isSelected ? (
+													<CheckIcon
+														className="size-3.5 shrink-0 text-success"
+														aria-hidden="true"
+													/>
+												) : null}
+											</span>
+											<span className="block truncate font-mono text-[11px] text-muted-foreground">
+												{account.email}
+											</span>
 										</span>
-										<span className="block truncate font-mono text-[11px] text-muted-foreground">
-											{account.email}
+										<span className="shrink-0 text-[11px] text-muted-foreground">
+											{isSelected ? "Password ready" : account.description}
 										</span>
-									</span>
-									<span className="shrink-0 text-[11px] text-muted-foreground">
-										{account.description}
-									</span>
-								</button>
-							</li>
-						))}
+									</button>
+								</li>
+							);
+						})}
 					</ul>
 				</AccordionContent>
 			</AccordionItem>
