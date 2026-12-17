@@ -35,7 +35,7 @@ export default function DemoAccountsPanel({
 					</span>
 				</AccordionTrigger>
 				<AccordionContent className="px-3 pb-3">
-					<ul className="divide-y border border-border bg-background">
+					<ul className="max-h-56 divide-y overflow-y-auto overscroll-contain border border-border bg-background [scrollbar-gutter:stable] sm:max-h-64">
 						{hints.demoAccounts.map((account) => (
 							<li key={account.email}>
 								<button

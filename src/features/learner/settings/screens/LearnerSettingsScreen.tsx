@@ -7,7 +7,7 @@ import WorkspacePageHeader from "@/components/shells/components/WorkspacePageHea
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { LEARNER_ROUTES } from "@/config/routes";
-import { useLogout } from "@/features/auth/hooks/use-logout";
+import { useLogout, useLogoutAll } from "@/features/auth/hooks/use-logout";
 import AppearanceSettings from "@/features/learner/settings/components/AppearanceSettings";
 import PreferencesSettingsForm from "@/features/learner/settings/components/PreferencesSettingsForm";
 import ProfileSettingsForm from "@/features/learner/settings/components/ProfileSettingsForm";
@@ -25,6 +25,7 @@ export default function LearnerSettingsView() {
 	const router = useRouter();
 	const journey = useLearnerJourney();
 	const logout = useLogout();
+	const { logoutAll, isPending: logoutAllPending } = useLogoutAll();
 	const params = useSearchParams();
 	const active = tabs.some((tab) => tab.value === params.get("tab"))
 		? (params.get("tab") as string)
@@ -93,7 +94,12 @@ export default function LearnerSettingsView() {
 					<AppearanceSettings />
 				</TabsContent>
 				<TabsContent value="security">
-					<SecuritySettings learner={journey.data.learner} onLogout={logout} />
+					<SecuritySettings
+						learner={journey.data.learner}
+						onLogout={logout}
+						onLogoutAll={logoutAll}
+						logoutAllPending={logoutAllPending}
+					/>
 				</TabsContent>
 			</Tabs>
 		</div>

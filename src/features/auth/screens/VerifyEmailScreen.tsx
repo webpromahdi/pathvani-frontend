@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { getAuthDemoHints } from "@/api/clients/auth.client";
 import type { Session } from "@/api/contracts/auth";
@@ -9,6 +9,8 @@ import ClientRedirect from "@/components/shared/ClientRedirect";
 import PrototypeNote from "@/components/shared/PrototypeNote";
 import { LoadingState } from "@/components/shared/QueryState";
 import { Button } from "@/components/ui/button";
+import { HTTP_OTP_RESEND_SECONDS, OTP_RESEND_SECONDS } from "@/config/auth";
+import { isAuthMockMode } from "@/config/env";
 import {
 	getPostAuthDestination,
 	LEARNER_ROUTES,
@@ -23,11 +25,15 @@ import { maskEmail } from "@/lib/format";
 
 export default function VerifyEmailView() {
 	const router = useRouter();
+	const params = useSearchParams();
 	const { user, isHydrated } = useSession();
 	const { pending, cancel: cancelPendingVerification } =
 		usePendingVerification();
 	const [verified, setVerified] = useState<Session | null>(null);
 	const demoHints = getAuthDemoHints();
+
+	const emailFromQuery = params.get("email")?.trim().toLowerCase() ?? "";
+	const targetEmail = pending?.email ?? emailFromQuery;
 
 	if (verified) {
 		return (
@@ -39,7 +45,10 @@ export default function VerifyEmailView() {
 				<Button
 					size="xl"
 					className="w-full"
-					onClick={() => router.replace(LEARNER_ROUTES.onboardingTrack)}
+					onClick={() => {
+						router.replace(LEARNER_ROUTES.onboardingTrack);
+						router.refresh();
+					}}
 				>
 					Choose Career Track
 				</Button>
@@ -50,7 +59,7 @@ export default function VerifyEmailView() {
 	if (!isHydrated) return <LoadingState className="py-16" />;
 	if (user) return <ClientRedirect to={getPostAuthDestination(user)} />;
 
-	if (!pending) {
+	if (!targetEmail) {
 		return (
 			<AuthStatusPanel
 				tone="info"
@@ -67,6 +76,10 @@ export default function VerifyEmailView() {
 		);
 	}
 
+	const initialCooldownSeconds =
+		pending?.resendAvailableInSeconds ??
+		(isAuthMockMode ? OTP_RESEND_SECONDS : HTTP_OTP_RESEND_SECONDS);
+
 	return (
 		<div className="flex flex-col gap-8">
 			<AuthFormHeader
@@ -75,13 +88,17 @@ export default function VerifyEmailView() {
 					<>
 						We sent a 6-digit code to{" "}
 						<span className="font-medium break-all text-foreground">
-							{maskEmail(pending.email)}
+							{maskEmail(targetEmail)}
 						</span>
 						. Enter it below to activate your account.
 					</>
 				}
 			/>
-			<OtpVerificationForm onVerified={setVerified} />
+			<OtpVerificationForm
+				email={targetEmail}
+				initialCooldownSeconds={initialCooldownSeconds}
+				onVerified={setVerified}
+			/>
 			<div className="flex flex-col gap-4 border-t pt-6">
 				<Button
 					type="button"
@@ -96,7 +113,7 @@ export default function VerifyEmailView() {
 					Use a different email
 				</Button>
 				{demoHints ? (
-					<PrototypeNote>
+					<PrototypeNote scope="auth">
 						<p>
 							Use <code>{demoHints.otpCode}</code> to verify. Enter{" "}
 							<code>{demoHints.expiredOtpCode}</code> to see the expired state;

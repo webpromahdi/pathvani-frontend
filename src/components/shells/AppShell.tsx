@@ -28,6 +28,7 @@ export interface RouteBreadcrumb {
 export interface AppShellProps {
 	user: UserAccount;
 	onLogout: () => void;
+	onLogoutAll?: () => void;
 	pathname: string;
 	homeHref: string;
 	homeLabel: string;
@@ -51,6 +52,7 @@ export interface AppShellProps {
 export default function AppShell({
 	user,
 	onLogout,
+	onLogoutAll,
 	pathname,
 	homeHref,
 	homeLabel,
@@ -147,6 +149,7 @@ export default function AppShell({
 						<UserMenu
 							user={user}
 							onLogout={onLogout}
+							onLogoutAll={onLogoutAll}
 							showWorkspaceLink={false}
 							settingsHref={settingsHref}
 						/>

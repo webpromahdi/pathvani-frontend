@@ -1,38 +1,82 @@
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import type { Session, UserRole } from "@/api/contracts/auth";
-import { isMockMode } from "@/config/env";
-import { getPostAuthDestination, ROUTES } from "@/config/routes";
-import { getSessionCookie } from "@/server/session";
+import { getServerApiBaseUrl, isAuthMockMode } from "@/config/env";
+import {
+	buildLoginRedirectPath,
+	getPostAuthDestination,
+	ROUTES,
+} from "@/config/routes";
+import {
+	type ServerAuthVerification,
+	verifyServerAuthWithDeps,
+} from "@/server/auth-core";
+import { getAuthCookies } from "@/server/session";
+
+export { type ServerAuthVerification, verifyServerAuthWithDeps };
 
 /**
- * Server-side Data Access Layer (DAL) scaffold for Next.js 16 + `cacheComponents: true`.
- *
- * In `mock` mode, authentication remains browser-local via `useSession()`.
- * In `http` mode, validate the HttpOnly session cookie against `/api/v1/auth/me`
- * inside a `use cache: private` or React `cache()` boundary behind `<Suspense>`.
+ * Memoized per-request authoritative session check (Data Access Layer).
+ * Always call behind a `<Suspense>` boundary to preserve Next.js 16 `cacheComponents`.
  */
+export const verifyServerAuth = cache(
+	async (): Promise<ServerAuthVerification> => {
+		if (isAuthMockMode) {
+			return { status: "mock", session: null };
+		}
+
+		const authCookies = await getAuthCookies();
+		return verifyServerAuthWithDeps({
+			apiBaseUrl: getServerApiBaseUrl(),
+			cookies: authCookies,
+		});
+	},
+);
+
 export const getServerSession = cache(async (): Promise<Session | null> => {
-	if (isMockMode) return null;
-
-	const token = await getSessionCookie();
-	if (!token) return null;
-
-	// TODO(backend): Exchange/verify `token` with `${env.apiBaseUrl}/api/v1/auth/me`
-	// and return the verified `Session` payload.
-	return null;
+	const result = await verifyServerAuth();
+	return result.status === "authenticated" ? result.session : null;
 });
 
-export async function requireServerSession(): Promise<Session> {
+export interface RequireServerSessionOptions {
+	allowMustChangePassword?: boolean;
+	redirectTo?: string;
+}
+
+/**
+ * Authoritative session guard for Server Components and Server Actions.
+ * Enforces valid backend session and mandatory temporary-password replacement.
+ */
+export async function requireServerSession(
+	options: RequireServerSessionOptions = {},
+): Promise<Session> {
+	const { allowMustChangePassword = false, redirectTo } = options;
 	const session = await getServerSession();
-	if (!session) redirect(ROUTES.login);
+
+	if (!session) {
+		redirect(buildLoginRedirectPath(redirectTo));
+	}
+
+	if (session.user.mustChangePassword && !allowMustChangePassword) {
+		redirect(ROUTES.changePassword);
+	}
+
 	return session;
 }
 
-export async function requireServerRole(role: UserRole): Promise<Session> {
-	const session = await requireServerSession();
-	if (session.user.role !== role) {
+/**
+ * Authoritative role-based access control guard for Server Components and Server Actions.
+ */
+export async function requireServerRole(
+	roles: UserRole | readonly UserRole[],
+	options: RequireServerSessionOptions = {},
+): Promise<Session> {
+	const session = await requireServerSession(options);
+	const allowed = Array.isArray(roles) ? roles : [roles];
+
+	if (!allowed.includes(session.user.role)) {
 		redirect(getPostAuthDestination(session.user));
 	}
+
 	return session;
 }

@@ -1,18 +1,30 @@
 "use client";
 
-import { CircleCheckIcon, KeyRoundIcon, LogOutIcon } from "lucide-react";
+import {
+	CircleCheckIcon,
+	KeyRoundIcon,
+	LogOutIcon,
+	ShieldOffIcon,
+} from "lucide-react";
 import type { Learner } from "@/api/contracts/learner/learner";
 import AppLink from "@/components/shared/AppLink";
 import { Button } from "@/components/ui/button";
+import { isAuthMockMode } from "@/config/env";
 import { ROUTES } from "@/config/routes";
 
 export default function SecuritySettings({
 	learner,
 	onLogout,
+	onLogoutAll,
+	logoutAllPending = false,
 }: {
 	learner: Learner;
 	onLogout: () => void;
+	onLogoutAll?: () => void;
+	logoutAllPending?: boolean;
 }) {
+	const googleLabel = isAuthMockMode ? "Google (simulated)" : "Google";
+
 	return (
 		<div className="flex max-w-xl flex-col gap-8">
 			<dl className="flex flex-col divide-y border-y text-sm">
@@ -26,9 +38,7 @@ export default function SecuritySettings({
 				<div className="flex items-center justify-between gap-4 py-4">
 					<dt className="text-muted-foreground">Sign-in method</dt>
 					<dd className="font-medium text-foreground">
-						{learner.provider === "google"
-							? "Google (simulated)"
-							: "Email and password"}
+						{learner.provider === "google" ? googleLabel : "Email and password"}
 					</dd>
 				</div>
 			</dl>
@@ -51,20 +61,37 @@ export default function SecuritySettings({
 				className="flex flex-col gap-3 border-t pt-8"
 			>
 				<h3 id="session-title" className="text-base font-semibold">
-					Session
+					Sessions
 				</h3>
 				<p className="text-sm text-muted-foreground">
-					Log out of Pathvani on this device.
+					Log out on this device or revoke every active session across all
+					devices.
 				</p>
-				<Button
-					variant="outline"
-					size="xl"
-					className="w-fit text-destructive hover:text-destructive"
-					onClick={onLogout}
-				>
-					<LogOutIcon data-icon="inline-start" />
-					Log Out
-				</Button>
+				<div className="flex flex-wrap items-center gap-3">
+					<Button
+						variant="outline"
+						size="xl"
+						className="w-fit text-destructive hover:text-destructive"
+						onClick={onLogout}
+					>
+						<LogOutIcon data-icon="inline-start" />
+						Log Out
+					</Button>
+					{onLogoutAll ? (
+						<Button
+							variant="outline"
+							size="xl"
+							className="w-fit text-destructive hover:text-destructive"
+							disabled={logoutAllPending}
+							onClick={onLogoutAll}
+						>
+							<ShieldOffIcon data-icon="inline-start" />
+							{logoutAllPending
+								? "Signing out all devices…"
+								: "Log Out All Devices"}
+						</Button>
+					) : null}
+				</div>
 			</section>
 		</div>
 	);

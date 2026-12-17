@@ -1,24 +1,34 @@
 "use client";
 
 import { Loader2Icon } from "lucide-react";
+import { useState } from "react";
 import type { Session } from "@/api/contracts/auth";
 import { getErrorMessage } from "@/api/errors";
 import { Button } from "@/components/ui/button";
+import { isAuthMockMode } from "@/config/env";
 import { useGoogleSignInMutation } from "@/features/auth/hooks/use-auth-mutations";
 
 type GoogleSignInButtonProps = {
 	onSuccess: (session: Session) => void;
 	onError?: (message: string) => void;
+	redirect?: string | null;
 	disabled?: boolean;
 };
 
-/** Simulated Google OAuth. No request leaves the browser. */
+/**
+ * Initiates Google OAuth 2.0 via `GET /api/v1/auth/google` in HTTP auth mode,
+ * or resolves a simulated Learner session in mock auth mode.
+ */
 export default function GoogleSignInButton({
 	onSuccess,
 	onError,
+	redirect,
 	disabled,
 }: GoogleSignInButtonProps) {
 	const mutation = useGoogleSignInMutation();
+	const [isRedirecting, setIsRedirecting] = useState(false);
+
+	const pending = mutation.isPending || isRedirecting;
 
 	return (
 		<Button
@@ -26,15 +36,28 @@ export default function GoogleSignInButton({
 			variant="outline"
 			size="xl"
 			className="w-full border-input font-semibold text-foreground"
-			disabled={disabled || mutation.isPending}
-			onClick={() =>
-				mutation.mutate(undefined, {
-					onSuccess,
-					onError: (error) => onError?.(getErrorMessage(error)),
-				})
-			}
+			disabled={disabled || pending}
+			onClick={() => {
+				if (!isAuthMockMode) {
+					setIsRedirecting(true);
+				}
+				mutation.mutate(
+					{ redirect },
+					{
+						onSuccess: (session) => {
+							if (session) {
+								onSuccess(session);
+							}
+						},
+						onError: (error) => {
+							setIsRedirecting(false);
+							onError?.(getErrorMessage(error));
+						},
+					},
+				);
+			}}
 		>
-			{mutation.isPending ? (
+			{pending ? (
 				<Loader2Icon className="animate-spin" aria-hidden="true" />
 			) : (
 				<svg
@@ -60,7 +83,7 @@ export default function GoogleSignInButton({
 					/>
 				</svg>
 			)}
-			{mutation.isPending ? "Connecting to Google…" : "Continue with Google"}
+			{pending ? "Connecting to Google…" : "Continue with Google"}
 		</Button>
 	);
 }

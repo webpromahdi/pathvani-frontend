@@ -1,4 +1,4 @@
-/** Response envelopes mirroring the Pathvani REST contract. */
+/** Response envelopes mirroring the Pathvani REST contract (`sendResponse` + `errorHandler`). */
 export interface ApiSuccess<T> {
 	success: true;
 	message: string;
@@ -6,9 +6,15 @@ export interface ApiSuccess<T> {
 	meta?: { page: number; limit: number; total: number };
 }
 
+export interface ApiErrorDetail {
+	path?: string;
+	field?: string;
+	message: string;
+}
+
 export interface ApiErrorBody {
 	code: string;
-	details?: { field?: string; message: string }[];
+	details?: ApiErrorDetail[];
 }
 
 export interface ApiFailure {

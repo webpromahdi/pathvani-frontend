@@ -20,17 +20,18 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 
 Pathvani is an AI-powered career preparation, skill assessment, professional verification, and employment readiness web app targeting technology roles (BDT currency, `Asia/Dhaka` / UTC+6 calendar).
 
-Do **not** assume a live backend is running. The app defaults to a browser-persisted mock backend (`NEXT_PUBLIC_API_MODE=mock`). Also note that `README.md` contains outdated pre-refactor file paths; treat the codebase and this guide as the source of truth.
+Do **not** assume a live backend is running for unfinished modules. `NEXT_PUBLIC_API_MODE` defaults to `"mock"`, while `NEXT_PUBLIC_AUTH_API_MODE` can independently switch Phase 01 Authentication to `"http"` against `NEXT_PUBLIC_API_URL` (see `.env.example`) while unfinished modules remain mock-backed. Also note that `README.md` contains outdated pre-refactor file paths; treat the codebase and this guide as the source of truth.
 
 ---
 
 ## 1. Implementation Status (Implemented vs Planned)
 
-### Implemented (Mock-Backed)
+### Implemented
+- **Auth — Phase 01 Live REST + Mock Support (`src/app/(auth)`, `src/app/auth/google/callback`, `src/app/(protected)/change-password`)**: Full backend REST integration via `NEXT_PUBLIC_AUTH_API_MODE=http` (with isolated mock fallback when `"mock"`): Register (optional phone), Email OTP Verification & Resend OTP, Login, Google OAuth 2.0 (`/api/v1/auth/google` + `/auth/google/callback`), Session Retrieval (`/api/v1/auth/me`), Single-Flight Refresh Token Rotation (`/api/v1/auth/refresh-token`), Logout & Logout All Devices, Forgot/Reset Password (OTP-based in HTTP mode), Change Password (forced when `mustChangePassword` is true; triggers re-auth in HTTP mode), and Accept Invite (`/accept-invite?email=...&token=...`). All auth forms use **TanStack Form** (`@tanstack/react-form`) + Zod v4 + TanStack Query + shadcn/ui `Field` primitives.
+- **Server Auth Layer (`src/proxy.ts`, `src/server/auth-core.ts`, `src/server/session.ts`, `src/server/dal.ts`, `src/server/auth-gate.tsx`)**: Optimistic cookie checks (`accessToken` / `refreshToken`) in Next.js 16 Proxy (zero API calls) paired with authoritative `GET /api/v1/auth/me` verification, RBAC, and `mustChangePassword` enforcement in Server Components behind `<Suspense>` (`cacheComponents: true` compatible).
 - **Public (`src/app/(public)`)**: Landing page (`/`), Career Tracks directory & detail (`/career-tracks`, `/career-tracks/[slug]`), Pricing (`/pricing`).
-- **Auth (`src/app/(auth)`, `src/app/(protected)/change-password`)**: Login, Register, Email OTP Verification, Forgot/Reset Password, Accept Invite, Change Password (forced when `mustChangePassword` is true).
-- **Learner Onboarding & Diagnostics**: Track selection, Intake profile, CV upload (`/learner/onboarding/*`); Skill Test player & AI Skill-Gap Report (`/learner/diagnose`, `/diagnose/assessment`, `/diagnose/report`).
-- **Learner Workspace (`src/app/(protected)/(verified)/learner`)**:
+- **Learner Onboarding, Diagnostics & Workspace (Mock-Backed via `NEXT_PUBLIC_API_MODE=mock`)**:
+  - Track selection, Intake profile, CV upload (`/learner/onboarding/*`); Skill Test player & AI Skill-Gap Report (`/learner/diagnose`, `/diagnose/assessment`, `/diagnose/report`).
   - Overview (`/learner`), My Career Track (`/learner/career-track`), Settings (`/learner/settings`).
   - Subscription Checkout, Sandbox Payment, Payment Verification Status (`/learner/checkout/*`); Account & Pass, Payment History & Refund Requests, My Batch (`/learner/account/*`).
   - Weekly Sprint Planner, Schedule & Pace, Rest Days & Pauses (`/learner/sprint/*`).
@@ -42,7 +43,7 @@ Do **not** assume a live backend is running. The app defaults to a browser-persi
 - **Upcoming Learner Modules** (`status: "upcoming"` in `src/features/learner/shared/navigation.ts`, no routes yet): Peer Mock Interviews, Professional Mock Interviews, Readiness Passport, AI Coach, CV Studio, Verified Jobs.
 - **Role Workspaces**: `/mentor`, `/admin`, `/recruiter` render `WorkspacePlaceholderScreen` inside `RoleWorkspaceShell`. Legacy `/workspace/[role]` redirects to dedicated role routes.
 - **Legal/Contact Pages**: `/terms`, `/privacy`, `/contact` render `ContentPendingView`.
-- **Live Backend Auth & HTTP Mode**: REST clients scaffold `/api/v1/*` calls, but `src/server/dal.ts` (`getServerSession`) is an unimplemented `TODO(backend)` stub and `authClient.getSession` / `subscribe` remain mock-store-backed.
+- **Non-Auth Live Backend Modules**: Career Tracks, Enrollment, Diagnostics, Payments, Sprint, Career Quest, and Scoring remain mock-backed while `NEXT_PUBLIC_API_MODE=mock`.
 
 ---
 
@@ -75,7 +76,7 @@ Do **not** assume a live backend is running. The app defaults to a browser-persi
   - Route error boundaries (`src/app/error.tsx`) receive `{ error, retry }` (not `reset`).
   - Route `params` are async (`Promise<{ ... }>`).
 - **UI & Forms**: Tailwind CSS `4.3.3`, shadcn/ui (`radix-lyra` style, `radix-ui`, `lucide-react`, `cn` package re-exported from `@/lib/utils`), Recharts `^3`, Sonner, `input-otp`, Geist Sans & Mono (`next/font`).
-- **Data & Validation**: TanStack Query `^5`, React Hook Form `^7`, Zod `^4` (`@hookform/resolvers`).
+- **Data & Validation**: TanStack Query `^5`, **TanStack Form** (`@tanstack/react-form` `^1`, preferred for all new and migrated forms, already used across all auth forms) with native Zod `^4` Standard Schema validation, plus legacy React Hook Form `^7` + `@hookform/resolvers` preserved in older non-auth learner forms.
 - **Tooling & Tests**: Biome `2.6.9` (lint, format, import sort), Node v24+ built-in `node:test` with `scripts/ts-alias-loader.mjs`.
 
 ---
@@ -84,11 +85,12 @@ Do **not** assume a live backend is running. The app defaults to a browser-persi
 
 ```text
 src/
-├── proxy.ts               # Next.js 16 proxy: blocks /dev/* when disabled; optimistic cookie check in http mode
+├── proxy.ts               # Next.js 16 proxy: blocks /dev/* when disabled; optimistic accessToken/refreshToken check in http auth mode
 ├── app/                   # Thin App Router entrypoints, layouts, metadata, guards.tsx, providers.tsx, globals.css
 │   ├── (public)/          # Marketing, career tracks, pricing, pending legal/contact pages
 │   ├── (auth)/            # (split): login/register | (centered): forgot/reset/accept-invite | verify-email
-│   ├── (protected)/       # RequireAuth -> change-password | (verified): RequirePasswordCurrent
+│   ├── auth/google/       # /auth/google/callback (completes OAuth cookie session via /api/v1/auth/me)
+│   ├── (protected)/       # ServerProtectedGate + RequireAuth -> change-password | (verified): RequirePasswordCurrent
 │   │   └── (verified)/    # learner/(shell) vs learner/(focus), mentor, admin, recruiter, legacy workspace/[role]
 │   └── dev/scenarios/     # Dev-only scenario switcher
 ├── features/              # Domain modules: assessment, auth, career-tracks, learner/*, marketing, pricing, workspace
@@ -98,12 +100,14 @@ src/
 │   ├── shared/            # Domain-agnostic reusables (AppLink, QueryState, SubmitButton, FormErrorAlert, PrototypeNote)
 │   └── shells/            # Layout shells (AppShell, FocusedFlowShell, PublicShell, AuthSplitShell, AuthCenteredShell)
 ├── api/
-│   ├── contracts/         # Shared TypeScript DTOs & ApiResponse<T> envelope
-│   ├── clients/           # Transport facades branching on isMockMode (mock handlers vs httpRequest)
-│   ├── http-client.ts     # fetch wrapper (credentials: "include"), ApiResponse unwrapping
-│   └── errors.ts          # ServiceError, isServiceError, getErrorMessage, getErrorCode
+│   ├── contracts/         # Shared TypeScript DTOs, BackendAuthUser mapper & ApiResponse<T> envelope
+│   ├── clients/           # Transport facades branching on isAuthMockMode (auth) / isMockMode (unfinished modules)
+│   ├── auth-session-store.ts # In-memory-only HTTP session store + BroadcastChannel cross-tab sync (zero browser storage)
+│   ├── http-client.ts     # fetch wrapper (credentials: "include"), single-flight 401 refresh deduplication, ApiResponse unwrapping
+│   ├── errors.ts          # ServiceError (status, details map, fieldErrors), getErrorMessage, getErrorCode, getFieldErrors
+│   └── __tests__/         # Phase 01 auth transport, refresh deduplication, DAL, route safety & schema tests
 ├── mocks/                 # Isolated mock backend (config, data, engines, handlers, seeders, stores, __tests__)
-├── server/                # Server-only session cookie & DAL scaffold (dal.ts, session.ts)
+├── server/                # Server auth layer (auth-core.ts, session.ts, dal.ts, auth-gate.tsx)
 ├── config/                # env.ts, routes.ts, auth.ts, learner.ts, options.ts, roles.ts, site.ts
 ├── hooks/                 # Generic client hooks (use-countdown, use-debounced-callback, use-scroll-to-hash)
 ├── lib/                   # Pure utilities (dhaka-date, learner-stage, format, validation, cv-validation, utils)
@@ -125,8 +129,8 @@ src/
   - `kebab-case.ts` for hooks (`use-*.ts`), API clients (`*.client.ts`), mock handlers (`*.handler.ts`), contracts, configs, and utilities.
 - **Reuse Existing Primitives**:
   - Links: `AppLink` (`@/components/shared/AppLink`) + constants from `@/config/routes` (`ROUTES`, `LEARNER_ROUTES`). Never hardcode route strings.
-  - Async/Form UI: `LoadingState`, `ErrorState` (`@/components/shared/QueryState`), `FormErrorAlert`, `SubmitButton`, `toast` from `sonner`, `PrototypeNote` (auto-hidden when `!isMockMode`).
-  - Forms: React Hook Form + `zodResolver` + Zod v4 schemas (reuse `emailSchema`, `strongPasswordSchema`, `fullNameSchema` from `@/lib/validation`) + `Field`/`FieldGroup` (`@/components/ui/field`) + `<form noValidate>`.
+  - Async/Form UI: `LoadingState`, `ErrorState` (`@/components/shared/QueryState`), `FormErrorAlert`, `SubmitButton`, `toast` from `sonner`, `PrototypeNote` (`scope="api"` auto-hidden when `!isMockMode`; `scope="auth"` auto-hidden when `!isAuthMockMode`).
+  - Forms (**Preferred: TanStack Form**): Use `@tanstack/react-form` (`useForm` + `<form.Field>`) with native Zod v4 Standard Schema validation (`validators: { onSubmit: schema }`), `getFieldDisplayError` (`@/features/auth/lib/form-errors`), TanStack Query mutations, shadcn/ui `Field`/`FieldGroup`/`FieldError` (`@/components/ui/field`), shared Zod validators (`emailSchema`, `strongPasswordSchema`, `fullNameSchema`, `optionalPhoneSchema`, `otpCodeSchema` from `@/lib/validation`), and `<form noValidate>`. Legacy non-auth learner forms still use React Hook Form — migrate only when touching those modules.
   - Charts & Media: Recharts wrapped in shadcn `ChartContainer` (`@/components/ui/chart`) with `--chart-1..5`; `next/image` for raster images.
 - **Design System (`src/app/globals.css`)**:
   - Supports Light, Dark, and System themes via `next-themes` (`ThemeProvider` in `src/app/layout.tsx`, `ModeToggle` in `src/components/shared/ModeToggle.tsx`, `.dark` token overrides + `color-scheme: light | dark`), with sharp corners (`--radius: 0rem`, Lyra style) — keep `rounded-none` / zero-radius geometry consistent.
@@ -150,14 +154,16 @@ src/
 
 ## 7. API Integration, Mock Isolation, Auth & State
 
-- **API Mode (`src/config/env.ts`)**: `env.apiMode` defaults to `"mock"`. Setting `NEXT_PUBLIC_API_MODE=http` routes clients through `httpRequest<T>` (`src/api/http-client.ts`) against `NEXT_PUBLIC_API_URL` with `credentials: "include"`.
-- **Client Contract**: Every client in `src/api/clients/**` returns unwrapped `Promise<T>` (via `unwrapEnvelope` in mock mode or `httpRequest` in HTTP mode) and throws `ServiceError` on failure.
-- **Mock Persistence**: `src/mocks/stores/persistence.ts` wraps `localStorage` with an in-memory fallback so SSR and Node tests never crash without `window`. Learner records are isolated per `learnerId` (`pathvani.mock.v1.learner.<id>`) derived from the active session.
-- **Prototype Gating**: Gate demo helpers with `isMockMode` (`getAuthDemoHints()` returns `null`, `PrototypeNote` returns `null`). Gate dev tools with `env.enableDevTools` (enforced in both `src/proxy.ts` and `src/app/dev/layout.tsx`).
+- **API Mode (`src/config/env.ts`)**: `env.apiMode` (`NEXT_PUBLIC_API_MODE`) defaults to `"mock"` for unfinished domain modules, while `env.authApiMode` (`NEXT_PUBLIC_AUTH_API_MODE`, inheriting `apiMode` when unset) independently controls real backend authentication (`isAuthMockMode` / `isHttpAuthMode`). HTTP requests route through `httpRequest<T>` (`src/api/http-client.ts`) against `NEXT_PUBLIC_API_URL` (server DAL supports `API_INTERNAL_URL` override via `getServerApiBaseUrl()`) with `credentials: "include"`.
+- **Client Contract & Centralized Refresh**: Every client in `src/api/clients/**` returns unwrapped `Promise<T>` and throws `ServiceError` on failure. `src/api/http-client.ts` deduplicates concurrent `401` refresh attempts (`TOKEN_EXPIRED`, `UNAUTHENTICATED`, `INVALID_TOKEN`) through a single in-flight `POST /api/v1/auth/refresh-token` promise (preventing OWASP refresh-token reuse detection), retries once, never refreshes on credential errors (`INVALID_CREDENTIALS`, `INVALID_CURRENT_PASSWORD`), and invokes registered session-expiry cleanup on terminal refresh failure.
+- **Session & Mock Isolation**:
+  - **Never store authentication credentials or JWTs in browser storage.** In HTTP auth mode, `accessToken` and `refreshToken` live solely in backend-managed `HttpOnly` cookies; `src/api/auth-session-store.ts` holds only an in-memory `Session | null` + `BroadcastChannel("pathvani-auth-sync")` cross-tab sign-out signals.
+  - Mock persistence (`src/mocks/stores/persistence.ts`) wraps `localStorage` with an in-memory fallback (`pathvani.mock.v1.*`). Mock auth sessions stay isolated from HTTP auth sessions, and unfinished mock learner modules isolate HTTP-authenticated learners under `pathvani.mock.v1.http-learner.<id>`.
+- **Prototype Gating**: Gate auth demo helpers with `isAuthMockMode` (`getAuthDemoHints()` returns `null`, `<PrototypeNote scope="auth">` returns `null`) and non-auth prototype notes with `isMockMode`. Gate dev tools with `env.enableDevTools` (enforced in both `src/proxy.ts` and `src/app/dev/layout.tsx`).
 - **Authentication**:
-  - Client session reads use `useSession()` (`useSyncExternalStore` over `authClient`), exposing `{ session, user, isAuthenticated, isHydrated }`.
-  - Guards in `src/app/guards.tsx` (`RequireAuth`, `RequirePasswordCurrent`, `GuestOnly`, `RequireRole`) are client-side UI guards only — not production security. `src/proxy.ts` checks the `pathvani_session` cookie optimistically in `http` mode; real server authorization must live in `src/server/dal.ts` when backend auth is connected.
-  - Always route logout through `useLogout()`, which clears `["auth"]`, `["learner"]`, `["mentor"]`, `["admin"]`, and `["recruiter"]` query caches.
+  - Root `AuthSessionProvider` (`src/app/providers.tsx` / `src/features/auth/components/AuthSessionContext.tsx`) owns the single TanStack Query session bootstrap (`["auth", "session"]` -> `GET /api/v1/auth/me`) in HTTP mode, hydrates server-verified sessions via `AuthSessionHydrator`, and falls back to `useSyncExternalStore` over mock `authService` in mock mode. Components read `{ session, user, isAuthenticated, isHydrated }` via `useSession()`.
+  - **Defense in Depth**: `src/proxy.ts` performs fast optimistic cookie checks (`accessToken` or `refreshToken`, zero API calls) and `/dev/*` gating. `src/server/dal.ts` (`verifyServerAuth`, `getServerSession`, `requireServerSession`, `requireServerRole`) and `ServerProtectedGate` (`src/server/auth-gate.tsx`, wrapped in `<Suspense>` inside `(protected)` and role layouts) enforce authoritative backend verification, `mustChangePassword`, and RBAC on the server without calling `/refresh-token` from Server Components (returning `{ status: "needs_refresh" }` when only `refreshToken` is present so the browser performs cookie rotation safely). Client guards in `src/app/guards.tsx` synchronize client transitions and post-refresh rendering.
+  - Always route logout through `useLogout()` (single device, `POST /api/v1/auth/logout`) or `useLogoutAll()` (all devices, `POST /api/v1/auth/logout-all`), which clear `["auth", "session"]`, `["learner"]`, `["mentor"]`, `["admin"]`, and `["recruiter"]` query caches via `clearAuthAndWorkspaceCaches`.
 - **State Management**:
   - TanStack Query (`src/app/providers.tsx`: `staleTime: 5m`, `refetchOnWindowFocus: false`, `retry: 1`, mutation `retry: false`) owns all async state. No Redux/Zustand.
   - **Account Isolation**: Scope all learner query keys by `learnerId` via `learnerKeys` + `useLearnerId()` (`src/features/learner/shared/hooks/use-learner-queries.ts`). Invalidate `learnerKeys.all(learnerId)` after cross-cutting mutations.
@@ -174,9 +180,8 @@ src/
 - **Performance**: Keep `"use client"` boundaries tight, use `next/image` and `AppLink` (preserves partial prefetching), and debounce draft saves with `useDebouncedCallback`.
 - **Accessibility**: Maintain Biome a11y checks (`useValidAriaRole: error`), preserve global `:focus-visible` and `prefers-reduced-motion` rules, render `<main id="main">`, include `aria-label` on nav landmarks and icon buttons, `aria-current="page"` on active links, `aria-invalid`/`aria-describedby` on form errors, `role="status"` + `aria-live="polite"` on loading/status states, `role="alert"` on errors, and `aria-hidden="true"` on decorative icons.
 - **Error Handling**:
-  - Extract user-facing messages with `getErrorMessage(error)` and machine codes with `getErrorCode(error)` (`@/api/errors`).
+  - Extract user-facing messages with `getErrorMessage(error)`, machine codes with `getErrorCode(error)`, HTTP status with `getErrorStatus(error)`, and field validation maps with `getFieldErrors(error)` (`@/api/errors`). `httpRequest` and `unwrapEnvelope` preserve backend `error.details` (`[{ path, message }]` / `[{ field, message }]`) into both `ServiceError.details` (`Record<string, string>`) and `ServiceError.fieldErrors`.
   - Render `FormErrorAlert` for form errors, `ErrorState` with `onRetry` for failed queries, `sonner` toasts for transient actions, and `src/app/error.tsx` (`{ error, retry }`) for segment crashes.
-  - **Known Contract Gap**: `ApiErrorBody.details` is `{ field?: string; message: string }[]`, whereas `ServiceError.details` is `Record<string, string>`, and `httpRequest` / `unwrapEnvelope` currently drop `error.details` (mock `auth.handler.ts` throws `ServiceError` directly). Reconcile this before enabling `http` mode for auth flows like `email_not_verified`.
 
 ---
 
@@ -189,11 +194,13 @@ npm run typecheck   # tsc --noEmit
 npm test            # Node v24+ native TS test runner via scripts/ts-alias-loader.mjs
 npm run build       # Full Next.js production build (catches cacheComponents / Suspense errors)
 ```
-- `npm test` currently targets a single file (`src/mocks/__tests__/phase4-regression.test.ts`). When adding new test files, update the `test` script in `package.json`.
+- `npm test` runs `src/mocks/__tests__/phase4-regression.test.ts` and `src/api/__tests__/auth-integration.test.ts`. When adding new test files, update the `test` script in `package.json`.
 
 ### Common Pitfalls
 - Importing `@/mocks/*` in features/components/pages (blocked by Biome `noRestrictedImports`).
-- Omitting `<Suspense>` around `useSearchParams()` or async `params` (fails build under `cacheComponents: true`).
+- Calling `/api/v1/auth/refresh-token` from Server Components or Proxy (RSC cannot forward rotated `Set-Cookie` headers to the browser and would trigger OWASP refresh-token reuse detection).
+- Storing JWTs, passwords, or HTTP sessions in `localStorage`/`sessionStorage` (use backend `HttpOnly` cookies + in-memory `httpSessionStore` only).
+- Omitting `<Suspense>` around `useSearchParams()`, async `params`, or `ServerProtectedGate` / `cookies()` (fails build under `cacheComponents: true`).
 - Omitting `learnerId` in learner TanStack Query keys (causes cross-account cache leaks when switching demo accounts).
 - Using local `Date` methods instead of `src/lib/dhaka-date.ts` for Sprint weeks, Daily Quests, or XP caps.
 - Mutating Score Ledger rows in place or rounding scores before eligibility gate checks.
@@ -207,7 +214,6 @@ npm run build       # Full Next.js production build (catches cacheComponents / S
 - Keep this file concise, actionable, and strictly backed by repository code.
 - **Never remove or alter** the `<!-- BEGIN:nextjs-agent-rules -->` and `<!-- BEGIN:nextjs-agent-upgrade -->` blocks.
 - Update `AGENTS.md` in the same change whenever you:
-  1. Graduate a planned module/workspace (e.g., Interviews, AI Coach, Mentor/Admin/Recruiter) to implemented.
-  2. Wire `http` mode auth in `src/server/dal.ts` and `src/api/clients/auth.client.ts`, or reconcile `ServiceError.details`.
-  3. Switch curriculum skill IDs from frontend slugs to backend UUIDs.
-  4. Add new architectural layers, shells, test suites, or Next.js/Biome conventions.
+  1. Graduate a planned module/workspace (e.g., Enrollment, Diagnostics, Payments, Sprint, Interviews, AI Coach, Mentor/Admin/Recruiter) to live backend integration.
+  2. Switch curriculum skill IDs from frontend slugs to backend UUIDs.
+  3. Migrate additional form groups from React Hook Form to TanStack Form, or add new architectural layers, shells, test suites, or Next.js/Biome conventions.

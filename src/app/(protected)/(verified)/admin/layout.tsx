@@ -1,11 +1,19 @@
-import type { ReactNode } from "react";
+import { type ReactNode, Suspense } from "react";
 import { RequireRole } from "@/app/guards";
+import { LoadingState } from "@/components/shared/QueryState";
 import RoleWorkspaceShell from "@/features/workspace/components/RoleWorkspaceShell";
+import { ServerProtectedGate } from "@/server/auth-gate";
 
 export default function AdminLayout({ children }: { children: ReactNode }) {
 	return (
-		<RequireRole role="platform_admin">
-			<RoleWorkspaceShell role="platform_admin">{children}</RoleWorkspaceShell>
-		</RequireRole>
+		<Suspense fallback={<LoadingState className="min-h-svh" />}>
+			<ServerProtectedGate roles={["platform_admin"]}>
+				<RequireRole role="platform_admin">
+					<RoleWorkspaceShell role="platform_admin">
+						{children}
+					</RoleWorkspaceShell>
+				</RequireRole>
+			</ServerProtectedGate>
+		</Suspense>
 	);
 }

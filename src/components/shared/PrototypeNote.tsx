@@ -1,10 +1,17 @@
 import { FlaskConicalIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { isMockMode } from "@/config/env";
+import { isAuthMockMode, isMockMode } from "@/config/env";
 
 /** Visibly marks helper content that exists only while running in mock prototype mode. */
-export default function PrototypeNote({ children }: { children: ReactNode }) {
-	if (!isMockMode) return null;
+export default function PrototypeNote({
+	children,
+	scope = "api",
+}: {
+	children: ReactNode;
+	scope?: "api" | "auth";
+}) {
+	const visible = scope === "auth" ? isAuthMockMode : isMockMode;
+	if (!visible) return null;
 	return (
 		<div className="flex gap-3 border border-dashed border-input bg-surface px-4 py-3 text-[13px]/relaxed text-muted-foreground">
 			<FlaskConicalIcon

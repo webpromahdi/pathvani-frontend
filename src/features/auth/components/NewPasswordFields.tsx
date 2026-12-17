@@ -1,62 +1,81 @@
-import type { FieldErrors, UseFormRegister } from "react-hook-form";
 import PasswordInput from "./PasswordInput";
 import PasswordRequirements from "./PasswordRequirements";
 import TextField from "./TextField";
 
-type NewPasswordValues = { password: string; confirmPassword: string };
+export interface ControlledPasswordFieldProps {
+	name: string;
+	value: string;
+	onChange: (value: string) => void;
+	onBlur: () => void;
+	error?: string;
+}
 
-type NewPasswordFieldsProps<T extends NewPasswordValues> = {
+type NewPasswordFieldsProps = {
 	idPrefix: string;
-	register: UseFormRegister<T>;
-	errors: FieldErrors<T>;
-	password: string;
+	passwordField: ControlledPasswordFieldProps;
+	confirmField: ControlledPasswordFieldProps;
+	passwordLabel?: string;
+	confirmLabel?: string;
 };
 
-export default function NewPasswordFields<T extends NewPasswordValues>({
+export default function NewPasswordFields({
 	idPrefix,
-	register,
-	errors,
-	password,
-}: NewPasswordFieldsProps<T>) {
-	const reg = register as unknown as UseFormRegister<NewPasswordValues>;
-	const errs = errors as FieldErrors<NewPasswordValues>;
+	passwordField,
+	confirmField,
+	passwordLabel = "New password",
+	confirmLabel = "Confirm new password",
+}: NewPasswordFieldsProps) {
+	const passwordId = `${idPrefix}-password`;
+	const passwordRulesId = `${idPrefix}-password-rules`;
+	const passwordErrorId = `${passwordId}-error`;
+	const confirmId = `${idPrefix}-confirm`;
+	const confirmErrorId = `${confirmId}-error`;
+
 	return (
 		<>
 			<TextField
-				id={`${idPrefix}-password`}
-				label="New password"
-				error={errs.password?.message}
+				id={passwordId}
+				label={passwordLabel}
+				error={passwordField.error}
 				hint={
 					<PasswordRequirements
-						id={`${idPrefix}-password-rules`}
-						value={password}
+						id={passwordRulesId}
+						value={passwordField.value}
 					/>
 				}
 				control={
 					<PasswordInput
-						id={`${idPrefix}-password`}
+						id={passwordId}
+						name={passwordField.name}
 						autoComplete="new-password"
 						placeholder="Create a new password"
-						aria-invalid={errs.password ? true : undefined}
-						aria-describedby={`${idPrefix}-password-rules`}
-						{...reg("password")}
+						value={passwordField.value}
+						onChange={(e) => passwordField.onChange(e.target.value)}
+						onBlur={passwordField.onBlur}
+						aria-invalid={passwordField.error ? true : undefined}
+						aria-describedby={
+							passwordField.error
+								? `${passwordRulesId} ${passwordErrorId}`
+								: passwordRulesId
+						}
 					/>
 				}
 			/>
 			<TextField
-				id={`${idPrefix}-confirm`}
-				label="Confirm new password"
-				error={errs.confirmPassword?.message}
+				id={confirmId}
+				label={confirmLabel}
+				error={confirmField.error}
 				control={
 					<PasswordInput
-						id={`${idPrefix}-confirm`}
+						id={confirmId}
+						name={confirmField.name}
 						autoComplete="new-password"
 						placeholder="Repeat your new password"
-						aria-invalid={errs.confirmPassword ? true : undefined}
-						aria-describedby={
-							errs.confirmPassword ? `${idPrefix}-confirm-error` : undefined
-						}
-						{...reg("confirmPassword")}
+						value={confirmField.value}
+						onChange={(e) => confirmField.onChange(e.target.value)}
+						onBlur={confirmField.onBlur}
+						aria-invalid={confirmField.error ? true : undefined}
+						aria-describedby={confirmField.error ? confirmErrorId : undefined}
 					/>
 				}
 			/>

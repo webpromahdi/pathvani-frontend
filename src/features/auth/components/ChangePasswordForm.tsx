@@ -1,17 +1,19 @@
 "use client";
 
-import { zodResolver } from "@hookform/resolvers/zod";
-import { useForm } from "react-hook-form";
-import type { Session } from "@/api/contracts/auth";
-import { getErrorMessage } from "@/api/errors";
+import { useForm } from "@tanstack/react-form";
+import { useMemo, useState } from "react";
+import type { ChangePasswordResult } from "@/api/contracts/auth";
+import { getErrorMessage, getFieldErrors } from "@/api/errors";
 import FormErrorAlert from "@/components/shared/FormErrorAlert";
 import SubmitButton from "@/components/shared/SubmitButton";
 import { Button } from "@/components/ui/button";
 import { FieldGroup } from "@/components/ui/field";
+import { isAuthMockMode } from "@/config/env";
 import { useChangePasswordMutation } from "@/features/auth/hooks/use-auth-mutations";
+import { getFieldDisplayError } from "@/features/auth/lib/form-errors";
 import {
 	type ChangePasswordValues,
-	changePasswordSchema,
+	createChangePasswordSchema,
 } from "@/features/auth/schemas";
 import NewPasswordFields from "./NewPasswordFields";
 import PasswordInput from "./PasswordInput";
@@ -19,7 +21,7 @@ import TextField from "./TextField";
 
 type ChangePasswordFormProps = {
 	mandatory: boolean;
-	onChanged: (session: Session) => void;
+	onChanged: (result: ChangePasswordResult) => void;
 	onCancel?: () => void;
 };
 
@@ -28,51 +30,140 @@ export default function ChangePasswordForm({
 	onChanged,
 	onCancel,
 }: ChangePasswordFormProps) {
+	const [serverFieldErrors, setServerFieldErrors] = useState<
+		Record<string, string>
+	>({});
 	const mutation = useChangePasswordMutation();
-	const form = useForm<ChangePasswordValues>({
-		resolver: zodResolver(changePasswordSchema),
-		defaultValues: { currentPassword: "", password: "", confirmPassword: "" },
-	});
-	const { errors } = form.formState;
 
-	const onSubmit = form.handleSubmit(({ currentPassword, password }) =>
-		mutation.mutate(
-			{ currentPassword, newPassword: password },
-			{ onSuccess: onChanged },
-		),
+	// Backend allows omitting currentPassword when `mustChangePassword === true`.
+	const requireCurrentPassword = !mandatory || isAuthMockMode;
+	const schema = useMemo(
+		() => createChangePasswordSchema(requireCurrentPassword),
+		[requireCurrentPassword],
 	);
 
+	const form = useForm({
+		defaultValues: {
+			currentPassword: "",
+			password: "",
+			confirmPassword: "",
+		} satisfies ChangePasswordValues,
+		validators: {
+			onSubmit: schema,
+		},
+		onSubmit: async ({ value }) => {
+			setServerFieldErrors({});
+			mutation.mutate(
+				{
+					currentPassword: value.currentPassword || undefined,
+					newPassword: value.password,
+				},
+				{
+					onSuccess: onChanged,
+					onError: (error) => {
+						setServerFieldErrors(getFieldErrors(error));
+					},
+				},
+			);
+		},
+	});
+
+	const clearServerField = (key: string) => {
+		if (serverFieldErrors[key]) {
+			setServerFieldErrors((prev) => ({ ...prev, [key]: "" }));
+		}
+	};
+
 	return (
-		<form noValidate onSubmit={onSubmit} className="flex flex-col gap-6">
+		<form
+			noValidate
+			onSubmit={(e) => {
+				e.preventDefault();
+				e.stopPropagation();
+				void form.handleSubmit();
+			}}
+			className="flex flex-col gap-6"
+		>
 			<FormErrorAlert
 				message={mutation.isError ? getErrorMessage(mutation.error) : null}
 			/>
 			<FieldGroup className="gap-5">
-				<TextField
-					id="change-current"
-					label={mandatory ? "Temporary password" : "Current password"}
-					error={errors.currentPassword?.message}
-					control={
-						<PasswordInput
-							id="change-current"
-							autoComplete="current-password"
-							placeholder={
-								mandatory ? "Temporary password" : "Current password"
-							}
-							aria-invalid={errors.currentPassword ? true : undefined}
-							aria-describedby={
-								errors.currentPassword ? "change-current-error" : undefined
-							}
-							{...form.register("currentPassword")}
-						/>
-					}
-				/>
-				<NewPasswordFields
-					idPrefix="change"
-					register={form.register}
-					errors={errors}
-					password={form.watch("password")}
-				/>
+				<form.Field name="currentPassword">
+					{(field) => {
+						const error = getFieldDisplayError(
+							field.state.meta,
+							form.state.submissionAttempts,
+							serverFieldErrors.currentPassword,
+						);
+						const label = mandatory
+							? requireCurrentPassword
+								? "Temporary password"
+								: "Temporary password (optional)"
+							: "Current password";
+						return (
+							<TextField
+								id="change-current"
+								label={label}
+								error={error}
+								control={
+									<PasswordInput
+										id="change-current"
+										name={field.name}
+										autoComplete="current-password"
+										placeholder={
+											mandatory ? "Temporary password" : "Current password"
+										}
+										value={field.state.value}
+										onBlur={field.handleBlur}
+										onChange={(e) => {
+											clearServerField("currentPassword");
+											field.handleChange(e.target.value);
+										}}
+										aria-invalid={error ? true : undefined}
+										aria-describedby={
+											error ? "change-current-error" : undefined
+										}
+									/>
+								}
+							/>
+						);
+					}}
+				</form.Field>
+				<form.Field name="password">
+					{(passwordField) => (
+						<form.Field name="confirmPassword">
+							{(confirmField) => (
+								<NewPasswordFields
+									idPrefix="change"
+									passwordField={{
+										name: passwordField.name,
+										value: passwordField.state.value,
+										onChange: (val) => {
+											clearServerField("newPassword");
+											passwordField.handleChange(val);
+										},
+										onBlur: passwordField.handleBlur,
+										error: getFieldDisplayError(
+											passwordField.state.meta,
+											form.state.submissionAttempts,
+											serverFieldErrors.newPassword,
+										),
+									}}
+									confirmField={{
+										name: confirmField.name,
+										value: confirmField.state.value,
+										onChange: confirmField.handleChange,
+										onBlur: confirmField.handleBlur,
+										error: getFieldDisplayError(
+											confirmField.state.meta,
+											form.state.submissionAttempts,
+										),
+									}}
+								/>
+							)}
+						</form.Field>
+					)}
+				</form.Field>
 			</FieldGroup>
 			<div className="flex flex-col gap-3">
 				<SubmitButton

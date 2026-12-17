@@ -1,10 +1,11 @@
 "use client";
 
-import { ShieldAlertIcon } from "lucide-react";
+import { InfoIcon, ShieldAlertIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { getPostAuthDestination } from "@/config/routes";
+import { isAuthMockMode } from "@/config/env";
+import { getPostAuthDestination, ROUTES } from "@/config/routes";
 import AuthFormHeader from "@/features/auth/components/AuthFormHeader";
 import ChangePasswordForm from "@/features/auth/components/ChangePasswordForm";
 import { useLogout } from "@/features/auth/hooks/use-logout";
@@ -17,6 +18,7 @@ export default function ChangePasswordView() {
 	if (!user) return null;
 
 	const mandatory = user.mustChangePassword;
+	const isGoogleAccount = !isAuthMockMode && user.provider === "google";
 
 	return (
 		<div className="flex flex-col gap-8">
@@ -41,11 +43,30 @@ export default function ChangePasswordView() {
 					password has been changed.
 				</p>
 			) : null}
+			{isGoogleAccount ? (
+				<p
+					role="note"
+					className="flex gap-2.5 border-l-2 border-primary bg-secondary px-4 py-3 text-[13px]/relaxed text-secondary-foreground"
+				>
+					<InfoIcon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+					This account signs in with Google. If you do not have a local
+					password, manage your sign-in credentials through your Google account.
+				</p>
+			) : null}
 			<ChangePasswordForm
 				mandatory={mandatory}
-				onChanged={(session) => {
-					toast.success("Your password has been updated.");
-					router.replace(getPostAuthDestination(session.user));
+				onChanged={(result) => {
+					toast.success(result.message);
+					if (result.requiresReauth || !result.session) {
+						const loginUrl = user.email
+							? `${ROUTES.login}?email=${encodeURIComponent(user.email)}&reason=password_changed`
+							: `${ROUTES.login}?reason=password_changed`;
+						router.replace(loginUrl);
+						router.refresh();
+						return;
+					}
+					router.replace(getPostAuthDestination(result.session.user));
+					router.refresh();
 				}}
 				onCancel={() => router.push(getPostAuthDestination(user))}
 			/>
