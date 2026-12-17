@@ -129,9 +129,9 @@ src/
   - Forms: React Hook Form + `zodResolver` + Zod v4 schemas (reuse `emailSchema`, `strongPasswordSchema`, `fullNameSchema` from `@/lib/validation`) + `Field`/`FieldGroup` (`@/components/ui/field`) + `<form noValidate>`.
   - Charts & Media: Recharts wrapped in shadcn `ChartContainer` (`@/components/ui/chart`) with `--chart-1..5`; `next/image` for raster images.
 - **Design System (`src/app/globals.css`)**:
-  - Light-only (`color-scheme: light`), sharp corners (`--radius: 0rem`, Lyra style) — keep `rounded-none` / zero-radius geometry consistent.
-  - Use semantic tokens (`primary`, `surface`, `surface-strong`, `highlight`, `highlight-strong`, `muted-foreground`, `success`, `warning`, `destructive`, `border`, `chart-1..5`) and utilities (`container-site`, `bg-grid`, `text-display`, `text-section`, `text-page`). Never hardcode hex colors.
-  - Use `highlight-strong` (`#b800a6`, 5.9:1) — not `highlight` (`#f000d8`) — for small text on white.
+  - Supports Light, Dark, and System themes via `next-themes` (`ThemeProvider` in `src/app/layout.tsx`, `ModeToggle` in `src/components/shared/ModeToggle.tsx`, `.dark` token overrides + `color-scheme: light | dark`), with sharp corners (`--radius: 0rem`, Lyra style) — keep `rounded-none` / zero-radius geometry consistent.
+  - Use semantic tokens (`primary`, `surface`, `surface-strong`, `highlight`, `highlight-strong`, `muted-foreground`, `success`, `warning`, `destructive`, `border`, `chart-1..5`, and fixed `brand-purple` / `brand-white` for permanently purple brand banners) and utilities (`container-site`, `bg-grid`, `text-display`, `text-section`, `text-page`). Never hardcode hex colors.
+  - Use `BrandLogo` (`@/components/shared/BrandLogo`, assets in `public/brand/`) for visual brand marks; use `highlight-strong` (`#b800a6` light / `#ff6be9` dark) — not `highlight` (`#f000d8`) — for small text.
   - Never fabricate historical scores or activity for new learners; render explicit empty states.
   - When adding a route inside `learner/(shell)`, update both `src/features/learner/shared/navigation.ts` and `route-meta.ts` (titles & breadcrumbs).
 

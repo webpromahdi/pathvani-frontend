@@ -26,7 +26,7 @@ const variants = {
 	inverse: {
 		root: "border-white/15 bg-white/[0.04]",
 		line: "stroke-white/15",
-		chip: "border-white/20 bg-primary text-white/85",
+		chip: "border-brand-white/20 bg-brand-purple text-brand-white/85",
 	},
 };
 

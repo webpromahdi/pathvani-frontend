@@ -13,7 +13,7 @@ export default function FinalCtaSection({
 			className="pb-16 sm:pb-20 lg:pb-24"
 		>
 			<div className="container-site">
-				<div className="relative overflow-hidden bg-primary px-6 py-10 text-primary-foreground sm:px-10 sm:py-12 lg:px-14 lg:py-12">
+				<div className="relative overflow-hidden border border-brand-purple bg-brand-purple px-6 py-10 text-brand-white sm:px-10 sm:py-12 lg:px-14 lg:py-12 dark:border-primary/30">
 					<span
 						aria-hidden="true"
 						className="absolute top-0 left-0 h-1 w-24 bg-highlight"
@@ -38,7 +38,7 @@ export default function FinalCtaSection({
 						<Button
 							asChild
 							size="xl"
-							className="w-full shrink-0 bg-white px-6 text-primary hover:bg-white/90 focus-visible:ring-white sm:w-auto"
+							className="w-full shrink-0 bg-brand-white px-6 text-brand-purple hover:bg-brand-white/90 focus-visible:ring-brand-white sm:w-auto"
 						>
 							<AppLink href={diagnosticHref}>
 								Start Free Skill Test

@@ -143,7 +143,7 @@ export default function SkillGapReportView() {
 
 			<section
 				aria-labelledby="next-title"
-				className="flex flex-col gap-6 bg-primary px-6 py-10 text-primary-foreground sm:px-10 lg:flex-row lg:items-center lg:justify-between"
+				className="flex flex-col gap-6 border border-brand-purple bg-brand-purple px-6 py-10 text-brand-white sm:px-10 lg:flex-row lg:items-center lg:justify-between dark:border-primary/30"
 			>
 				<div className="flex max-w-xl flex-col gap-2">
 					<h2 id="next-title" className="text-2xl font-semibold">
@@ -170,7 +170,7 @@ export default function SkillGapReportView() {
 						<Button
 							asChild
 							size="xl"
-							className="bg-white text-primary hover:bg-white/90"
+							className="bg-brand-white text-brand-purple hover:bg-brand-white/90"
 						>
 							<AppLink href={LEARNER_ROUTES.sprint}>
 								Set Up Your Sprint
@@ -181,7 +181,7 @@ export default function SkillGapReportView() {
 						<Button
 							asChild
 							size="xl"
-							className="bg-white text-primary hover:bg-white/90"
+							className="bg-brand-white text-brand-purple hover:bg-brand-white/90"
 						>
 							<AppLink href={LEARNER_ROUTES.sprint}>
 								Open Weekly Sprint
@@ -192,7 +192,7 @@ export default function SkillGapReportView() {
 						<Button
 							asChild
 							size="xl"
-							className="bg-white text-primary hover:bg-white/90"
+							className="bg-brand-white text-brand-purple hover:bg-brand-white/90"
 						>
 							<AppLink href={LEARNER_ROUTES.checkout}>
 								Renew Preparation Access
@@ -203,7 +203,7 @@ export default function SkillGapReportView() {
 						<Button
 							asChild
 							size="xl"
-							className="bg-white text-primary hover:bg-white/90"
+							className="bg-brand-white text-brand-purple hover:bg-brand-white/90"
 						>
 							<AppLink
 								href={`${LEARNER_ROUTES.checkoutPayment}?paymentId=${encodeURIComponent(pendingPayment.id)}`}
@@ -216,7 +216,7 @@ export default function SkillGapReportView() {
 						<Button
 							asChild
 							size="xl"
-							className="bg-white text-primary hover:bg-white/90"
+							className="bg-brand-white text-brand-purple hover:bg-brand-white/90"
 						>
 							<AppLink href={LEARNER_ROUTES.checkout}>
 								Select 3-Month Pass
@@ -228,7 +228,7 @@ export default function SkillGapReportView() {
 						asChild
 						variant="outline"
 						size="xl"
-						className="border-white/30 bg-transparent text-white hover:bg-white/10 hover:text-white"
+						className="border-brand-white/30 bg-transparent text-brand-white hover:bg-brand-white/10 hover:text-brand-white"
 					>
 						<AppLink href={LEARNER_ROUTES.home}>Return to Dashboard</AppLink>
 					</Button>

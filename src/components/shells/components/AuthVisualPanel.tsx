@@ -23,13 +23,13 @@ export default function AuthVisualPanel({ variant }: AuthVisualPanelProps) {
 	return (
 		<aside
 			aria-label="About Pathvani"
-			className="hidden bg-primary text-primary-foreground lg:block"
+			className="hidden bg-brand-purple text-brand-white lg:block"
 		>
 			<div
-				className="sticky top-0 flex h-dvh w-full flex-col items-center justify-center overflow-hidden bg-primary px-10 py-8 xl:px-14 xl:py-10 2xl:px-20"
+				className="sticky top-0 flex h-dvh w-full flex-col items-center justify-center overflow-hidden bg-brand-purple px-10 py-8 xl:px-14 xl:py-10 2xl:px-20"
 				style={{
 					backgroundImage:
-						"linear-gradient(155deg, color-mix(in oklab, var(--primary) 86%, var(--color-primary-strong)) 0%, var(--primary) 48%, var(--color-primary-strong) 100%)",
+						"linear-gradient(155deg, color-mix(in oklab, var(--brand-purple) 86%, var(--brand-purple-strong)) 0%, var(--brand-purple) 48%, var(--brand-purple-strong) 100%)",
 				}}
 			>
 				{/* Subtle ambient glow (low intensity) */}
@@ -50,22 +50,22 @@ export default function AuthVisualPanel({ variant }: AuthVisualPanelProps) {
 					className="pointer-events-none absolute -right-28 -bottom-56 h-[380px] w-[520px] -rotate-12 rounded-[100%] border-t border-l border-highlight/20"
 					style={{
 						background:
-							"radial-gradient(ellipse 75% 70% at 32% 18%, color-mix(in oklab, var(--highlight) 14%, transparent) 0%, color-mix(in oklab, var(--primary) 55%, transparent) 55%, transparent 100%)",
+							"radial-gradient(ellipse 75% 70% at 32% 18%, color-mix(in oklab, var(--highlight) 14%, transparent) 0%, color-mix(in oklab, var(--brand-purple) 55%, transparent) 55%, transparent 100%)",
 					}}
 				/>
 				<div
 					aria-hidden="true"
-					className="pointer-events-none absolute -right-14 -bottom-68 h-[320px] w-[420px] -rotate-6 rounded-[100%] border-t border-primary-foreground/10"
+					className="pointer-events-none absolute -right-14 -bottom-68 h-[320px] w-[420px] -rotate-6 rounded-[100%] border-t border-brand-white/10"
 					style={{
 						background:
-							"radial-gradient(ellipse 80% 70% at 36% 16%, color-mix(in oklab, var(--highlight) 9%, transparent) 0%, color-mix(in oklab, var(--color-primary-strong) 70%, transparent) 65%, transparent 100%)",
+							"radial-gradient(ellipse 80% 70% at 36% 16%, color-mix(in oklab, var(--highlight) 9%, transparent) 0%, color-mix(in oklab, var(--brand-purple-strong) 70%, transparent) 65%, transparent 100%)",
 					}}
 				/>
 
 				{/* Main content stack */}
 				<div className="relative z-10 mx-auto flex w-full max-w-[min(100%,560px,64svh)] flex-col">
 					<div className="flex flex-col items-start gap-3">
-						<h2 className="text-[clamp(1.625rem,1.2rem+1.3vw,2.25rem)] leading-[1.12] font-bold tracking-[-0.025em] text-balance text-primary-foreground">
+						<h2 className="text-[clamp(1.625rem,1.2rem+1.3vw,2.25rem)] leading-[1.12] font-bold tracking-[-0.025em] text-balance text-brand-white">
 							{content.heading}
 						</h2>
 						<span aria-hidden="true" className="h-[3px] w-14 bg-highlight" />
@@ -73,10 +73,9 @@ export default function AuthVisualPanel({ variant }: AuthVisualPanelProps) {
 
 					<div className="relative mt-6 w-full xl:mt-7">
 						<div
-							className="relative aspect-[4/3] w-full overflow-hidden border border-primary-foreground/15 bg-primary-foreground/5"
+							className="relative aspect-[4/3] w-full overflow-hidden border border-brand-white/15 bg-brand-white/5"
 							style={{
-								boxShadow:
-									"0 20px 48px -16px color-mix(in oklab, var(--foreground) 55%, transparent)",
+								boxShadow: "0 20px 48px -16px rgba(15, 12, 22, 0.55)",
 							}}
 						>
 							<Image
@@ -91,7 +90,7 @@ export default function AuthVisualPanel({ variant }: AuthVisualPanelProps) {
 						</div>
 					</div>
 
-					<p className="mt-6 text-center text-sm/relaxed font-normal text-primary-foreground/90 xl:mt-7 xl:text-[15px]/relaxed">
+					<p className="mt-6 text-center text-sm/relaxed font-normal text-brand-white/90 xl:mt-7 xl:text-[15px]/relaxed">
 						{content.caption}
 					</p>
 				</div>
