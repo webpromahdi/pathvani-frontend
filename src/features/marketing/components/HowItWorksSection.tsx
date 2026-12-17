@@ -1,20 +1,19 @@
 import {
-	BadgeCheckIcon,
 	BriefcaseIcon,
-	DumbbellIcon,
-	FileCheckIcon,
+	Code2Icon,
+	LayersIcon,
 	type LucideIcon,
-	ScanSearchIcon,
+	SearchIcon,
+	ShieldCheckIcon,
 } from "lucide-react";
 import SectionHeading from "@/components/shared/SectionHeading";
-import { cn } from "@/lib/utils";
 import type { JourneyStage } from "@/types/content";
 
 const icons: Record<JourneyStage["icon"], LucideIcon> = {
-	"scan-search": ScanSearchIcon,
-	dumbbell: DumbbellIcon,
-	"badge-check": BadgeCheckIcon,
-	"file-check": FileCheckIcon,
+	search: SearchIcon,
+	layers: LayersIcon,
+	code: Code2Icon,
+	"shield-check": ShieldCheckIcon,
 	briefcase: BriefcaseIcon,
 };
 
@@ -27,17 +26,15 @@ export default function HowItWorksSection({
 		<section
 			id="how-it-works"
 			aria-labelledby="how-it-works-title"
-			className="scroll-mt-20 border-t py-20 sm:py-24 lg:py-32"
+			className="scroll-mt-20 border-t py-16 sm:py-20 lg:py-24"
 		>
 			<div className="container-site">
 				<SectionHeading
 					id="how-it-works-title"
-					eyebrow="How it works"
 					title="Your path to job readiness"
-					description="Five connected stages take you from understanding your skills to proving them to employers."
 					align="center"
 				/>
-				<ol className="mt-16 grid grid-cols-1 md:mt-20 md:grid-cols-5 md:gap-x-6 lg:gap-x-10">
+				<ol className="mt-12 grid grid-cols-1 md:mt-16 md:grid-cols-5 md:gap-x-6 lg:gap-x-10">
 					{stages.map((stage, index) => {
 						const Icon = icons[stage.icon];
 						const isLast = index === stages.length - 1;
@@ -58,23 +55,17 @@ export default function HowItWorksSection({
 										/>
 									</>
 								) : null}
-								<span
-									className={cn(
-										"relative flex size-12 shrink-0 items-center justify-center border bg-background text-primary",
-										index === 0 &&
-											"border-primary bg-primary text-primary-foreground",
-									)}
-								>
+								<span className="relative flex size-12 shrink-0 items-center justify-center border border-border bg-background text-primary">
 									<Icon className="size-5" aria-hidden="true" />
 								</span>
-								<div className="flex flex-col gap-2 pt-1 md:pt-0">
-									<span className="font-mono text-xs font-medium text-highlight-strong">
+								<div className="flex flex-col gap-1.5 pt-0.5 md:pt-0">
+									<span className="font-mono text-xs font-semibold text-highlight-strong">
 										{String(index + 1).padStart(2, "0")}
 									</span>
-									<h3 className="text-lg font-semibold text-foreground">
+									<h3 className="text-base font-bold text-foreground sm:text-lg">
 										{stage.title}
 									</h3>
-									<p className="max-w-sm text-[15px]/relaxed text-muted-foreground">
+									<p className="max-w-sm text-sm/relaxed text-muted-foreground">
 										{stage.description}
 									</p>
 								</div>

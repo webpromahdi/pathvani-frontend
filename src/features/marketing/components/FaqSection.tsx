@@ -9,15 +9,15 @@ export default function FaqSection({ items }: { items: FaqItem[] }) {
 		<section
 			id="faq"
 			aria-labelledby="faq-title"
-			className="scroll-mt-20 border-t py-20 sm:py-24 lg:py-32"
+			className="scroll-mt-20 border-t bg-background py-16 sm:py-20 lg:py-24"
 		>
-			<div className="container-site grid gap-10 lg:grid-cols-12 lg:gap-16">
-				<div className="flex flex-col gap-6 lg:col-span-4 lg:self-center">
+			<div className="container-site grid gap-10 lg:grid-cols-12 lg:items-start lg:gap-14">
+				<div className="flex flex-col gap-5 lg:col-span-4">
 					<SectionHeading
 						id="faq-title"
 						eyebrow="FAQ"
 						title="Frequently asked questions"
-						description="Everything you need to know about how Pathvani works and what to expect."
+						description="Quick answers to help you get started with Pathvani."
 					/>
 					<AppLink
 						href={ROUTES.pricing}
