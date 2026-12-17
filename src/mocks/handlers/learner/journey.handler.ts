@@ -1,3 +1,4 @@
+import { httpSessionStore } from "@/api/auth-session-store";
 import type { DiagnosticStatusSummary } from "@/api/contracts/learner/diagnostic";
 import type { IntakeProfile } from "@/api/contracts/learner/enrollment";
 import type {
@@ -6,6 +7,7 @@ import type {
 	LearnerProgress,
 	UpcomingActivityPreview,
 } from "@/api/contracts/learner/learner";
+import { isAuthMockMode } from "@/config/env";
 import { LEARNER_ROUTES } from "@/config/routes";
 import {
 	formatShortMonthDay,
@@ -308,7 +310,17 @@ export const learnerService = {
 	updateProfile: (input: ProfileUpdateInput) =>
 		mockApi(() => {
 			const user = requireLearnerSession();
-			authService.applyAccountUpdate({ fullName: input.fullName });
+			if (isAuthMockMode) {
+				authService.applyAccountUpdate({ fullName: input.fullName });
+			} else {
+				const current = httpSessionStore.getSession();
+				if (current) {
+					httpSessionStore.setSession({
+						...current,
+						user: { ...current.user, fullName: input.fullName.trim() },
+					});
+				}
+			}
 			learnerStore.update(user.id, (record) => ({
 				...record,
 				personal: {

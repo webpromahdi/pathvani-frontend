@@ -1,11 +1,10 @@
 "use client";
 
-import { zodResolver } from "@hookform/resolvers/zod";
+import { useForm } from "@tanstack/react-form";
 import { ArrowRightIcon } from "lucide-react";
 import { useState } from "react";
-import { Controller, useForm } from "react-hook-form";
 import type { PendingVerification, Session } from "@/api/contracts/auth";
-import { getErrorMessage } from "@/api/errors";
+import { getErrorCode, getErrorMessage, getFieldErrors } from "@/api/errors";
 import AppLink from "@/components/shared/AppLink";
 import FormErrorAlert from "@/components/shared/FormErrorAlert";
 import SubmitButton from "@/components/shared/SubmitButton";
@@ -19,6 +18,7 @@ import {
 } from "@/components/ui/field";
 import { ROUTES } from "@/config/routes";
 import { useRegisterMutation } from "@/features/auth/hooks/use-auth-mutations";
+import { getFieldDisplayError } from "@/features/auth/lib/form-errors";
 import { type RegisterValues, registerSchema } from "@/features/auth/schemas";
 import AuthDivider from "./AuthDivider";
 import GoogleSignInButton from "./GoogleSignInButton";
@@ -35,29 +35,64 @@ export default function RegisterForm({
 	onGoogleSuccess,
 }: RegisterFormProps) {
 	const [formError, setFormError] = useState<string | null>(null);
+	const [serverFieldErrors, setServerFieldErrors] = useState<
+		Record<string, string>
+	>({});
 	const register = useRegisterMutation();
-	const form = useForm<RegisterValues>({
-		resolver: zodResolver(registerSchema),
-		defaultValues: {
-			fullName: "",
-			email: "",
-			password: "",
-			confirmPassword: "",
-			acceptTerms: false,
+
+	const defaultValues: RegisterValues = {
+		fullName: "",
+		email: "",
+		phone: "",
+		password: "",
+		confirmPassword: "",
+		acceptTerms: false,
+	};
+
+	const form = useForm({
+		defaultValues,
+		validators: {
+			onSubmit: registerSchema,
+		},
+		onSubmit: async ({ value }) => {
+			setFormError(null);
+			setServerFieldErrors({});
+			const trimmedPhone = value.phone.trim();
+			register.mutate(
+				{
+					fullName: value.fullName.trim(),
+					email: value.email.trim().toLowerCase(),
+					password: value.password,
+					...(trimmedPhone ? { phone: trimmedPhone } : {}),
+				},
+				{
+					onSuccess: onRegistered,
+					onError: (error) => {
+						const code = getErrorCode(error);
+						const fieldMap = { ...getFieldErrors(error) };
+						if (
+							(code === "EMAIL_ALREADY_REGISTERED" ||
+								code === "email_in_use") &&
+							!fieldMap.email
+						) {
+							fieldMap.email = getErrorMessage(error);
+						}
+						if (code === "PHONE_ALREADY_REGISTERED" && !fieldMap.phone) {
+							fieldMap.phone = getErrorMessage(error);
+						}
+						setServerFieldErrors(fieldMap);
+						setFormError(getErrorMessage(error));
+					},
+				},
+			);
 		},
 	});
-	const { errors } = form.formState;
 
-	const onSubmit = form.handleSubmit(({ fullName, email, password: value }) => {
-		setFormError(null);
-		register.mutate(
-			{ fullName, email, password: value },
-			{
-				onSuccess: onRegistered,
-				onError: (error) => setFormError(getErrorMessage(error)),
-			},
-		);
-	});
+	const clearServerField = (key: string) => {
+		if (serverFieldErrors[key]) {
+			setServerFieldErrors((prev) => ({ ...prev, [key]: "" }));
+		}
+	};
 
 	return (
 		<div className="flex flex-col gap-5">
@@ -67,116 +102,209 @@ export default function RegisterForm({
 				disabled={register.isPending}
 			/>
 			<AuthDivider />
-			<form noValidate onSubmit={onSubmit} className="flex flex-col gap-5">
+			<form
+				noValidate
+				onSubmit={(e) => {
+					e.preventDefault();
+					e.stopPropagation();
+					void form.handleSubmit();
+				}}
+				className="flex flex-col gap-5"
+			>
 				<FormErrorAlert message={formError} />
 				<FieldGroup className="gap-4">
-					<TextField
-						id="register-name"
-						label="Full name"
-						autoComplete="name"
-						placeholder="Your full name"
-						error={errors.fullName?.message}
-						{...form.register("fullName")}
-					/>
-					<TextField
-						id="register-email"
-						label="Email address"
-						type="email"
-						autoComplete="email"
-						placeholder="name@example.com"
-						error={errors.email?.message}
-						{...form.register("email")}
-					/>
-					<TextField
-						id="register-password"
-						label="Password"
-						error={errors.password?.message}
-						control={
-							<PasswordInput
-								id="register-password"
-								autoComplete="new-password"
-								placeholder="Create a password"
-								aria-invalid={errors.password ? true : undefined}
-								aria-describedby={
-									errors.password ? "register-password-error" : undefined
-								}
-								{...form.register("password")}
+					<form.Field name="fullName">
+						{(field) => (
+							<TextField
+								id="register-name"
+								name={field.name}
+								label="Full name"
+								autoComplete="name"
+								placeholder="Your full name"
+								value={field.state.value}
+								onBlur={field.handleBlur}
+								onChange={(e) => {
+									clearServerField("fullName");
+									field.handleChange(e.target.value);
+								}}
+								error={getFieldDisplayError(
+									field.state.meta,
+									form.state.submissionAttempts,
+									serverFieldErrors.fullName,
+								)}
 							/>
-						}
-					/>
-					<TextField
-						id="register-confirm"
-						label="Confirm password"
-						error={errors.confirmPassword?.message}
-						control={
-							<PasswordInput
-								id="register-confirm"
-								autoComplete="new-password"
-								placeholder="Repeat your password"
-								aria-invalid={errors.confirmPassword ? true : undefined}
-								aria-describedby={
-									errors.confirmPassword ? "register-confirm-error" : undefined
-								}
-								{...form.register("confirmPassword")}
-							/>
-						}
-					/>
-					<Controller
-						control={form.control}
-						name="acceptTerms"
-						render={({ field }) => (
-							<Field
-								orientation="horizontal"
-								data-invalid={errors.acceptTerms ? true : undefined}
-								className="items-start gap-2.5 pt-0.5"
-							>
-								<Checkbox
-									id="register-terms"
-									checked={field.value}
-									onCheckedChange={(checked) =>
-										field.onChange(checked === true)
-									}
-									onBlur={field.onBlur}
-									ref={field.ref}
-									aria-invalid={errors.acceptTerms ? true : undefined}
-									aria-describedby={
-										errors.acceptTerms ? "register-terms-error" : undefined
-									}
-									className="mt-0.5 bg-background"
-								/>
-								<FieldContent className="gap-1">
-									<FieldLabel
-										htmlFor="register-terms"
-										className="block cursor-pointer text-[13px]/snug font-normal text-foreground/80"
-									>
-										I agree to the{" "}
-										<AppLink
-											href={ROUTES.terms}
-											className="font-semibold text-primary underline underline-offset-4 hover:text-primary-strong"
-										>
-											Terms of Service
-										</AppLink>{" "}
-										and acknowledge the{" "}
-										<AppLink
-											href={ROUTES.privacy}
-											className="font-semibold text-primary underline underline-offset-4 hover:text-primary-strong"
-										>
-											Privacy Policy
-										</AppLink>
-										.
-									</FieldLabel>
-									{errors.acceptTerms ? (
-										<FieldError
-											id="register-terms-error"
-											className="text-[13px]/snug"
-										>
-											{errors.acceptTerms.message}
-										</FieldError>
-									) : null}
-								</FieldContent>
-							</Field>
 						)}
-					/>
+					</form.Field>
+					<form.Field name="email">
+						{(field) => (
+							<TextField
+								id="register-email"
+								name={field.name}
+								label="Email address"
+								type="email"
+								autoComplete="email"
+								placeholder="name@example.com"
+								value={field.state.value}
+								onBlur={field.handleBlur}
+								onChange={(e) => {
+									clearServerField("email");
+									field.handleChange(e.target.value);
+								}}
+								error={getFieldDisplayError(
+									field.state.meta,
+									form.state.submissionAttempts,
+									serverFieldErrors.email,
+								)}
+							/>
+						)}
+					</form.Field>
+					<form.Field name="phone">
+						{(field) => (
+							<TextField
+								id="register-phone"
+								name={field.name}
+								label="Phone number (optional)"
+								type="tel"
+								autoComplete="tel"
+								placeholder="+880 1712-345678"
+								value={field.state.value}
+								onBlur={field.handleBlur}
+								onChange={(e) => {
+									clearServerField("phone");
+									field.handleChange(e.target.value);
+								}}
+								error={getFieldDisplayError(
+									field.state.meta,
+									form.state.submissionAttempts,
+									serverFieldErrors.phone,
+								)}
+							/>
+						)}
+					</form.Field>
+					<form.Field name="password">
+						{(field) => {
+							const error = getFieldDisplayError(
+								field.state.meta,
+								form.state.submissionAttempts,
+								serverFieldErrors.password,
+							);
+							return (
+								<TextField
+									id="register-password"
+									label="Password"
+									error={error}
+									control={
+										<PasswordInput
+											id="register-password"
+											name={field.name}
+											autoComplete="new-password"
+											placeholder="Create a password"
+											value={field.state.value}
+											onBlur={field.handleBlur}
+											onChange={(e) => {
+												clearServerField("password");
+												field.handleChange(e.target.value);
+											}}
+											aria-invalid={error ? true : undefined}
+											aria-describedby={
+												error ? "register-password-error" : undefined
+											}
+										/>
+									}
+								/>
+							);
+						}}
+					</form.Field>
+					<form.Field name="confirmPassword">
+						{(field) => {
+							const error = getFieldDisplayError(
+								field.state.meta,
+								form.state.submissionAttempts,
+							);
+							return (
+								<TextField
+									id="register-confirm"
+									label="Confirm password"
+									error={error}
+									control={
+										<PasswordInput
+											id="register-confirm"
+											name={field.name}
+											autoComplete="new-password"
+											placeholder="Repeat your password"
+											value={field.state.value}
+											onBlur={field.handleBlur}
+											onChange={(e) => field.handleChange(e.target.value)}
+											aria-invalid={error ? true : undefined}
+											aria-describedby={
+												error ? "register-confirm-error" : undefined
+											}
+										/>
+									}
+								/>
+							);
+						}}
+					</form.Field>
+					<form.Field name="acceptTerms">
+						{(field) => {
+							const error = getFieldDisplayError(
+								field.state.meta,
+								form.state.submissionAttempts,
+							);
+							return (
+								<Field
+									orientation="horizontal"
+									data-invalid={error ? true : undefined}
+									className="items-start gap-2.5 pt-0.5"
+								>
+									<Checkbox
+										id="register-terms"
+										name={field.name}
+										checked={field.state.value}
+										onCheckedChange={(checked) =>
+											field.handleChange(checked === true)
+										}
+										onBlur={field.handleBlur}
+										aria-invalid={error ? true : undefined}
+										aria-describedby={
+											error ? "register-terms-error" : undefined
+										}
+										className="mt-0.5 bg-background"
+									/>
+									<FieldContent className="gap-1">
+										<FieldLabel
+											htmlFor="register-terms"
+											className="block cursor-pointer text-[13px]/snug font-normal text-foreground/80"
+										>
+											I agree to the{" "}
+											<AppLink
+												href={ROUTES.terms}
+												className="font-semibold text-primary underline underline-offset-4 hover:text-primary-strong"
+											>
+												Terms of Service
+											</AppLink>{" "}
+											and acknowledge the{" "}
+											<AppLink
+												href={ROUTES.privacy}
+												className="font-semibold text-primary underline underline-offset-4 hover:text-primary-strong"
+											>
+												Privacy Policy
+											</AppLink>
+											.
+										</FieldLabel>
+										{error ? (
+											<FieldError
+												id="register-terms-error"
+												className="text-[13px]/snug"
+											>
+												{error}
+											</FieldError>
+										) : null}
+									</FieldContent>
+								</Field>
+							);
+						}}
+					</form.Field>
 				</FieldGroup>
 				<SubmitButton
 					pending={register.isPending}

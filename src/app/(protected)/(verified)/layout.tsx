@@ -1,10 +1,18 @@
-import type { ReactNode } from "react";
+import { type ReactNode, Suspense } from "react";
 import { RequirePasswordCurrent } from "@/app/guards";
+import { LoadingState } from "@/components/shared/QueryState";
+import { ServerProtectedGate } from "@/server/auth-gate";
 
 export default function VerifiedPasswordLayout({
 	children,
 }: {
 	children: ReactNode;
 }) {
-	return <RequirePasswordCurrent>{children}</RequirePasswordCurrent>;
+	return (
+		<Suspense fallback={<LoadingState className="min-h-svh" />}>
+			<ServerProtectedGate>
+				<RequirePasswordCurrent>{children}</RequirePasswordCurrent>
+			</ServerProtectedGate>
+		</Suspense>
+	);
 }

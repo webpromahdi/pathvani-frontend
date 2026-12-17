@@ -1,5 +1,5 @@
 import type {
-	AcceptInviteInput,
+	AcceptInviteMockInput,
 	ChangePasswordInput,
 	LoginInput,
 	PendingVerification,
@@ -277,7 +277,7 @@ export const authService = {
 		}, 500);
 	},
 
-	acceptInvitation(input: AcceptInviteInput) {
+	acceptInvitation(input: AcceptInviteMockInput) {
 		return mockRequest(() => {
 			const invitations = mockDatabase.getInvitations();
 			const invitation = invitations.find((item) => item.token === input.token);
@@ -324,11 +324,15 @@ export const authService = {
 				fail("unauthenticated", "Your session has ended. Log in again.");
 			if (
 				account.provider === "password" &&
+				(!account.mustChangePassword || input.currentPassword) &&
 				account.password !== input.currentPassword
 			) {
 				fail("incorrect_password", "Your current password is incorrect.");
 			}
-			if (input.currentPassword === input.newPassword) {
+			if (
+				input.currentPassword &&
+				input.currentPassword === input.newPassword
+			) {
 				fail(
 					"password_reused",
 					"Choose a password that differs from your current one.",
@@ -361,6 +365,10 @@ export const authService = {
 	},
 
 	logout() {
+		return mockRequest(() => setSession(null), 250);
+	},
+
+	logoutAll() {
 		return mockRequest(() => setSession(null), 250);
 	},
 };

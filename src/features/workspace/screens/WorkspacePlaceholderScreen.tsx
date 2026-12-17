@@ -6,6 +6,7 @@ import AppLink from "@/components/shared/AppLink";
 import ClientRedirect from "@/components/shared/ClientRedirect";
 import Eyebrow from "@/components/shared/Eyebrow";
 import { Button } from "@/components/ui/button";
+import { isAuthMockMode } from "@/config/env";
 import { ROLE_LABELS } from "@/config/roles";
 import {
 	getPostAuthDestination,
@@ -53,7 +54,11 @@ export default function WorkspacePlaceholderView({
 		["Role", ROLE_LABELS[user.role]],
 		[
 			"Sign-in method",
-			user.provider === "google" ? "Google (simulated)" : "Email and password",
+			user.provider === "google"
+				? isAuthMockMode
+					? "Google (simulated)"
+					: "Google"
+				: "Email and password",
 		],
 	];
 

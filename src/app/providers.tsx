@@ -5,6 +5,7 @@ import { type ReactNode, useState } from "react";
 
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { AuthSessionProvider } from "@/features/auth/components/AuthSessionContext";
 
 function createQueryClient() {
 	return new QueryClient({
@@ -30,10 +31,12 @@ export function Providers({ children }: ProvidersProps) {
 
 	return (
 		<QueryClientProvider client={queryClient}>
-			<TooltipProvider>
-				{children}
-				<Toaster position="bottom-right" />
-			</TooltipProvider>
+			<AuthSessionProvider>
+				<TooltipProvider>
+					{children}
+					<Toaster position="bottom-right" />
+				</TooltipProvider>
+			</AuthSessionProvider>
 		</QueryClientProvider>
 	);
 }

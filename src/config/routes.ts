@@ -61,6 +61,7 @@ export const ROUTES = {
 	resetPassword: "/reset-password",
 	acceptInvite: "/accept-invite",
 	changePassword: "/change-password",
+	googleCallback: "/auth/google/callback",
 	terms: "/terms",
 	privacy: "/privacy",
 	contact: "/contact",
@@ -97,6 +98,46 @@ export function roleFromSegment(segment: string | undefined): UserRole | null {
 	return match ? (match[0] as UserRole) : null;
 }
 
+export const PROTECTED_ROUTE_PREFIXES = [
+	"/learner",
+	"/mentor",
+	"/admin",
+	"/recruiter",
+	"/workspace",
+	"/change-password",
+] as const;
+
+export const DEV_ROUTE_PREFIX = "/dev";
+
+const AUTH_PATHS = [
+	ROUTES.login,
+	ROUTES.register,
+	ROUTES.verifyEmail,
+	ROUTES.forgotPassword,
+	ROUTES.resetPassword,
+	ROUTES.acceptInvite,
+	ROUTES.changePassword,
+	ROUTES.googleCallback,
+] as const;
+
+function matchesPrefix(pathname: string, prefix: string): boolean {
+	return pathname === prefix || pathname.startsWith(`${prefix}/`);
+}
+
+export function isProtectedPath(pathname: string): boolean {
+	return PROTECTED_ROUTE_PREFIXES.some((prefix) =>
+		matchesPrefix(pathname, prefix),
+	);
+}
+
+export function isDevPath(pathname: string): boolean {
+	return matchesPrefix(pathname, DEV_ROUTE_PREFIX);
+}
+
+export function isAuthPath(pathname: string): boolean {
+	return AUTH_PATHS.some((path) => matchesPrefix(pathname, path));
+}
+
 /**
  * Central post-authentication routing.
  */
@@ -105,16 +146,6 @@ export function getPostAuthDestination(user: UserAccount): string {
 	return ROUTES.workspace(user.role);
 }
 
-const AUTH_PATHS = [
-	"/login",
-	"/register",
-	"/verify-email",
-	"/forgot-password",
-	"/reset-password",
-	"/accept-invite",
-	"/change-password",
-];
-
 /** Resolves where a freshly authenticated user should land, honouring a safe `redirect` value. */
 export function resolveAuthRedirect(
 	user: UserAccount,
@@ -122,14 +153,38 @@ export function resolveAuthRedirect(
 ): string {
 	if (user.mustChangePassword) return ROUTES.changePassword;
 	const safe = getSafeRedirect(redirect);
-	if (safe && !AUTH_PATHS.some((path) => safe.startsWith(path))) return safe;
+	if (safe && !isAuthPath(safe.split("?")[0] ?? safe)) return safe;
 	return getPostAuthDestination(user);
 }
 
-/** Only allow same-app relative redirects. */
+function hasControlCharacter(value: string): boolean {
+	for (let i = 0; i < value.length; i += 1) {
+		const code = value.charCodeAt(i);
+		if (code < 0x20 || code === 0x7f) return true;
+	}
+	return false;
+}
+
+/**
+ * Only allow same-app relative redirects.
+ * Rejects protocol-relative URLs (`//evil.com`), backslashes, and control characters.
+ */
 export function getSafeRedirect(
 	value: string | null | undefined,
 ): string | null {
-	if (!value || !value.startsWith("/") || value.startsWith("//")) return null;
+	if (!value) return null;
+	if (!value.startsWith("/") || value.startsWith("//")) return null;
+	if (value.includes("\\") || hasControlCharacter(value)) return null;
 	return value;
+}
+
+/** Builds a safe `/login?redirect=...` URL without looping onto auth routes. */
+export function buildLoginRedirectPath(
+	destination: string | null | undefined,
+): string {
+	const safe = getSafeRedirect(destination);
+	if (!safe || isAuthPath(safe.split("?")[0] ?? safe)) {
+		return ROUTES.login;
+	}
+	return `${ROUTES.login}?redirect=${encodeURIComponent(safe)}`;
 }

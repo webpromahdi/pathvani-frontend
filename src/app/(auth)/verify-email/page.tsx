@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
+import { LoadingState } from "@/components/shared/QueryState";
 import VerifyEmailView from "@/features/auth/screens/VerifyEmailScreen";
 
 export const metadata: Metadata = {
@@ -6,5 +8,9 @@ export const metadata: Metadata = {
 };
 
 export default function VerifyEmailPage() {
-	return <VerifyEmailView />;
+	return (
+		<Suspense fallback={<LoadingState className="py-16" />}>
+			<VerifyEmailView />
+		</Suspense>
+	);
 }

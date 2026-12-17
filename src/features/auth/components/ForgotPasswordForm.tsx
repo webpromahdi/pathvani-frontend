@@ -1,11 +1,13 @@
 "use client";
 
-import { zodResolver } from "@hookform/resolvers/zod";
-import { useForm } from "react-hook-form";
+import { useForm } from "@tanstack/react-form";
+import type { ForgotPasswordResult } from "@/api/contracts/auth";
 import { getErrorMessage } from "@/api/errors";
 import FormErrorAlert from "@/components/shared/FormErrorAlert";
 import SubmitButton from "@/components/shared/SubmitButton";
+import { isAuthMockMode } from "@/config/env";
 import { useForgotPasswordMutation } from "@/features/auth/hooks/use-auth-mutations";
+import { getFieldDisplayError } from "@/features/auth/lib/form-errors";
 import {
 	type ForgotPasswordValues,
 	forgotPasswordSchema,
@@ -15,36 +17,59 @@ import TextField from "./TextField";
 export default function ForgotPasswordForm({
 	onSubmitted,
 }: {
-	onSubmitted: (email: string) => void;
+	onSubmitted: (result: ForgotPasswordResult) => void;
 }) {
 	const mutation = useForgotPasswordMutation();
-	const form = useForm<ForgotPasswordValues>({
-		resolver: zodResolver(forgotPasswordSchema),
-		defaultValues: { email: "" },
+
+	const form = useForm({
+		defaultValues: { email: "" } satisfies ForgotPasswordValues,
+		validators: {
+			onSubmit: forgotPasswordSchema,
+		},
+		onSubmit: async ({ value }) => {
+			mutation.mutate(value.email, {
+				onSuccess: (result) => onSubmitted(result),
+			});
+		},
 	});
 
-	const onSubmit = form.handleSubmit(({ email }) =>
-		mutation.mutate(email, {
-			onSuccess: (result) => onSubmitted(result.email),
-		}),
-	);
-
 	return (
-		<form noValidate onSubmit={onSubmit} className="flex flex-col gap-6">
+		<form
+			noValidate
+			onSubmit={(e) => {
+				e.preventDefault();
+				e.stopPropagation();
+				void form.handleSubmit();
+			}}
+			className="flex flex-col gap-6"
+		>
 			<FormErrorAlert
 				message={mutation.isError ? getErrorMessage(mutation.error) : null}
 			/>
-			<TextField
-				id="forgot-email"
-				label="Email address"
-				type="email"
-				autoComplete="email"
-				placeholder="name@example.com"
-				error={form.formState.errors.email?.message}
-				{...form.register("email")}
-			/>
-			<SubmitButton pending={mutation.isPending} pendingLabel="Sending link…">
-				Send Reset Link
+			<form.Field name="email">
+				{(field) => (
+					<TextField
+						id="forgot-email"
+						name={field.name}
+						label="Email address"
+						type="email"
+						autoComplete="email"
+						placeholder="name@example.com"
+						value={field.state.value}
+						onBlur={field.handleBlur}
+						onChange={(e) => field.handleChange(e.target.value)}
+						error={getFieldDisplayError(
+							field.state.meta,
+							form.state.submissionAttempts,
+						)}
+					/>
+				)}
+			</form.Field>
+			<SubmitButton
+				pending={mutation.isPending}
+				pendingLabel={isAuthMockMode ? "Sending link…" : "Sending code…"}
+			>
+				{isAuthMockMode ? "Send Reset Link" : "Send Reset Code"}
 			</SubmitButton>
 		</form>
 	);

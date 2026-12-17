@@ -48,6 +48,7 @@ type SiteHeaderProps = {
 	pathname: string;
 	user: UserAccount | null;
 	onLogout: () => void;
+	onLogoutAll?: () => void;
 };
 
 const featureIcons: Record<FeatureNavIcon, LucideIcon> = {
@@ -67,6 +68,7 @@ export default function SiteHeader({
 	pathname,
 	user,
 	onLogout,
+	onLogoutAll,
 }: SiteHeaderProps) {
 	const [menuValue, setMenuValue] = useState("");
 	const [mobileFeaturesOpen, setMobileFeaturesOpen] = useState(false);
@@ -349,7 +351,11 @@ export default function SiteHeader({
 							>
 								<AppLink href={getPostAuthDestination(user)}>Workspace</AppLink>
 							</Button>
-							<UserMenu user={user} onLogout={onLogout} />
+							<UserMenu
+								user={user}
+								onLogout={onLogout}
+								onLogoutAll={onLogoutAll}
+							/>
 						</>
 					) : (
 						<>

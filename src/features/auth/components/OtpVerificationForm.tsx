@@ -1,10 +1,9 @@
 "use client";
 
-import { zodResolver } from "@hookform/resolvers/zod";
+import { useForm } from "@tanstack/react-form";
 import { useState } from "react";
-import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
-import type { Session } from "@/api/contracts/auth";
+import type { PendingVerification, Session } from "@/api/contracts/auth";
 import { getErrorCode, getErrorMessage } from "@/api/errors";
 import FormErrorAlert from "@/components/shared/FormErrorAlert";
 import SubmitButton from "@/components/shared/SubmitButton";
@@ -15,109 +14,162 @@ import {
 	InputOTPGroup,
 	InputOTPSlot,
 } from "@/components/ui/input-otp";
-import { OTP_RESEND_SECONDS } from "@/config/auth";
+import { HTTP_OTP_RESEND_SECONDS, OTP_RESEND_SECONDS } from "@/config/auth";
+import { isAuthMockMode } from "@/config/env";
 import {
 	useResendCodeMutation,
 	useVerifyEmailMutation,
 } from "@/features/auth/hooks/use-auth-mutations";
+import { getFieldDisplayError } from "@/features/auth/lib/form-errors";
 import { type OtpValues, otpSchema } from "@/features/auth/schemas";
 import { useCountdown } from "@/hooks/use-countdown";
 
 const OTP_SLOT_INDICES = [0, 1, 2, 3, 4, 5] as const;
 
 type OtpVerificationFormProps = {
+	email: string;
+	initialCooldownSeconds?: number;
 	onVerified: (session: Session) => void;
+	onResent?: (pending: PendingVerification) => void;
 };
 
+function getOtpErrorTitle(code: string | null): string {
+	switch (code) {
+		case "OTP_EXPIRED_OR_INVALID":
+		case "expired_code":
+			return "Code expired or invalid";
+		case "OTP_MAX_ATTEMPTS_EXCEEDED":
+			return "Too many attempts";
+		case "REGISTRATION_SESSION_EXPIRED":
+			return "Registration session expired";
+		default:
+			return "Verification failed";
+	}
+}
+
 export default function OtpVerificationForm({
+	email,
+	initialCooldownSeconds,
 	onVerified,
+	onResent,
 }: OtpVerificationFormProps) {
+	const defaultCooldown =
+		initialCooldownSeconds ??
+		(isAuthMockMode ? OTP_RESEND_SECONDS : HTTP_OTP_RESEND_SECONDS);
 	const [error, setError] = useState<{ title: string; message: string } | null>(
 		null,
 	);
 	const verify = useVerifyEmailMutation();
 	const resend = useResendCodeMutation();
-	const countdown = useCountdown(OTP_RESEND_SECONDS);
-	const form = useForm<OtpValues>({
-		resolver: zodResolver(otpSchema),
-		defaultValues: { code: "" },
-	});
-	const fieldError = form.formState.errors.code?.message;
+	const countdown = useCountdown(defaultCooldown);
 
-	const onSubmit = form.handleSubmit(({ code }) => {
-		setError(null);
-		verify.mutate(code, {
-			onSuccess: onVerified,
-			onError: (err) => {
-				const expired = getErrorCode(err) === "expired_code";
-				setError({
-					title: expired ? "Code expired" : "Verification failed",
-					message: getErrorMessage(err),
-				});
-				form.reset({ code: "" });
-			},
-		});
+	const form = useForm({
+		defaultValues: { code: "" } satisfies OtpValues,
+		validators: {
+			onSubmit: otpSchema,
+		},
+		onSubmit: async ({ value }) => {
+			setError(null);
+			verify.mutate(
+				{ email, otp: value.code },
+				{
+					onSuccess: onVerified,
+					onError: (err) => {
+						setError({
+							title: getOtpErrorTitle(getErrorCode(err)),
+							message: getErrorMessage(err),
+						});
+						form.reset({ code: "" });
+					},
+				},
+			);
+		},
 	});
 
 	const onResend = () => {
-		resend.mutate(undefined, {
-			onSuccess: () => {
-				setError(null);
-				form.reset({ code: "" });
-				countdown.restart();
-				toast.success("A new verification code has been sent.");
+		resend.mutate(
+			{ email },
+			{
+				onSuccess: (pending) => {
+					setError(null);
+					form.reset({ code: "" });
+					countdown.restart(
+						pending.resendAvailableInSeconds ?? defaultCooldown,
+					);
+					onResent?.(pending);
+					toast.success("A new verification code has been sent.");
+				},
+				onError: (err) =>
+					setError({
+						title: "Could not resend code",
+						message: getErrorMessage(err),
+					}),
 			},
-			onError: (err) =>
-				setError({
-					title: "Could not resend code",
-					message: getErrorMessage(err),
-				}),
-		});
+		);
 	};
 
+	const minutes = Math.floor(countdown.seconds / 60);
+	const remainingSeconds = countdown.seconds % 60;
+
 	return (
-		<form noValidate onSubmit={onSubmit} className="flex flex-col gap-6">
+		<form
+			noValidate
+			onSubmit={(e) => {
+				e.preventDefault();
+				e.stopPropagation();
+				void form.handleSubmit();
+			}}
+			className="flex flex-col gap-6"
+		>
 			<FormErrorAlert title={error?.title} message={error?.message ?? null} />
-			<Controller
-				control={form.control}
-				name="code"
-				render={({ field }) => (
-					<Field data-invalid={fieldError ? true : undefined} className="gap-3">
-						<FieldLabel
-							htmlFor="otp-code"
-							className="text-sm font-medium text-foreground"
+			<form.Field name="code">
+				{(field) => {
+					const fieldError = getFieldDisplayError(
+						field.state.meta,
+						form.state.submissionAttempts,
+					);
+					return (
+						<Field
+							data-invalid={fieldError ? true : undefined}
+							className="gap-3"
 						>
-							Verification code
-						</FieldLabel>
-						<InputOTP
-							id="otp-code"
-							maxLength={6}
-							inputMode="numeric"
-							pattern="^[0-9]*$"
-							autoComplete="one-time-code"
-							value={field.value}
-							onChange={field.onChange}
-							onBlur={field.onBlur}
-							aria-invalid={fieldError ? true : undefined}
-							containerClassName="w-full"
-						>
-							<InputOTPGroup className="w-full">
-								{OTP_SLOT_INDICES.map((slotIndex) => (
-									<InputOTPSlot
-										key={`otp-slot-${slotIndex}`}
-										index={slotIndex}
-										aria-invalid={fieldError ? true : undefined}
-										className="h-12 flex-1 font-mono text-lg sm:h-14"
-									/>
-								))}
-							</InputOTPGroup>
-						</InputOTP>
-						{fieldError ? (
-							<FieldError className="text-[13px]">{fieldError}</FieldError>
-						) : null}
-					</Field>
-				)}
-			/>
+							<FieldLabel
+								htmlFor="otp-code"
+								className="text-sm font-medium text-foreground"
+							>
+								Verification code
+							</FieldLabel>
+							<InputOTP
+								id="otp-code"
+								name={field.name}
+								maxLength={6}
+								inputMode="numeric"
+								pattern="^[0-9]*$"
+								autoComplete="one-time-code"
+								value={field.state.value}
+								onChange={field.handleChange}
+								onBlur={field.handleBlur}
+								aria-invalid={fieldError ? true : undefined}
+								containerClassName="w-full"
+							>
+								<InputOTPGroup className="w-full">
+									{OTP_SLOT_INDICES.map((slotIndex) => (
+										<InputOTPSlot
+											key={`otp-slot-${slotIndex}`}
+											index={slotIndex}
+											aria-invalid={fieldError ? true : undefined}
+											className="h-12 flex-1 font-mono text-lg sm:h-14"
+										/>
+									))}
+								</InputOTPGroup>
+							</InputOTP>
+							{fieldError ? (
+								<FieldError className="text-[13px]">{fieldError}</FieldError>
+							) : null}
+						</Field>
+					);
+				}}
+			</form.Field>
 			<SubmitButton pending={verify.isPending} pendingLabel="Verifying…">
 				Verify Email
 			</SubmitButton>
@@ -125,7 +177,7 @@ export default function OtpVerificationForm({
 				<span>Didn&apos;t receive a code?</span>
 				{countdown.isRunning ? (
 					<span aria-live="polite" className="font-mono text-[13px]">
-						Resend in 0:{String(countdown.seconds).padStart(2, "0")}
+						Resend in {minutes}:{String(remainingSeconds).padStart(2, "0")}
 					</span>
 				) : (
 					<Button

@@ -6,7 +6,7 @@ import AppLink from "@/components/shared/AppLink";
 import AppShell from "@/components/shells/AppShell";
 import { env } from "@/config/env";
 import { LEARNER_ROUTES, ROUTES } from "@/config/routes";
-import { useLogout } from "@/features/auth/hooks/use-logout";
+import { useLogout, useLogoutAll } from "@/features/auth/hooks/use-logout";
 import { useSession } from "@/features/auth/hooks/use-session";
 import { useLearnerJourney } from "@/features/learner/shared/hooks/use-learner-queries";
 import { learnerNavigation } from "@/features/learner/shared/navigation";
@@ -19,6 +19,7 @@ export default function LearnerShell({ children }: { children: ReactNode }) {
 	const { user } = useSession();
 	const journey = useLearnerJourney();
 	const logout = useLogout();
+	const { logoutAll } = useLogoutAll();
 
 	if (!user) return null;
 
@@ -44,6 +45,7 @@ export default function LearnerShell({ children }: { children: ReactNode }) {
 		<AppShell
 			user={user}
 			onLogout={logout}
+			onLogoutAll={logoutAll}
 			pathname={pathname}
 			homeHref={LEARNER_ROUTES.home}
 			homeLabel="Pathvani learner overview"

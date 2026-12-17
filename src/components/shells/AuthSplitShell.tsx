@@ -12,7 +12,7 @@ export default function AuthSplitLayout({ children }: { children: ReactNode }) {
 				<AuthTopBar />
 				<main
 					id="main"
-					className="flex flex-1 items-start justify-center py-6 sm:items-center sm:py-8"
+					className="flex flex-1 items-start justify-center py-6 sm:pt-10 sm:pb-8 lg:pt-[clamp(1.75rem,6vh,4rem)]"
 				>
 					<div className="auth-split-form w-full max-w-[432px]">{children}</div>
 				</main>

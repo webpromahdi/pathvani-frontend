@@ -26,10 +26,15 @@ export default function RegisterView() {
 				</p>
 			) : null}
 			<RegisterForm
-				onRegistered={() => router.push(ROUTES.verifyEmail)}
-				onGoogleSuccess={(session) =>
-					router.replace(resolveAuthRedirect(session.user, null))
+				onRegistered={(pending) =>
+					router.push(
+						`${ROUTES.verifyEmail}?email=${encodeURIComponent(pending.email)}`,
+					)
 				}
+				onGoogleSuccess={(session) => {
+					router.replace(resolveAuthRedirect(session.user, null));
+					router.refresh();
+				}}
 			/>
 			<div className="text-sm text-muted-foreground">
 				<p>

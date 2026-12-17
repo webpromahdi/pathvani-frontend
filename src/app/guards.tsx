@@ -5,13 +5,14 @@ import { type ReactNode, useEffect } from "react";
 import type { UserRole } from "@/api/contracts/auth";
 import { LoadingState } from "@/components/shared/QueryState";
 import {
+	buildLoginRedirectPath,
 	getPostAuthDestination,
 	ROUTES,
 	resolveAuthRedirect,
 } from "@/config/routes";
 import { useSession } from "@/features/auth/hooks/use-session";
 
-/** Redirects anonymous visitors to login, preserving the intended destination. */
+/** Redirects anonymous visitors to login, preserving the validated intended destination. */
 export function RequireAuth({ children }: { children: ReactNode }) {
 	const { user, isHydrated } = useSession();
 	const pathname = usePathname();
@@ -24,8 +25,7 @@ export function RequireAuth({ children }: { children: ReactNode }) {
 	useEffect(() => {
 		if (!isHydrated) return;
 		if (!user) {
-			const redirect = encodeURIComponent(destination);
-			router.replace(`${ROUTES.login}?redirect=${redirect}`);
+			router.replace(buildLoginRedirectPath(destination));
 		}
 	}, [destination, isHydrated, router, user]);
 
@@ -68,7 +68,7 @@ export function GuestOnly({ children }: { children: ReactNode }) {
 	return <>{children}</>;
 }
 
-/** Restricts a route subtree to one role. Mock UI behavior only, not production security. */
+/** Restricts a route subtree to one role on the client (paired with ServerProtectedGate in HTTP mode). */
 export function RequireRole({
 	role,
 	children,

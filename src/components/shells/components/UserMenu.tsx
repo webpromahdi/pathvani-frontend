@@ -3,6 +3,7 @@ import {
 	LayoutGridIcon,
 	LogOutIcon,
 	SettingsIcon,
+	ShieldOffIcon,
 } from "lucide-react";
 import type { UserAccount } from "@/api/contracts/auth";
 import AppLink from "@/components/shared/AppLink";
@@ -23,6 +24,7 @@ import { getPostAuthDestination, ROUTES } from "@/config/routes";
 type UserMenuProps = {
 	user: UserAccount;
 	onLogout: () => void;
+	onLogoutAll?: () => void;
 	showWorkspaceLink?: boolean;
 	settingsHref?: string;
 };
@@ -30,6 +32,7 @@ type UserMenuProps = {
 export default function UserMenu({
 	user,
 	onLogout,
+	onLogoutAll,
 	showWorkspaceLink = true,
 	settingsHref,
 }: UserMenuProps) {
@@ -89,6 +92,15 @@ export default function UserMenu({
 					<LogOutIcon />
 					Log out
 				</DropdownMenuItem>
+				{onLogoutAll ? (
+					<DropdownMenuItem
+						onSelect={onLogoutAll}
+						className="text-sm text-destructive focus:text-destructive"
+					>
+						<ShieldOffIcon />
+						Log out all devices
+					</DropdownMenuItem>
+				) : null}
 			</DropdownMenuContent>
 		</DropdownMenu>
 	);

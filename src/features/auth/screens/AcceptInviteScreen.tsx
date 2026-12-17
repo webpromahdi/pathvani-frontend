@@ -7,6 +7,7 @@ import AppLink from "@/components/shared/AppLink";
 import PrototypeNote from "@/components/shared/PrototypeNote";
 import { LoadingState } from "@/components/shared/QueryState";
 import { Button } from "@/components/ui/button";
+import { isAuthMockMode } from "@/config/env";
 import { ROLE_LABELS } from "@/config/roles";
 import { ROUTES, resolveAuthRedirect } from "@/config/routes";
 import AcceptInviteForm from "@/features/auth/components/AcceptInviteForm";
@@ -18,7 +19,7 @@ function DemoInvites() {
 	const hints = getAuthDemoHints();
 	if (!hints) return null;
 	return (
-		<PrototypeNote>
+		<PrototypeNote scope="auth">
 			<p>Demo invitations:</p>
 			<p className="flex flex-wrap gap-x-3 gap-y-1">
 				{hints.sampleInvitations.map((invite) => (
@@ -58,8 +59,44 @@ const errorCopy = {
 export default function AcceptInviteView() {
 	const router = useRouter();
 	const params = useSearchParams();
-	const token = params.get("token");
+	const token = params.get("token") ?? params.get("inviteToken");
+	const email = params.get("email") ?? "";
 	const invitation = useInvitation(token);
+
+	if (!isAuthMockMode) {
+		const trimmedToken = token?.trim() ?? "";
+		if (trimmedToken.length < 16) {
+			return (
+				<AuthStatusPanel
+					tone="error"
+					title="Invalid invitation"
+					description="This invitation link is missing a valid token. Open the link from your Pathvani invitation email or contact your administrator."
+				>
+					<Button asChild size="xl" className="w-full">
+						<AppLink href={ROUTES.login}>Go to Log In</AppLink>
+					</Button>
+				</AuthStatusPanel>
+			);
+		}
+
+		return (
+			<div className="flex flex-col gap-8">
+				<AuthFormHeader
+					title="Activate your account"
+					description="You've been invited to join Pathvani. Set a strong password to activate your account."
+				/>
+				<AcceptInviteForm
+					mode="http"
+					defaultEmail={email}
+					inviteToken={trimmedToken}
+					onActivated={(session) => {
+						router.replace(resolveAuthRedirect(session.user, null));
+						router.refresh();
+					}}
+				/>
+			</div>
+		);
+	}
 
 	if (invitation.isPending)
 		return <LoadingState label="Checking invitation" className="py-16" />;
@@ -107,12 +144,14 @@ export default function AcceptInviteView() {
 				</div>
 			</dl>
 			<AcceptInviteForm
+				mode="mock"
 				invitation={invite}
-				onActivated={(session) =>
-					router.replace(resolveAuthRedirect(session.user, null))
-				}
+				onActivated={(session) => {
+					router.replace(resolveAuthRedirect(session.user, null));
+					router.refresh();
+				}}
 			/>
-			<PrototypeNote>
+			<PrototypeNote scope="auth">
 				<p>
 					Demo temporary password: <code>Invite@123</code>. You&apos;ll be asked
 					to replace it immediately.
