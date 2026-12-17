@@ -25,26 +25,26 @@ export default function DemoAccountsPanel({
 			className="border border-dashed border-input bg-surface"
 		>
 			<AccordionItem value="demo">
-				<AccordionTrigger className="items-center px-4 py-3 text-[13px] hover:no-underline">
+				<AccordionTrigger className="items-center px-3.5 py-2.5 text-[13px] font-medium text-muted-foreground transition-colors hover:text-foreground hover:no-underline">
 					<span className="flex items-center gap-2">
 						<FlaskConicalIcon
-							className="size-4 text-primary"
+							className="size-4 shrink-0 text-primary"
 							aria-hidden="true"
 						/>
-						Prototype demo accounts
+						<span>Prototype demo accounts</span>
 					</span>
 				</AccordionTrigger>
-				<AccordionContent className="px-4 pb-4">
-					<ul className="divide-y border bg-background">
+				<AccordionContent className="px-3 pb-3">
+					<ul className="divide-y border border-border bg-background">
 						{hints.demoAccounts.map((account) => (
 							<li key={account.email}>
 								<button
 									type="button"
 									onClick={() => onSelect(account)}
-									className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left transition-colors outline-none hover:bg-secondary focus-visible:bg-secondary focus-visible:ring-1 focus-visible:ring-ring"
+									className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left transition-colors outline-none hover:bg-secondary focus-visible:bg-secondary focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
 								>
 									<span className="min-w-0">
-										<span className="block text-[13px] font-medium text-foreground">
+										<span className="block text-xs font-medium text-foreground">
 											{account.label}
 										</span>
 										<span className="block truncate font-mono text-[11px] text-muted-foreground">

@@ -1,6 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import { ArrowRightIcon } from "lucide-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import type { Session } from "@/api/contracts/auth";
@@ -57,16 +58,16 @@ export default function LoginForm({
 	});
 
 	return (
-		<div className="flex flex-col gap-6">
+		<div className="flex flex-col gap-5">
 			<GoogleSignInButton
 				onSuccess={onSuccess}
 				onError={setFormError}
 				disabled={login.isPending}
 			/>
 			<AuthDivider />
-			<form noValidate onSubmit={onSubmit} className="flex flex-col gap-6">
+			<form noValidate onSubmit={onSubmit} className="flex flex-col gap-5">
 				<FormErrorAlert message={formError} />
-				<FieldGroup className="gap-5">
+				<FieldGroup className="gap-4">
 					<TextField
 						id="login-email"
 						label="Email address"
@@ -83,7 +84,7 @@ export default function LoginForm({
 						labelAction={
 							<AppLink
 								href={ROUTES.forgotPassword}
-								className="text-[13px] font-medium text-primary underline-offset-4 hover:underline"
+								className="text-[13px] font-semibold text-primary underline-offset-4 hover:underline"
 							>
 								Forgot password?
 							</AppLink>
@@ -104,6 +105,7 @@ export default function LoginForm({
 				</FieldGroup>
 				<SubmitButton pending={login.isPending} pendingLabel="Logging in…">
 					Log In
+					<ArrowRightIcon className="size-4" aria-hidden="true" />
 				</SubmitButton>
 			</form>
 			<DemoAccountsPanel

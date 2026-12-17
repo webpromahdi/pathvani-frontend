@@ -8,10 +8,10 @@ export default function AuthFormHeader({
 	description?: ReactNode;
 }) {
 	return (
-		<div className="flex flex-col gap-2">
+		<div className="flex flex-col gap-1.5">
 			<h1 className="text-page font-semibold text-foreground">{title}</h1>
 			{description ? (
-				<p className="text-[15px]/relaxed text-muted-foreground">
+				<p className="text-sm/relaxed text-muted-foreground sm:text-[15px]/relaxed">
 					{description}
 				</p>
 			) : null}

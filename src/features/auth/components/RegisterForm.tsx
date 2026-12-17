@@ -1,6 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import { ArrowRightIcon } from "lucide-react";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import type { PendingVerification, Session } from "@/api/contracts/auth";
@@ -11,6 +12,7 @@ import SubmitButton from "@/components/shared/SubmitButton";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
 	Field,
+	FieldContent,
 	FieldError,
 	FieldGroup,
 	FieldLabel,
@@ -58,16 +60,16 @@ export default function RegisterForm({
 	});
 
 	return (
-		<div className="flex flex-col gap-6">
+		<div className="flex flex-col gap-5">
 			<GoogleSignInButton
 				onSuccess={onGoogleSuccess}
 				onError={setFormError}
 				disabled={register.isPending}
 			/>
 			<AuthDivider />
-			<form noValidate onSubmit={onSubmit} className="flex flex-col gap-6">
+			<form noValidate onSubmit={onSubmit} className="flex flex-col gap-5">
 				<FormErrorAlert message={formError} />
-				<FieldGroup className="gap-5">
+				<FieldGroup className="gap-4">
 					<TextField
 						id="register-name"
 						label="Full name"
@@ -126,7 +128,7 @@ export default function RegisterForm({
 							<Field
 								orientation="horizontal"
 								data-invalid={errors.acceptTerms ? true : undefined}
-								className="items-start gap-3"
+								className="items-start gap-2.5 pt-0.5"
 							>
 								<Checkbox
 									id="register-terms"
@@ -137,35 +139,41 @@ export default function RegisterForm({
 									onBlur={field.onBlur}
 									ref={field.ref}
 									aria-invalid={errors.acceptTerms ? true : undefined}
-									className="mt-0.5"
+									aria-describedby={
+										errors.acceptTerms ? "register-terms-error" : undefined
+									}
+									className="mt-0.5 bg-background"
 								/>
-								<div className="flex flex-col gap-1.5">
+								<FieldContent className="gap-1">
 									<FieldLabel
 										htmlFor="register-terms"
-										className="block text-[13px]/relaxed font-normal text-muted-foreground"
+										className="block cursor-pointer text-[13px]/snug font-normal text-foreground/80"
 									>
 										I agree to the{" "}
 										<AppLink
 											href={ROUTES.terms}
-											className="font-medium text-primary underline underline-offset-4"
+											className="font-semibold text-primary underline underline-offset-4 hover:text-primary-strong"
 										>
 											Terms of Service
 										</AppLink>{" "}
 										and acknowledge the{" "}
 										<AppLink
 											href={ROUTES.privacy}
-											className="font-medium text-primary underline underline-offset-4"
+											className="font-semibold text-primary underline underline-offset-4 hover:text-primary-strong"
 										>
 											Privacy Policy
 										</AppLink>
 										.
 									</FieldLabel>
 									{errors.acceptTerms ? (
-										<FieldError className="text-[13px]">
+										<FieldError
+											id="register-terms-error"
+											className="text-[13px]/snug"
+										>
 											{errors.acceptTerms.message}
 										</FieldError>
 									) : null}
-								</div>
+								</FieldContent>
 							</Field>
 						)}
 					/>
@@ -175,6 +183,7 @@ export default function RegisterForm({
 					pendingLabel="Creating account…"
 				>
 					Create Account
+					<ArrowRightIcon className="size-4" aria-hidden="true" />
 				</SubmitButton>
 			</form>
 		</div>
