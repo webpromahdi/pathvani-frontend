@@ -19,6 +19,7 @@ export const subscriptionPlanConfig = {
 	interviewDurationMinutes: 10,
 	refundCutoffCompletedProInterviews: 3,
 	idempotencyReuseWindowMs: 30 * 60 * 1000,
+	supportedProviders: ["bkash", "nagad", "card"] as const,
 } as const;
 
 export const batchConfig = {
