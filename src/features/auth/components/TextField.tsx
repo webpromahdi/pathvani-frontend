@@ -23,11 +23,11 @@ export default function TextField({
 }: TextFieldProps) {
 	const errorId = `${id}-error`;
 	return (
-		<Field data-invalid={error ? true : undefined} className="gap-2">
+		<Field data-invalid={error ? true : undefined} className="gap-1.5">
 			<div className="flex items-center justify-between gap-3">
 				<FieldLabel
 					htmlFor={id}
-					className="text-sm font-medium text-foreground"
+					className="text-sm font-semibold text-foreground"
 				>
 					{label}
 				</FieldLabel>
@@ -43,7 +43,7 @@ export default function TextField({
 			)}
 			{hint}
 			{error ? (
-				<FieldError id={errorId} className="text-[13px]">
+				<FieldError id={errorId} className="text-[13px]/snug">
 					{error}
 				</FieldError>
 			) : null}

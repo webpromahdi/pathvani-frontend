@@ -25,7 +25,7 @@ export default function GoogleSignInButton({
 			type="button"
 			variant="outline"
 			size="xl"
-			className="w-full font-medium"
+			className="w-full border-input font-semibold text-foreground"
 			disabled={disabled || mutation.isPending}
 			onClick={() =>
 				mutation.mutate(undefined, {

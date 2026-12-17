@@ -13,10 +13,10 @@ export default function RegisterView() {
 	const selectedPass = params.get("plan") === "three-month-pass";
 
 	return (
-		<div className="flex flex-col gap-8">
+		<div className="flex flex-col gap-6">
 			<AuthFormHeader
 				title="Create your learner account"
-				description="Start with a free Skill Test. You'll choose your Career Track after signing up."
+				description="Sign up for free and discover your skill gaps."
 			/>
 			{selectedPass ? (
 				<p className="flex gap-2.5 border-l-2 border-primary bg-secondary px-4 py-3 text-[13px]/relaxed text-secondary-foreground">
@@ -31,12 +31,12 @@ export default function RegisterView() {
 					router.replace(resolveAuthRedirect(session.user, null))
 				}
 			/>
-			<div className="flex flex-col gap-2 text-sm text-muted-foreground">
+			<div className="text-sm text-muted-foreground">
 				<p>
 					Already have an account?{" "}
 					<AppLink
 						href={ROUTES.login}
-						className="font-medium text-primary underline-offset-4 hover:underline"
+						className="font-semibold text-primary underline-offset-4 hover:underline"
 					>
 						Log in
 					</AppLink>

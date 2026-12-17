@@ -22,7 +22,7 @@ export default function GlobalError({
 			role="alert"
 			className="flex min-h-svh flex-col items-center justify-center gap-4 px-6 text-center"
 		>
-			<BrandLogo />
+			<BrandLogo className="h-8" />
 			<h1 className="text-page font-semibold">Something went wrong</h1>
 			<p className="max-w-md text-muted-foreground">
 				An unexpected error occurred. Refresh the page or return home.

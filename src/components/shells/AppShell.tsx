@@ -5,6 +5,7 @@ import type { UserAccount } from "@/api/contracts/auth";
 import AppLink from "@/components/shared/AppLink";
 import BrandLogo from "@/components/shared/BrandLogo";
 import MobileNavDrawer from "@/components/shared/MobileNavDrawer";
+import ModeToggle from "@/components/shared/ModeToggle";
 import SidebarAccount from "@/components/shells/components/SidebarAccount";
 import UserMenu from "@/components/shells/components/UserMenu";
 import WorkspaceSidebarNav from "@/components/shells/components/WorkspaceSidebarNav";
@@ -80,8 +81,12 @@ export default function AppShell({
 		<div className="min-h-svh bg-background lg:grid lg:grid-cols-[17rem_minmax(0,1fr)]">
 			<aside className="hidden border-r bg-surface lg:sticky lg:top-0 lg:flex lg:h-svh lg:flex-col">
 				<div className="flex h-(--header-height) shrink-0 items-center border-b px-5">
-					<AppLink href={homeHref} aria-label={homeLabel}>
-						<BrandLogo size="sm" />
+					<AppLink
+						href={homeHref}
+						aria-label={homeLabel}
+						className="inline-flex w-fit shrink-0 items-center"
+					>
+						<BrandLogo decorative className="h-7" />
 					</AppLink>
 				</div>
 				<div className="min-h-0 flex-1 overflow-y-auto px-2 py-4">{nav()}</div>
@@ -138,6 +143,7 @@ export default function AppShell({
 							</p>
 						</div>
 						{headerRight}
+						<ModeToggle className="size-9" />
 						<UserMenu
 							user={user}
 							onLogout={onLogout}

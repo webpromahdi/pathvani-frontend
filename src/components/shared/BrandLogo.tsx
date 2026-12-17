@@ -1,39 +1,142 @@
-import LogoPlaceholder from "@/components/shared/LogoPlaceholder";
+import AppLink from "@/components/shared/AppLink";
 import { cn } from "@/lib/utils";
 
-type BrandLogoProps = {
-	size?: "sm" | "md" | "lg";
-	inverse?: boolean;
+export type BrandLogoVariant = "horizontal" | "mark";
+export type BrandLogoAppearance = "auto" | "light" | "dark";
+
+export interface BrandLogoProps {
+	variant?: BrandLogoVariant;
+	appearance?: BrandLogoAppearance;
 	className?: string;
-};
-
-const sizes = {
-	sm: { mark: 22, text: "text-base" },
-	md: { mark: 28, text: "text-lg" },
-	lg: { mark: 34, text: "text-xl" },
-};
-
-export default function BrandLogo({
-	size = "md",
-	inverse = false,
-	className,
-}: BrandLogoProps) {
-	const config = sizes[size];
-	return (
-		<span className={cn("inline-flex items-center gap-2.5", className)}>
-			<LogoPlaceholder
-				width={config.mark}
-				variant={inverse ? "inverse" : "brand"}
-			/>
-			<span
-				className={cn(
-					"font-semibold tracking-tight",
-					config.text,
-					inverse ? "text-white" : "text-primary",
-				)}
-			>
-				Pathvani
-			</span>
-		</span>
-	);
+	alt?: string;
+	/** Marks the artwork purely decorative (e.g. inside a labeled link or decorative seal). */
+	decorative?: boolean;
+	/** Optional link destination; renders the logo inside `AppLink` with an accessible label. */
+	href?: string;
+	linkClassName?: string;
+	"aria-label"?: string;
 }
+
+const BRAND_ASSETS = {
+	horizontal: {
+		light: "/brand/pathvani-logo.svg",
+		dark: "/brand/pathvani-logo-dark.svg",
+		width: 490,
+		height: 100,
+	},
+	mark: {
+		light: "/brand/pathvani-mark.svg",
+		dark: "/brand/pathvani-mark-dark.svg",
+		width: 100,
+		height: 100,
+	},
+} as const;
+
+const BASE_IMAGE_CLASS = "h-8 w-auto shrink-0 select-none";
+
+export function BrandLogo({
+	variant = "horizontal",
+	appearance = "auto",
+	className,
+	alt = "Pathvani",
+	decorative = false,
+	href,
+	linkClassName,
+	"aria-label": ariaLabel,
+}: BrandLogoProps) {
+	const asset = BRAND_ASSETS[variant];
+	const isDecorative = decorative || alt === "" || Boolean(href);
+	const resolvedAlt = isDecorative ? "" : alt;
+
+	const renderArtwork = () => {
+		if (appearance === "light") {
+			return (
+				<img
+					src={asset.light}
+					alt={resolvedAlt}
+					width={asset.width}
+					height={asset.height}
+					decoding="async"
+					draggable={false}
+					aria-hidden={isDecorative ? true : undefined}
+					className={cn(BASE_IMAGE_CLASS, className, "block")}
+				/>
+			);
+		}
+
+		if (appearance === "dark") {
+			return (
+				<img
+					src={asset.dark}
+					alt={resolvedAlt}
+					width={asset.width}
+					height={asset.height}
+					decoding="async"
+					draggable={false}
+					aria-hidden={isDecorative ? true : undefined}
+					className={cn(BASE_IMAGE_CLASS, className, "block")}
+				/>
+			);
+		}
+
+		const autoImages = (
+			<>
+				<img
+					src={asset.light}
+					alt=""
+					aria-hidden="true"
+					width={asset.width}
+					height={asset.height}
+					decoding="async"
+					draggable={false}
+					className={cn(BASE_IMAGE_CLASS, className, "block dark:hidden")}
+				/>
+				<img
+					src={asset.dark}
+					alt=""
+					aria-hidden="true"
+					width={asset.width}
+					height={asset.height}
+					loading="lazy"
+					decoding="async"
+					draggable={false}
+					className={cn(BASE_IMAGE_CLASS, className, "hidden dark:block")}
+				/>
+			</>
+		);
+
+		if (isDecorative) {
+			return (
+				<span aria-hidden="true" className="inline-flex shrink-0 items-center">
+					{autoImages}
+				</span>
+			);
+		}
+
+		return (
+			<span
+				role="img"
+				aria-label={alt}
+				className="inline-flex shrink-0 items-center"
+			>
+				{autoImages}
+			</span>
+		);
+	};
+
+	if (href) {
+		return (
+			<AppLink
+				href={href}
+				aria-label={ariaLabel ?? alt}
+				className={cn("inline-flex w-fit shrink-0 items-center", linkClassName)}
+			>
+				{renderArtwork()}
+			</AppLink>
+		);
+	}
+
+	return renderArtwork();
+}
+
+export default BrandLogo;

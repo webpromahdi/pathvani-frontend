@@ -243,8 +243,8 @@
 }
 
 .auth-split-form [data-slot="accordion"] {
-	border-style: solid;
-	border-color: var(--border);
+	border-style: dashed;
+	border-color: var(--input);
 	background-color: var(--surface);
 }
 
