@@ -212,7 +212,7 @@ export default function LoginForm({
 											autoComplete="current-password"
 											placeholder={
 												demoPasswordActive
-													? "Demo password configured — click Log In"
+													? "Demo password configured, click Log In"
 													: "Enter your password"
 											}
 											value={field.state.value}
@@ -252,7 +252,10 @@ export default function LoginForm({
 					setFormError(null);
 					setServerFieldErrors({});
 					setSelectedDemoEmail(account.email);
-					form.reset({ email: account.email, password: "" });
+					form.reset(
+						{ email: account.email, password: "" },
+						{ keepDefaultValues: true },
+					);
 				}}
 			/>
 		</div>
