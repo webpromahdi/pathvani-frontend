@@ -288,6 +288,7 @@ function buildJourney(): LearnerJourney {
 			? {
 					slug: track.slug,
 					title: track.title,
+					category: track.category,
 					shortDescription: track.shortDescription,
 					icon: track.icon,
 					skills: track.skills,

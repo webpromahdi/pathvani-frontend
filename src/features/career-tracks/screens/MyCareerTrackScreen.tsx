@@ -1,196 +1,275 @@
 "use client";
 
-import { ArrowRightIcon, CheckIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import {
+	ArrowRightIcon,
+	CheckIcon,
+	CompassIcon,
+	FileChartColumnIcon,
+	InfoIcon,
+	LayersIcon,
+	NetworkIcon,
+} from "lucide-react";
+import type { CareerTrack } from "@/api/contracts/career-track";
+import type { LearnerJourney } from "@/api/contracts/learner/learner";
 import AppLink from "@/components/shared/AppLink";
 import { ErrorState, LoadingState } from "@/components/shared/QueryState";
-import WorkspacePageHeader from "@/components/shells/components/WorkspacePageHeader";
 import { Button } from "@/components/ui/button";
 import { LEARNER_ROUTES } from "@/config/routes";
-import SkillHierarchy from "@/features/career-tracks/components/SkillHierarchy";
+import AssessmentAreaGrid from "@/features/career-tracks/components/AssessmentAreaGrid";
 import TrackIcon from "@/features/career-tracks/components/TrackIcon";
 import { useCareerTrack } from "@/features/career-tracks/hooks/use-career-tracks";
-import ProficiencyBadge from "@/features/learner/diagnose/components/ProficiencyBadge";
-import {
-	useLearnerJourney,
-	useSkillGapReport,
-} from "@/features/learner/shared/hooks/use-learner-queries";
-import { getOnboardingRoute } from "@/lib/learner-stage";
+import CareerTrackOnboardingFlow from "@/features/learner/onboarding/components/CareerTrackOnboardingFlow";
+import { useLearnerJourney } from "@/features/learner/shared/hooks/use-learner-queries";
+import { hasCompletedOnboarding } from "@/lib/learner-stage";
 
-const diagnosticStatusLabel = {
-	not_started: "Not started",
-	draft: "In progress",
-	submitted: "Completed",
-};
+interface SkillTestCardConfig {
+	eyebrow: string;
+	statusLabel: string;
+	title: string;
+	description: string;
+	meta: string;
+	ctaLabel: string;
+	ctaHref: string;
+}
+
+function resolveSkillTestCard(
+	journey: LearnerJourney,
+	track: CareerTrack,
+): SkillTestCardConfig {
+	switch (journey.stage) {
+		case "diagnostic_in_progress":
+			return {
+				eyebrow: "Free Skill Test",
+				statusLabel: "In progress",
+				title: track.assessmentHeadline,
+				description: `You have answered ${journey.diagnostic.answeredCount} of ${journey.diagnostic.totalQuestions} questions. Pick up right where you left off.`,
+				meta: "One free attempt · Draft saved",
+				ctaLabel: "Resume Skill Test",
+				ctaHref: LEARNER_ROUTES.assessment,
+			};
+		case "diagnosed":
+			return {
+				eyebrow: "Free Skill Test",
+				statusLabel: "Completed",
+				title: "Your Skill-Gap Report is ready",
+				description:
+					"Review your assessed strengths, priority skill gaps, and recommended preparation path.",
+				meta: "Free attempt completed",
+				ctaLabel: "View Skill-Gap Report",
+				ctaHref: LEARNER_ROUTES.report,
+			};
+		case "paid_new":
+			return {
+				eyebrow: "3-Month Pass",
+				statusLabel: "Active",
+				title: "Start your first Weekly Sprint",
+				description:
+					"Your 3-Month Pass is active. Review your schedule and begin Week 1 preparation.",
+				meta: "Skill Test completed",
+				ctaLabel: "Open Weekly Sprint",
+				ctaHref: LEARNER_ROUTES.sprint,
+			};
+		case "paid_active":
+			return {
+				eyebrow: "3-Month Pass",
+				statusLabel: "Active",
+				title: "Continue your preparation",
+				description:
+					"Stay on pace with your weekly Sprint tasks and interactive Career Quest missions.",
+				meta: "Skill Test completed",
+				ctaLabel: "Go to Career Quest",
+				ctaHref: LEARNER_ROUTES.careerQuest,
+			};
+		case "paid_expired":
+			return {
+				eyebrow: "3-Month Pass",
+				statusLabel: "Expired",
+				title: "Your 3-Month Pass has ended",
+				description:
+					"Your Skill-Gap Report, completed progress, and Score Ledger remain available for review.",
+				meta: "Historical progress preserved",
+				ctaLabel: "View Readiness Score",
+				ctaHref: LEARNER_ROUTES.readiness,
+			};
+		default:
+			return {
+				eyebrow: "Free Skill Test",
+				statusLabel: "Not started",
+				title: track.assessmentHeadline,
+				description: "Find out what you know and where to focus your practice.",
+				meta: "One free attempt",
+				ctaLabel: "View test instructions",
+				ctaHref: LEARNER_ROUTES.diagnose,
+			};
+	}
+}
+
+const DELIVERABLES = [
+	{
+		id: "skill-gap-report",
+		label: "Skill-Gap Report",
+		icon: FileChartColumnIcon,
+	},
+	{
+		id: "initial-skill-map",
+		label: "Initial Skill Map",
+		icon: NetworkIcon,
+	},
+	{
+		id: "topics-to-practice",
+		label: "Topics to practice first",
+		icon: LayersIcon,
+	},
+] as const;
 
 export default function MyCareerTrackView() {
 	const journey = useLearnerJourney();
-	const slug = journey.data?.enrollment?.careerTrackSlug ?? "";
+	const enrollment = journey.data?.enrollment ?? null;
+	const onboardingDone = hasCompletedOnboarding(enrollment);
+	const slug = onboardingDone ? (enrollment?.careerTrackSlug ?? "") : "";
 	const track = useCareerTrack(slug);
-	const submitted = journey.data?.diagnostic.status === "submitted";
-	const report = useSkillGapReport(submitted);
 
-	if (journey.isPending || (slug && track.isPending)) return <LoadingState />;
-	if (journey.isError) return <ErrorState onRetry={() => journey.refetch()} />;
-
-	if (!journey.data.enrollment) {
-		return (
-			<div className="flex max-w-2xl flex-col gap-6 py-6">
-				<WorkspacePageHeader
-					eyebrow="My Career Track"
-					title="You haven't chosen a Career Track yet"
-					description="Choose the role you're preparing for to see its competencies, curriculum and preparation objectives."
-				/>
-				<Button asChild size="xl" className="w-fit">
-					<AppLink href={getOnboardingRoute(journey.data.stage)}>
-						Select Career Track
-						<ArrowRightIcon data-icon="inline-end" />
-					</AppLink>
-				</Button>
-			</div>
-		);
+	if (journey.isPending || (onboardingDone && slug && track.isPending)) {
+		return <LoadingState />;
 	}
-	if (track.isError || !track.data)
+	if (journey.isError) {
+		return <ErrorState onRetry={() => journey.refetch()} />;
+	}
+
+	if (!onboardingDone || !enrollment) {
+		return <CareerTrackOnboardingFlow journey={journey.data} />;
+	}
+
+	if (track.isError || !track.data) {
 		return <ErrorState onRetry={() => track.refetch()} />;
+	}
 
 	const data = track.data;
-	const { enrollment, diagnostic } = journey.data;
-	const skillResult = (skillId: string) =>
-		report.data?.skills.find((skill) => skill.skillId === skillId);
-
-	const enrollmentRows: Array<{ label: string; value: ReactNode }> = [
-		{
-			label: "Enrolled",
-			value: new Date(enrollment.enrolledAt).toLocaleDateString([], {
-				dateStyle: "medium",
-			}),
-		},
-		{
-			label: "Access tier",
-			value:
-				enrollment.accessTier === "paid_pass"
-					? journey.data.subscription?.isPassExpired
-						? "3-Month Pass (Expired)"
-						: "3-Month Pass"
-					: "Free · Skill Check",
-		},
-		{
-			label: "Skill Test",
-			value: submitted ? (
-				<AppLink
-					href={LEARNER_ROUTES.report}
-					className="text-primary underline-offset-4 hover:underline"
-				>
-					Completed · View report
-				</AppLink>
-			) : (
-				<AppLink
-					href={LEARNER_ROUTES.diagnose}
-					className="text-primary underline-offset-4 hover:underline"
-				>
-					{diagnosticStatusLabel[diagnostic.status]}
-				</AppLink>
-			),
-		},
-	];
+	const card = resolveSkillTestCard(journey.data, data);
 
 	return (
-		<div className="flex flex-col gap-12">
-			<div className="grid gap-8 lg:grid-cols-[auto_minmax(0,1fr)] lg:gap-8">
-				<TrackIcon icon={data.icon} size="lg" />
-				<WorkspacePageHeader
-					eyebrow={`My Career Track · ${data.level}`}
-					title={data.title}
-					description={data.overview}
-				/>
-			</div>
-
-			<dl className="grid gap-px border bg-border sm:grid-cols-3">
-				{enrollmentRows.map(({ label, value }) => (
-					<div key={label} className="flex flex-col gap-1 bg-background p-5">
-						<dt className="text-xs text-muted-foreground">{label}</dt>
-						<dd className="text-sm font-medium text-foreground">{value}</dd>
+		<div className="mx-auto flex w-full max-w-5xl flex-col gap-8 py-2 sm:py-4">
+			<header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+				<div className="flex items-center gap-4">
+					<TrackIcon icon={data.icon} size="md" variant="clean" />
+					<div className="min-w-0">
+						<h1 className="truncate text-2xl font-bold tracking-tight text-foreground sm:text-[1.75rem]">
+							{data.title}
+						</h1>
+						<p className="mt-0.5 text-sm text-muted-foreground">
+							{data.category}
+						</p>
 					</div>
-				))}
-			</dl>
+				</div>
 
-			<div className="grid gap-12 lg:grid-cols-2 lg:gap-16">
-				<section
-					aria-labelledby="competencies-title"
-					className="flex flex-col gap-4"
+				<ul
+					aria-label="Onboarding completion status"
+					className="flex flex-wrap items-center gap-y-2 text-sm text-muted-foreground"
 				>
-					<h2 id="competencies-title" className="text-lg font-semibold">
-						Expected professional competencies
-					</h2>
-					<ul className="flex flex-col divide-y border-y">
-						{data.competencies.map((item) => (
-							<li
-								key={item}
-								className="flex gap-3 py-3 text-[15px]/relaxed text-foreground"
-							>
-								<CheckIcon
-									className="mt-1 size-4 shrink-0 text-primary"
-									aria-hidden="true"
-								/>
-								{item}
-							</li>
-						))}
-					</ul>
-				</section>
-				<section
-					aria-labelledby="objectives-title"
-					className="flex flex-col gap-4"
-				>
-					<h2 id="objectives-title" className="text-lg font-semibold">
-						Preparation objectives
-					</h2>
-					<ol className="flex flex-col divide-y border-y">
-						{data.preparationObjectives.map((item, index) => (
-							<li
-								key={item}
-								className="flex gap-4 py-3 text-[15px]/relaxed text-foreground"
-							>
-								<span className="pt-0.5 font-mono text-xs text-highlight-strong">
-									{String(index + 1).padStart(2, "0")}
-								</span>
-								{item}
-							</li>
-						))}
-					</ol>
-				</section>
-			</div>
+					<li className="inline-flex items-center gap-2 pr-5">
+						<CheckIcon
+							className="size-4 shrink-0 text-success"
+							aria-hidden="true"
+						/>
+						<span>Profile complete</span>
+					</li>
+					<li className="inline-flex items-center gap-2 border-l border-border pl-5">
+						<CheckIcon
+							className="size-4 shrink-0 text-success"
+							aria-hidden="true"
+						/>
+						<span>CV uploaded</span>
+					</li>
+				</ul>
+			</header>
 
 			<section
-				aria-labelledby="curriculum-title"
-				className="flex flex-col gap-5"
+				aria-labelledby="skill-test-card-title"
+				className="flex flex-col gap-6 bg-secondary/75 p-6 sm:px-8 sm:py-7 lg:flex-row lg:items-center lg:justify-between"
 			>
-				<div className="flex flex-col gap-1">
-					<h2 id="curriculum-title" className="text-lg font-semibold">
-						Technical curriculum
+				<div className="flex flex-col gap-2">
+					<div className="flex flex-wrap items-center gap-3">
+						<CompassIcon
+							className="size-5 shrink-0 text-primary"
+							aria-hidden="true"
+						/>
+						<span className="font-mono text-xs font-semibold tracking-[0.14em] text-primary uppercase">
+							{card.eyebrow}
+						</span>
+						<span className="border border-input bg-background/85 px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
+							{card.statusLabel}
+						</span>
+					</div>
+
+					<h2
+						id="skill-test-card-title"
+						className="mt-1 text-2xl font-bold tracking-tight text-foreground sm:text-[1.65rem]"
+					>
+						{card.title}
 					</h2>
-					<p className="text-sm text-muted-foreground">
-						Organized by skill, topic and concept.
+
+					<p className="text-sm/relaxed text-muted-foreground sm:text-[15px]">
+						{card.description}
+					</p>
+
+					<p className="mt-1.5 inline-flex items-center gap-2 text-xs text-muted-foreground sm:text-[13px]">
+						<InfoIcon className="size-4 shrink-0" aria-hidden="true" />
+						<span>{card.meta}</span>
 					</p>
 				</div>
-				<SkillHierarchy
-					groups={data.curriculum}
-					renderSkillMeta={(group) => {
-						const result = skillResult(group.id);
-						if (!result) return null;
+
+				<Button asChild size="xl" className="w-full shrink-0 sm:w-auto sm:px-7">
+					<AppLink href={card.ctaHref}>
+						{card.ctaLabel}
+						<ArrowRightIcon data-icon="inline-end" aria-hidden="true" />
+					</AppLink>
+				</Button>
+			</section>
+
+			{data.assessmentAreas.length > 0 ? (
+				<section
+					aria-labelledby="test-covers-heading"
+					className="flex flex-col gap-4"
+				>
+					<h2
+						id="test-covers-heading"
+						className="text-lg font-bold tracking-tight text-foreground sm:text-xl"
+					>
+						What the test covers
+					</h2>
+					<AssessmentAreaGrid areas={data.assessmentAreas} />
+				</section>
+			) : null}
+
+			<section
+				aria-labelledby="what-you-get-heading"
+				className="flex flex-col gap-4"
+			>
+				<h2
+					id="what-you-get-heading"
+					className="text-lg font-bold tracking-tight text-foreground sm:text-xl"
+				>
+					What you&apos;ll get
+				</h2>
+				<ul className="grid gap-4 sm:grid-cols-3 sm:gap-0 sm:divide-x sm:divide-border">
+					{DELIVERABLES.map((item) => {
+						const Icon = item.icon;
 						return (
-							<div className="flex flex-wrap items-center gap-3 text-[13px]">
-								<span className="text-muted-foreground">Skill Test result</span>
-								<ProficiencyBadge level={result.proficiency} />
-								<AppLink
-									href={`${LEARNER_ROUTES.report}#skill-${group.id}`}
-									className="font-medium text-primary underline-offset-4 hover:underline"
-								>
-									View evidence
-								</AppLink>
-							</div>
+							<li
+								key={item.id}
+								className="flex items-center gap-3.5 py-1.5 sm:px-6 sm:first:pl-0 sm:last:pr-0"
+							>
+								<Icon
+									className="size-6 shrink-0 stroke-[1.6] text-primary"
+									aria-hidden="true"
+								/>
+								<span className="text-sm font-medium text-foreground sm:text-[15px]">
+									{item.label}
+								</span>
+							</li>
 						);
-					}}
-				/>
+					})}
+				</ul>
 			</section>
 		</div>
 	);

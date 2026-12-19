@@ -1,27 +1,6 @@
 import type { LearnerScenario } from "@/api/contracts/learner/learner";
 import { subscriptionPlanConfig } from "@/mocks/config/policy-defaults";
 
-/** Seeded journey state for demo learner accounts. Each account keeps its own isolated record. */
-export const seededLearnerScenarios: Record<
-	string,
-	{ scenario: LearnerScenario; careerTrackSlug: string }
-> = {
-	usr_learner: { scenario: "new", careerTrackSlug: "frontend-developer" },
-	usr_learner_onboarding: {
-		scenario: "onboarding",
-		careerTrackSlug: "backend-developer",
-	},
-	usr_learner_assessing: {
-		scenario: "assessing",
-		careerTrackSlug: "backend-developer",
-	},
-	usr_learner_diagnosed: {
-		scenario: "diagnosed_free",
-		careerTrackSlug: "frontend-developer",
-	},
-	usr_learner_paid: { scenario: "paid", careerTrackSlug: "frontend-developer" },
-};
-
 export const scenarioDescriptions: Record<
 	LearnerScenario,
 	{

@@ -3,6 +3,7 @@ import { LEARNER_ROUTES } from "@/config/routes";
 /** Static route metadata read by workspace layouts for titles and breadcrumbs. */
 export interface RouteHandle {
 	title?: string;
+	breadcrumbPage?: string;
 	crumbs?: { label: string; href?: string }[];
 }
 
@@ -12,9 +13,22 @@ const LEARNER_ROUTE_HANDLES: Record<string, RouteHandle> = {
 		title: "My Career Track",
 		crumbs: [{ label: "Preparation" }],
 	},
+	[LEARNER_ROUTES.onboardingTrack]: {
+		title: "My Career Track",
+		crumbs: [{ label: "Preparation" }],
+	},
+	[LEARNER_ROUTES.onboardingProfile]: {
+		title: "My Career Track",
+		crumbs: [{ label: "Preparation" }],
+	},
+	[LEARNER_ROUTES.onboardingCv]: {
+		title: "My Career Track",
+		crumbs: [{ label: "Preparation" }],
+	},
 	[LEARNER_ROUTES.diagnose]: {
-		title: "Skill Check",
-		crumbs: [{ label: "Overview", href: LEARNER_ROUTES.home }],
+		title: "Test instructions",
+		breadcrumbPage: "Free Skill Test",
+		crumbs: [{ label: "My Career Track", href: LEARNER_ROUTES.careerTrack }],
 	},
 	[LEARNER_ROUTES.report]: {
 		title: "Skill-Gap Report",

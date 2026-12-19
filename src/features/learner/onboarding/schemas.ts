@@ -26,3 +26,22 @@ export const preferencesSchema = intakeProfileSchema.pick({
 });
 
 export type PreferencesValues = z.infer<typeof preferencesSchema>;
+
+export const candidateProfileSchema = z.object({
+	educationalBackground: z
+		.string()
+		.trim()
+		.min(2, "Enter your educational background.")
+		.max(160, "Keep this under 160 characters."),
+	technicalSkills: z
+		.array(z.string().trim().min(1))
+		.min(1, "Add at least one technical skill.")
+		.max(20, "Add up to 20 technical skills."),
+	previousTraining: z
+		.string()
+		.trim()
+		.max(600, "Keep this under 600 characters."),
+	experience: z.string().trim().max(1000, "Keep this under 1000 characters."),
+});
+
+export type CandidateProfileValues = z.infer<typeof candidateProfileSchema>;

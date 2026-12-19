@@ -36,6 +36,7 @@ export interface AppShellProps {
 	navGroups: WorkspaceNavGroup[];
 	isLocked?: (item: WorkspaceNavItem) => boolean;
 	title: string;
+	breadcrumbPage?: string;
 	crumbs?: RouteBreadcrumb[];
 	accountSubtitle?: string;
 	settingsHref?: string;
@@ -60,6 +61,7 @@ export default function AppShell({
 	navGroups,
 	isLocked,
 	title,
+	breadcrumbPage,
 	crumbs = [],
 	accountSubtitle,
 	settingsHref,
@@ -135,7 +137,7 @@ export default function AppShell({
 											</Fragment>
 										))}
 										<BreadcrumbItem>
-											<BreadcrumbPage>{title}</BreadcrumbPage>
+											<BreadcrumbPage>{breadcrumbPage ?? title}</BreadcrumbPage>
 										</BreadcrumbItem>
 									</BreadcrumbList>
 								</Breadcrumb>

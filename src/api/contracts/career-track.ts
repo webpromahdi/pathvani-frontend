@@ -1,4 +1,17 @@
-export type CareerTrackIcon = "layout" | "server";
+export type CareerTrackIcon =
+	| "layout"
+	| "server"
+	| "layers"
+	| "smartphone"
+	| "chart"
+	| "brain"
+	| "shield"
+	| "network"
+	| "cloud"
+	| "check"
+	| "palette"
+	| "cpu"
+	| "briefcase";
 
 export interface CurriculumTopic {
 	title: string;
@@ -13,13 +26,50 @@ export interface CurriculumGroup {
 	topics: CurriculumTopic[];
 }
 
-export interface CareerTrackSummary {
+export interface CareerTrackSearchItem {
 	slug: string;
 	title: string;
-	shortDescription: string;
+	category: string;
 	icon: CareerTrackIcon;
+}
+
+export interface CareerTrackSummary extends CareerTrackSearchItem {
+	shortDescription: string;
 	skills: string[];
 	level: string;
+}
+
+export type AssessmentAreaIcon =
+	| "code"
+	| "server"
+	| "arrows"
+	| "database"
+	| "shield"
+	| "bug"
+	| "layout"
+	| "sparkles"
+	| "gauge"
+	| "layers"
+	| "smartphone"
+	| "wifi"
+	| "chart"
+	| "table"
+	| "brain"
+	| "cpu"
+	| "cloud"
+	| "terminal"
+	| "check"
+	| "palette"
+	| "users"
+	| "clipboard"
+	| "network"
+	| "lock";
+
+export interface CareerTrackAssessmentArea {
+	id: string;
+	title: string;
+	description: string;
+	icon: AssessmentAreaIcon;
 }
 
 export interface CareerTrack extends CareerTrackSummary {
@@ -27,8 +77,8 @@ export interface CareerTrack extends CareerTrackSummary {
 	responsibilities: string[];
 	technicalSkills: { name: string; detail: string }[];
 	curriculum: CurriculumGroup[];
-	competencies: string[];
-	preparationObjectives: string[];
+	assessmentHeadline: string;
+	assessmentAreas: CareerTrackAssessmentArea[];
 }
 
 export type SkillNodeType = "skill" | "topic" | "concept";

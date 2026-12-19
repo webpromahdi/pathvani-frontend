@@ -1,13 +1,15 @@
 import type { CareerTrack } from "@/api/contracts/career-track";
+import { getTrackAssessmentOverview } from "./career-track-assessments";
 
 export const careerTracks: CareerTrack[] = [
 	{
 		slug: "frontend-developer",
 		title: "Frontend Developer",
+		category: "Software Engineering",
 		icon: "layout",
 		level: "Entry level",
 		shortDescription:
-			"Build accessible, performant user interfaces with modern JavaScript, TypeScript and React.",
+			"Build accessible, responsive interfaces for the web with modern HTML, CSS, JavaScript, TypeScript, and React.",
 		skills: [
 			"HTML & CSS",
 			"JavaScript",
@@ -54,19 +56,7 @@ export const careerTracks: CareerTrack[] = [
 				detail: "Unit and component tests, Git workflows and build tooling.",
 			},
 		],
-		competencies: [
-			"Builds responsive, accessible interfaces from product designs",
-			"Writes maintainable, typed component code",
-			"Integrates APIs with clear loading, empty and error states",
-			"Debugs rendering and performance issues methodically",
-			"Explains technical decisions clearly in interviews and code review",
-		],
-		preparationObjectives: [
-			"Close the JavaScript fundamentals gaps identified in your Skill Test",
-			"Practice component design and state management with realistic missions",
-			"Build fluency explaining trade-offs out loud for technical interviews",
-			"Demonstrate accessibility and testing habits in submitted work",
-		],
+		...getTrackAssessmentOverview("frontend-developer"),
 		curriculum: [
 			{
 				id: "web-foundations",
@@ -211,6 +201,7 @@ export const careerTracks: CareerTrack[] = [
 	{
 		slug: "backend-developer",
 		title: "Backend Developer",
+		category: "Software Engineering",
 		icon: "server",
 		level: "Entry level",
 		shortDescription:
@@ -259,19 +250,7 @@ export const careerTracks: CareerTrack[] = [
 				detail: "Caching, queues, scaling and observability.",
 			},
 		],
-		competencies: [
-			"Designs REST APIs with consistent, documented contracts",
-			"Models relational data and writes efficient queries",
-			"Implements secure authentication and authorization",
-			"Handles failures with clear errors, logging and recovery",
-			"Discusses scaling and reliability trade-offs in interviews",
-		],
-		preparationObjectives: [
-			"Strengthen HTTP and Node.js runtime fundamentals",
-			"Practice API design decisions such as validation and pagination",
-			"Build confidence with SQL, schema design and transactions",
-			"Explain security and system design trade-offs clearly",
-		],
+		...getTrackAssessmentOverview("backend-developer"),
 		curriculum: [
 			{
 				id: "server-fundamentals",
