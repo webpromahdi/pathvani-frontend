@@ -4,6 +4,10 @@ import type {
 	QuestionFormat,
 	ResponseMap,
 } from "@/api/contracts/assessment";
+import type {
+	AssessmentAreaIcon,
+	CareerTrackIcon,
+} from "@/api/contracts/career-track";
 
 export type DiagnosticQuestion = AssessmentQuestion;
 export type DiagnosticResponse = AssessmentResponse;
@@ -31,6 +35,7 @@ export interface DiagnosticAttempt {
 	assessmentVersion: string;
 	status: DiagnosticAttemptStatus;
 	responses: ResponseMap;
+	flaggedQuestionIds: string[];
 	currentIndex: number;
 	startedAt: string;
 	lastSavedAt: string;
@@ -43,6 +48,7 @@ export interface DiagnosticStatusSummary {
 	status: DiagnosticStatus;
 	attemptId: string | null;
 	answeredCount: number;
+	flaggedCount: number;
 	totalQuestions: number;
 	submittedAt: string | null;
 }
@@ -72,13 +78,48 @@ export interface SkillAssessment {
 	concepts: ConceptAssessment[];
 }
 
+export type ReportFindingKind =
+	| "strengths"
+	| "needs_improvement"
+	| "missing_concept"
+	| "communication";
+
+export interface SkillGapFinding {
+	kind: ReportFindingKind;
+	label: string;
+	headline: string;
+	detail: string;
+	questionNumbers?: number[];
+}
+
+export interface InitialSkillMapNode {
+	areaId: string;
+	skillId: string;
+	title: string;
+	icon: AssessmentAreaIcon;
+	proficiency: ProficiencyLevel;
+	/** Diagnostic estimate from 0–100. Null when no questions in this area were answered. */
+	estimate: number | null;
+	questionNumbers: number[];
+	answeredQuestionNumbers: number[];
+	unassessedQuestionNumbers: number[];
+}
+
+export interface UnassessedAreaNotice {
+	areaId: string;
+	areaTitle: string;
+	questionNumbers: number[];
+}
+
 export interface PreparationRecommendation {
 	id: string;
 	skillId: string;
+	areaId?: string;
 	title: string;
 	whatToImprove: string;
 	whyItMatters: string;
 	practiceNext: string;
+	questionNumbers?: number[];
 }
 
 export interface SkillGapReport {
@@ -86,6 +127,11 @@ export interface SkillGapReport {
 	attemptId: string;
 	enrollmentId: string;
 	careerTrackSlug: string;
+	careerTrackTitle: string;
+	careerTrackIcon: CareerTrackIcon;
+	answeredCount: number;
+	totalQuestions: number;
+	skippedQuestionNumbers: number[];
 	completedAt: string;
 	generatedAt: string;
 	status: "initial_estimate";
@@ -93,6 +139,16 @@ export interface SkillGapReport {
 	generator: "mock_deterministic";
 	summary: string;
 	skills: SkillAssessment[];
+	skillMapNodes: InitialSkillMapNode[];
+	findings: {
+		strengths: SkillGapFinding;
+		needsImprovement: SkillGapFinding;
+		missingConcept: SkillGapFinding;
+		communication: SkillGapFinding;
+	};
+	unassessedAreas: UnassessedAreaNotice[];
+	unassessedReportNote: string | null;
+	unassessedRankingNote: string | null;
 	strengths: string[];
 	weakConcepts: string[];
 	missingKnowledge: string[];

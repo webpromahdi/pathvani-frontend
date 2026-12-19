@@ -28,6 +28,7 @@ export const diagnosticClient = {
 	saveDraft: (input: {
 		responses: ResponseMap;
 		currentIndex: number;
+		flaggedQuestionIds?: string[];
 	}): Promise<DiagnosticAttempt> =>
 		isMockMode
 			? unwrapEnvelope(diagnosticService.saveDraft(input))
@@ -36,7 +37,10 @@ export const diagnosticClient = {
 					body: input,
 				}),
 
-	submit: (input: { responses: ResponseMap }): Promise<SkillGapReport> =>
+	submit: (input: {
+		responses: ResponseMap;
+		flaggedQuestionIds?: string[];
+	}): Promise<SkillGapReport> =>
 		isMockMode
 			? unwrapEnvelope(diagnosticService.submit(input))
 			: httpRequest<SkillGapReport>("/api/v1/diagnostics/attempts/submit", {

@@ -1,61 +1,6 @@
-import {
-	ArrowLeftRightIcon,
-	BarChart3Icon,
-	BrainCircuitIcon,
-	BugIcon,
-	CheckCircle2Icon,
-	ClipboardCheckIcon,
-	CloudIcon,
-	CodeXmlIcon,
-	CpuIcon,
-	DatabaseIcon,
-	GaugeIcon,
-	LayersIcon,
-	LayoutTemplateIcon,
-	LockIcon,
-	type LucideIcon,
-	NetworkIcon,
-	PaletteIcon,
-	ServerIcon,
-	ShieldCheckIcon,
-	SmartphoneIcon,
-	SparklesIcon,
-	TableIcon,
-	TerminalIcon,
-	UsersIcon,
-	WifiIcon,
-} from "lucide-react";
-import type {
-	AssessmentAreaIcon,
-	CareerTrackAssessmentArea,
-} from "@/api/contracts/career-track";
-
-const AREA_ICONS: Record<AssessmentAreaIcon, LucideIcon> = {
-	code: CodeXmlIcon,
-	server: ServerIcon,
-	arrows: ArrowLeftRightIcon,
-	database: DatabaseIcon,
-	shield: ShieldCheckIcon,
-	bug: BugIcon,
-	layout: LayoutTemplateIcon,
-	sparkles: SparklesIcon,
-	gauge: GaugeIcon,
-	layers: LayersIcon,
-	smartphone: SmartphoneIcon,
-	wifi: WifiIcon,
-	chart: BarChart3Icon,
-	table: TableIcon,
-	brain: BrainCircuitIcon,
-	cpu: CpuIcon,
-	cloud: CloudIcon,
-	terminal: TerminalIcon,
-	check: CheckCircle2Icon,
-	palette: PaletteIcon,
-	users: UsersIcon,
-	clipboard: ClipboardCheckIcon,
-	network: NetworkIcon,
-	lock: LockIcon,
-};
+import { CodeXmlIcon } from "lucide-react";
+import type { CareerTrackAssessmentArea } from "@/api/contracts/career-track";
+import { ASSESSMENT_AREA_ICONS } from "@/features/career-tracks/lib/icons";
 
 type AssessmentAreaGridProps = {
 	areas: CareerTrackAssessmentArea[];
@@ -71,7 +16,7 @@ export default function AssessmentAreaGrid({ areas }: AssessmentAreaGridProps) {
 	return (
 		<ul className="grid gap-px border border-border bg-border sm:grid-cols-2 lg:grid-cols-3">
 			{areas.map((area) => {
-				const Icon = AREA_ICONS[area.icon] ?? CodeXmlIcon;
+				const Icon = ASSESSMENT_AREA_ICONS[area.icon] ?? CodeXmlIcon;
 				return (
 					<li
 						key={area.id}

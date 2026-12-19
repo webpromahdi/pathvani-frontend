@@ -249,16 +249,33 @@ function deriveProgress(record: LearnerRecord): LearnerProgress | null {
 function buildJourney(): LearnerJourney {
 	const user = requireLearnerSession();
 	const record = learnerStore.read(user.id);
-	const { enrollment, attempt } = record;
+	const { enrollment } = record;
+	const attempt =
+		enrollment && record.attempt?.enrollmentId === enrollment.id
+			? record.attempt
+			: null;
 	const track = enrollment ? findTrack(enrollment.careerTrackSlug) : null;
-	const totalQuestions = enrollment
-		? findAssessment(enrollment.careerTrackSlug).questions.length
-		: 0;
+	const assessment = enrollment
+		? findAssessment(enrollment.careerTrackSlug)
+		: null;
+	const totalQuestions = assessment ? assessment.questions.length : 0;
+	const answeredCount =
+		attempt && assessment
+			? assessment.questions.filter((q) => {
+					const resp = attempt.responses[q.id];
+					if (!resp) return false;
+					return resp.type === "single_choice"
+						? Boolean(resp.optionId)
+						: resp.text.trim().length > 0;
+				}).length
+			: 0;
+	const flaggedCount = attempt ? attempt.flaggedQuestionIds.length : 0;
 
 	const diagnostic: DiagnosticStatusSummary = {
 		status: attempt ? attempt.status : "not_started",
 		attemptId: attempt?.id ?? null,
-		answeredCount: attempt ? Object.keys(attempt.responses).length : 0,
+		answeredCount,
+		flaggedCount,
 		totalQuestions,
 		submittedAt: attempt?.submittedAt ?? null,
 	};

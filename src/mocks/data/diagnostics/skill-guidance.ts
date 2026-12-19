@@ -7,27 +7,12 @@ export const skillRelevance: Record<string, string> = {
 	react:
 		"React state and data-fetching patterns are central to day-to-day frontend work and component design interviews.",
 	quality:
-		"Accessibility, performance and testing distinguish job-ready candidates in code review and system discussions.",
+		"Accessibility, performance, and debugging distinguish job-ready candidates in code review and system discussions.",
 	"server-fundamentals":
-		"HTTP semantics and runtime behavior underpin every backend system design and debugging interview.",
+		"HTTP semantics, runtime behavior, and debugging underpin every backend system design and troubleshooting interview.",
 	"api-design":
 		"Clear, consistent API contracts are what frontend teams and reviewers judge a backend developer on first.",
-	data: "Correct, efficient data access is critical for reliability and is tested in most backend interviews.",
+	data: "Correct, efficient data access and transactions are critical for reliability and tested in most backend interviews.",
 	"security-scale":
-		"Security and scaling questions separate entry-level candidates who can be trusted with production systems.",
-};
-
-/** Skills intentionally outside the diagnostic. They are reported as not assessed, never as failed. */
-export const notAssessedSkills: Record<
-	string,
-	{ skillId: string; note: string }
-> = {
-	"frontend-developer": {
-		skillId: "quality",
-		note: "Not covered by the Skill Test. Accessibility, performance and testing are assessed during preparation.",
-	},
-	"backend-developer": {
-		skillId: "security-scale",
-		note: "Not covered by the Skill Test. Security and scaling are assessed during preparation.",
-	},
+		"Authorization, resource ownership, and scaling separate entry-level candidates who can be trusted with production systems.",
 };

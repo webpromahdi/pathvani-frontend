@@ -86,13 +86,22 @@ export function emptyLearnerRecord(): LearnerRecord {
 	};
 }
 
-/** Normalizes older Phase 02/03 persisted records so Phase 04 fields are always defined. */
+/** Normalizes older Phase 02/03 persisted records so Phase 04 & diagnostic fields are always defined. */
 function normalizeRecord(raw: Partial<LearnerRecord>): LearnerRecord {
+	const normalizedAttempt: DiagnosticAttempt | null = raw.attempt
+		? {
+				...raw.attempt,
+				flaggedQuestionIds: Array.isArray(raw.attempt.flaggedQuestionIds)
+					? raw.attempt.flaggedQuestionIds
+					: [],
+			}
+		: null;
+
 	return {
 		mockSchemaVersion: LEARNER_MOCK_SCHEMA_VERSION,
 		personal: raw.personal ?? {},
 		enrollment: raw.enrollment ?? null,
-		attempt: raw.attempt ?? null,
+		attempt: normalizedAttempt,
 		report: raw.report ?? null,
 		progress: raw.progress ?? null,
 		payments: Array.isArray(raw.payments) ? raw.payments : [],

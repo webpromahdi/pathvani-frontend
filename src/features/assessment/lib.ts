@@ -7,11 +7,11 @@ import type {
 
 export const questionFormatLabels: Record<QuestionFormat, string> = {
 	multiple_choice: "Multiple choice",
-	short_explanation: "Short explanation",
-	conceptual_comparison: "Conceptual comparison",
-	technical_reasoning: "Technical reasoning",
+	short_explanation: "Short answer",
+	conceptual_comparison: "Short answer",
+	technical_reasoning: "Short answer",
 	code_analysis: "Code analysis",
-	role_scenario: "Role scenario",
+	role_scenario: "Practical scenario",
 };
 
 export function isAnswered(response: AssessmentResponse | undefined) {
@@ -27,6 +27,29 @@ export function countAnswered(
 ) {
 	return questions.filter((question) => isAnswered(responses[question.id]))
 		.length;
+}
+
+export function getUnansweredQuestionNumbers(
+	questions: AssessmentQuestion[],
+	responses: ResponseMap,
+): number[] {
+	const numbers: number[] = [];
+	questions.forEach((question, index) => {
+		if (!isAnswered(responses[question.id])) numbers.push(index + 1);
+	});
+	return numbers;
+}
+
+export function getFlaggedQuestionNumbers(
+	questions: AssessmentQuestion[],
+	flaggedQuestionIds: readonly string[],
+): number[] {
+	const flaggedSet = new Set(flaggedQuestionIds);
+	const numbers: number[] = [];
+	questions.forEach((question, index) => {
+		if (flaggedSet.has(question.id)) numbers.push(index + 1);
+	});
+	return numbers;
 }
 
 export const countWords = (text: string) =>

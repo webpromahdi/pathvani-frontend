@@ -87,8 +87,11 @@ export function useSaveAssessmentDraft() {
 	const queryClient = useQueryClient();
 	const learnerId = useLearnerId();
 	return useMutation({
-		mutationFn: (input: { responses: ResponseMap; currentIndex: number }) =>
-			diagnosticClient.saveDraft(input),
+		mutationFn: (input: {
+			responses: ResponseMap;
+			currentIndex: number;
+			flaggedQuestionIds?: string[];
+		}) => diagnosticClient.saveDraft(input),
 		onSuccess: (attempt) => {
 			queryClient.setQueryData<DiagnosticSession>(
 				learnerKeys.diagnostic(learnerId),
@@ -104,8 +107,10 @@ export function useSaveAssessmentDraft() {
 export function useSubmitAssessment() {
 	const invalidate = useInvalidateLearner();
 	return useMutation({
-		mutationFn: (input: { responses: ResponseMap }) =>
-			diagnosticClient.submit(input),
+		mutationFn: (input: {
+			responses: ResponseMap;
+			flaggedQuestionIds?: string[];
+		}) => diagnosticClient.submit(input),
 		onSuccess: invalidate,
 	});
 }

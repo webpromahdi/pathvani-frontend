@@ -312,7 +312,7 @@ export default function DiagnoseIntroView() {
 						{diagnostic.status === "submitted" ? (
 							<Button asChild size="xl" className="w-full">
 								<AppLink href={LEARNER_ROUTES.report}>
-									View Skill-Gap Report
+									View Results
 									<ArrowRightIcon data-icon="inline-end" aria-hidden="true" />
 								</AppLink>
 							</Button>
