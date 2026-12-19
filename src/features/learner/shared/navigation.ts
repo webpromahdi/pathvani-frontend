@@ -34,7 +34,6 @@ export const learnerNavigation: WorkspaceNavGroup[] = [
 				href: LEARNER_ROUTES.home,
 				status: "available",
 				exact: true,
-				match: [LEARNER_ROUTES.diagnose],
 			},
 		],
 	},
@@ -48,6 +47,7 @@ export const learnerNavigation: WorkspaceNavGroup[] = [
 				icon: CompassIcon,
 				href: LEARNER_ROUTES.careerTrack,
 				status: "available",
+				match: ["/learner/onboarding", LEARNER_ROUTES.diagnose],
 			},
 			{
 				id: "sprint",

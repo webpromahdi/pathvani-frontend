@@ -1,5 +1,6 @@
 import type {
 	CareerTrack,
+	CareerTrackSearchItem,
 	CareerTrackSummary,
 } from "@/api/contracts/career-track";
 import { httpRequest } from "@/api/http-client";
@@ -12,6 +13,13 @@ export const careerTrackClient = {
 		isMockMode
 			? careerTrackService.list()
 			: httpRequest<CareerTrackSummary[]>("/api/v1/career-tracks"),
+
+	search: (query: string): Promise<CareerTrackSearchItem[]> =>
+		isMockMode
+			? careerTrackService.search(query)
+			: httpRequest<CareerTrackSearchItem[]>(
+					`/api/v1/career-tracks?q=${encodeURIComponent(query.trim())}`,
+				),
 
 	getBySlug: (slug: string): Promise<CareerTrack> =>
 		isMockMode

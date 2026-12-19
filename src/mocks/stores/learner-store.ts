@@ -25,10 +25,8 @@ import type {
 } from "@/api/contracts/learner/sprint";
 import type { SanitizedPaymentRecord } from "@/api/contracts/learner/subscription";
 import { scoringConfig } from "@/mocks/config/policy-defaults";
-import { seededLearnerScenarios } from "@/mocks/data/learner-scenarios";
 import { authService } from "@/mocks/handlers/auth.handler";
 import { apiFail } from "@/mocks/runtime";
-import { buildScenarioRecord } from "@/mocks/seeders/scenario-builder";
 import { mockPersistence } from "@/mocks/stores/persistence";
 
 /*
@@ -36,7 +34,10 @@ import { mockPersistence } from "@/mocks/stores/persistence";
  * The learner id always comes from the active session, mirroring server-side derivation.
  */
 
+export const LEARNER_MOCK_SCHEMA_VERSION = 2;
+
 export interface LearnerRecord {
+	mockSchemaVersion?: number;
 	personal: LearnerPersonalInfo;
 	enrollment: Enrollment | null;
 	attempt: DiagnosticAttempt | null;
@@ -64,6 +65,7 @@ const keyFor = (learnerId: string) => `pathvani.mock.v1.learner.${learnerId}`;
 
 export function emptyLearnerRecord(): LearnerRecord {
 	return {
+		mockSchemaVersion: LEARNER_MOCK_SCHEMA_VERSION,
 		personal: {},
 		enrollment: null,
 		attempt: null,
@@ -87,6 +89,7 @@ export function emptyLearnerRecord(): LearnerRecord {
 /** Normalizes older Phase 02/03 persisted records so Phase 04 fields are always defined. */
 function normalizeRecord(raw: Partial<LearnerRecord>): LearnerRecord {
 	return {
+		mockSchemaVersion: LEARNER_MOCK_SCHEMA_VERSION,
 		personal: raw.personal ?? {},
 		enrollment: raw.enrollment ?? null,
 		attempt: raw.attempt ?? null,
@@ -140,40 +143,35 @@ export const learnerStore = {
 			keyFor(learnerId),
 		);
 		if (stored) {
-			// Upgrade legacy Phase 02/03 seeded paid learner records that lack Phase 04 quest/ledger history
-			const isLegacySeedWithoutPhase4 =
-				stored.enrollment?.accessTier === "paid_pass" &&
-				!Array.isArray(stored.scoreLedger) &&
-				!Array.isArray(stored.missionAttempts);
-
-			if (isLegacySeedWithoutPhase4) {
-				const seed = seededLearnerScenarios[learnerId];
-				if (seed) {
-					const upgraded = buildScenarioRecord(
-						seed.scenario,
-						learnerId,
-						stored.enrollment?.careerTrackSlug || seed.careerTrackSlug,
-					);
-					const merged: LearnerRecord = {
-						...upgraded,
-						personal: stored.personal ?? upgraded.personal,
-					};
-					mockPersistence.set(keyFor(learnerId), merged);
-					return merged;
-				}
+			// Targeted versioned migration: clear stale pre-v2 mock career track enrollment
+			// and dependent journey records while preserving learner personal info & dev flags.
+			if ((stored.mockSchemaVersion ?? 1) < LEARNER_MOCK_SCHEMA_VERSION) {
+				const migrated: LearnerRecord = {
+					...emptyLearnerRecord(),
+					personal: stored.personal ?? {},
+					devFlags: {
+						failNextSubmission: Boolean(stored.devFlags?.failNextSubmission),
+						failNextPaymentHistory: Boolean(
+							stored.devFlags?.failNextPaymentHistory,
+						),
+					},
+				};
+				mockPersistence.set(keyFor(learnerId), migrated);
+				return migrated;
 			}
 			return normalizeRecord(stored);
 		}
-		const seed = seededLearnerScenarios[learnerId];
-		const record = seed
-			? buildScenarioRecord(seed.scenario, learnerId, seed.careerTrackSlug)
-			: emptyLearnerRecord();
+		const record = emptyLearnerRecord();
 		mockPersistence.set(keyFor(learnerId), record);
 		return record;
 	},
 	write(learnerId: string, record: LearnerRecord) {
-		mockPersistence.set(keyFor(learnerId), record);
-		return record;
+		const versioned: LearnerRecord = {
+			...record,
+			mockSchemaVersion: LEARNER_MOCK_SCHEMA_VERSION,
+		};
+		mockPersistence.set(keyFor(learnerId), versioned);
+		return versioned;
 	},
 	update(learnerId: string, change: (record: LearnerRecord) => LearnerRecord) {
 		return this.write(learnerId, change(this.read(learnerId)));

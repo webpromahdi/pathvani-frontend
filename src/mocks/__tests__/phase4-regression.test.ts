@@ -24,13 +24,20 @@ import {
 	resolveEffectiveLedgerEntries,
 } from "@/mocks/engines/scoring-engine";
 import { authService } from "@/mocks/handlers/auth.handler";
+import { careerTrackService } from "@/mocks/handlers/career-track.handler";
 import { careerQuestService } from "@/mocks/handlers/learner/career-quest.handler";
 import { devScenarioService } from "@/mocks/handlers/learner/dev-scenario.handler";
+import { enrollmentService } from "@/mocks/handlers/learner/enrollment.handler";
+import { learnerService } from "@/mocks/handlers/learner/journey.handler";
 import { scoringService } from "@/mocks/handlers/learner/scoring.handler";
 import { sprintService } from "@/mocks/handlers/learner/sprint.handler";
 import { unwrap } from "@/mocks/runtime";
 import { buildScenarioRecord } from "@/mocks/seeders/scenario-builder";
-import { learnerStore } from "@/mocks/stores/learner-store";
+import {
+	LEARNER_MOCK_SCHEMA_VERSION,
+	learnerStore,
+} from "@/mocks/stores/learner-store";
+import { mockPersistence } from "@/mocks/stores/persistence";
 
 function buildCorrectResponses(
 	mission: QuestMission,
@@ -808,5 +815,152 @@ describe("Phase 04 — Idempotent Completion, XP Caps, Sprint Sync & Isolation",
 		assert.ok(updatedItem);
 		assert.ok(updatedItem.history.some((h) => h.attemptId === retryAttempt.id));
 		assert.ok(updatedItem.consecutivePasses >= dueItem.consecutivePasses + 1);
+	});
+});
+
+describe("Career Track mock cleanup & versioned learner store migration", () => {
+	it("migrates stale pre-v2 persisted records to clear old enrollment while preserving personal info", () => {
+		const learnerId = "usr_stale_migration_test";
+		const key = `pathvani.mock.v1.learner.${learnerId}`;
+		const staleRecord = buildScenarioRecord(
+			"paid",
+			learnerId,
+			"frontend-developer",
+		);
+		staleRecord.personal = { city: "Dhaka", phone: "+8801700000000" };
+		delete staleRecord.mockSchemaVersion;
+		mockPersistence.set(key, staleRecord);
+
+		const migrated = learnerStore.read(learnerId);
+		assert.equal(migrated.mockSchemaVersion, LEARNER_MOCK_SCHEMA_VERSION);
+		assert.equal(migrated.enrollment, null);
+		assert.equal(migrated.attempt, null);
+		assert.equal(migrated.report, null);
+		assert.deepEqual(migrated.payments, []);
+		assert.deepEqual(migrated.sprintDays, []);
+		assert.deepEqual(migrated.personal, {
+			city: "Dhaka",
+			phone: "+8801700000000",
+		});
+
+		mockPersistence.remove(key);
+	});
+
+	it("starts new learners with empty enrollment and no automatic scenario seeding", () => {
+		const learnerId = "usr_learner_paid";
+		const key = `pathvani.mock.v1.learner.${learnerId}`;
+		mockPersistence.remove(key);
+
+		const fresh = learnerStore.read(learnerId);
+		assert.equal(fresh.enrollment, null);
+		assert.equal(fresh.attempt, null);
+		assert.equal(fresh.mockSchemaVersion, LEARNER_MOCK_SCHEMA_VERSION);
+	});
+
+	it("supports dynamic case-insensitive Career Track search across 15+ lightweight roles and categories", async () => {
+		const emptyResults = await careerTrackService.search("   ");
+		assert.deepEqual(emptyResults, []);
+
+		const allSelectable = await careerTrackService.search("e");
+		assert.ok(allSelectable.length >= 15);
+		const categories = new Set(allSelectable.map((t) => t.category));
+		assert.ok(categories.size >= 8);
+
+		const devResults = await careerTrackService.search("DeVeLoPeR");
+		assert.equal(devResults.length, 4);
+		assert.deepEqual(
+			devResults.map((t) => t.slug),
+			[
+				"frontend-developer",
+				"backend-developer",
+				"full-stack-developer",
+				"mobile-application-developer",
+			],
+		);
+		assert.deepEqual(Object.keys(devResults[0] ?? {}).sort(), [
+			"category",
+			"icon",
+			"slug",
+			"title",
+		]);
+
+		const categoryResults = await careerTrackService.search("cybersecurity");
+		assert.ok(categoryResults.length >= 3);
+		assert.ok(categoryResults.every((t) => t.category === "Cybersecurity"));
+
+		const publicTracks = await careerTrackService.list();
+		assert.equal(publicTracks.length, 2);
+		const frontend = await careerTrackService.getBySlug("frontend-developer");
+		assert.equal(frontend.assessmentHeadline, "Check your frontend skills");
+		assert.equal(frontend.assessmentAreas.length, 6);
+		assert.ok(frontend.curriculum.length >= 3);
+
+		const backend = await careerTrackService.getBySlug("backend-developer");
+		assert.equal(backend.assessmentHeadline, "Check your backend skills");
+		assert.equal(backend.assessmentAreas.length, 6);
+
+		const fullStack = await careerTrackService.getBySlug(
+			"full-stack-developer",
+		);
+		assert.equal(fullStack.assessmentHeadline, "Check your full-stack skills");
+		assert.equal(fullStack.assessmentAreas.length, 6);
+	});
+
+	it("persists full onboarding flow for newly added Career Tracks without downstream errors", async () => {
+		await loginAs("diagnosed@pathvani.test", "Learner@123");
+		const learnerId = "usr_learner_diagnosed";
+		const key = `pathvani.mock.v1.learner.${learnerId}`;
+		mockPersistence.remove(key);
+
+		const initialJourney = await unwrap(learnerService.getJourney());
+		assert.equal(initialJourney.stage, "select_track");
+		assert.equal(initialJourney.enrollment, null);
+
+		await unwrap(enrollmentService.selectCareerTrack("data-analyst"));
+		const afterTrack = await unwrap(learnerService.getJourney());
+		assert.equal(afterTrack.stage, "profile");
+		assert.equal(afterTrack.careerTrack?.title, "Data Analyst");
+		assert.equal(afterTrack.careerTrack?.category, "Data and Analytics");
+
+		await unwrap(
+			enrollmentService.saveIntakeDraft({
+				educationalBackground: "BSc in Statistics",
+				technicalSkills: ["SQL", "Python"],
+			}),
+		);
+		const afterDraft = await unwrap(learnerService.getJourney());
+		assert.equal(
+			afterDraft.enrollment?.intakeDraft?.educationalBackground,
+			"BSc in Statistics",
+		);
+
+		await unwrap(
+			enrollmentService.saveIntakeProfile({
+				educationalBackground: "BSc in Statistics",
+				educationLevel: "bachelors",
+				currentStatus: "recent_graduate",
+				technicalSkills: ["SQL", "Python", "Excel"],
+				previousTraining: "Analytics bootcamp",
+				experience: "Built sales KPI dashboards.",
+				weeklyHours: "10_15",
+				preferredSchedule: "flexible",
+				preparationPreferences: [],
+			}),
+		);
+		const afterProfile = await unwrap(learnerService.getJourney());
+		assert.equal(afterProfile.stage, "cv");
+
+		await unwrap(
+			enrollmentService.uploadCv({
+				fileName: "My-CV.pdf",
+				fileSize: 210_000,
+				mimeType: "application/pdf",
+			}),
+		);
+		const completed = await unwrap(learnerService.getJourney());
+		assert.equal(completed.stage, "diagnostic_ready");
+		assert.equal(completed.enrollment?.cv?.fileName, "My-CV.pdf");
+
+		mockPersistence.remove(key);
 	});
 });

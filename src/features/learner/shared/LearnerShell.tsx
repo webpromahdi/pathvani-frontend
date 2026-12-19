@@ -4,8 +4,7 @@ import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import AppLink from "@/components/shared/AppLink";
 import AppShell from "@/components/shells/AppShell";
-import { env } from "@/config/env";
-import { LEARNER_ROUTES, ROUTES } from "@/config/routes";
+import { LEARNER_ROUTES } from "@/config/routes";
 import { useLogout } from "@/features/auth/hooks/use-logout";
 import { useSession } from "@/features/auth/hooks/use-session";
 import { useLearnerJourney } from "@/features/learner/shared/hooks/use-learner-queries";
@@ -51,6 +50,7 @@ export default function LearnerShell({ children }: { children: ReactNode }) {
 			navGroups={learnerNavigation}
 			isLocked={isLocked}
 			title={title}
+			breadcrumbPage={handle.breadcrumbPage}
 			crumbs={crumbs}
 			accountSubtitle={planLabel}
 			settingsHref={LEARNER_ROUTES.settings}
@@ -65,22 +65,6 @@ export default function LearnerShell({ children }: { children: ReactNode }) {
 						{trackTitle}
 					</AppLink>
 				) : null
-			}
-			footer={
-				<>
-					<span>Pathvani prototype · Illustrative data only</span>
-					<AppLink href={ROUTES.home} className="hover:text-foreground">
-						Public website
-					</AppLink>
-					{env.enableDevTools ? (
-						<AppLink
-							href={ROUTES.devScenarios}
-							className="font-mono hover:text-foreground"
-						>
-							Dev: learner scenarios
-						</AppLink>
-					) : null}
-				</>
 			}
 		>
 			{children}

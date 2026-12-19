@@ -29,6 +29,8 @@ export type StudySchedule =
 export type PreparationPace = "relaxed" | "standard" | "intensive";
 
 export interface IntakeProfile {
+	/** Free-text educational background captured during onboarding (e.g. "BSc in Computer Science"). */
+	educationalBackground?: string;
 	educationLevel: EducationLevel;
 	institution?: string;
 	fieldOfStudy?: string;
