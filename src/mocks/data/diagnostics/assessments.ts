@@ -1,174 +1,277 @@
 import type { DiagnosticAssessment } from "@/api/contracts/learner/diagnostic";
 
-/** Learner-facing diagnostic definitions. Answer keys live in `rubrics.ts` and are read only by the mock service. */
+/**
+ * Curated learner-facing Skill Test definitions (9 written-answer questions per track).
+ * Evaluation rubrics live separately in `rubrics.ts` and are read only by the mock service.
+ * Additional selectable Career Tracks are synthesized role-specifically via `track-assessment-builder.ts`.
+ */
 export const diagnosticAssessments: DiagnosticAssessment[] = [
 	{
-		id: "diag-frontend-v1",
+		id: "diag-backend-v2",
+		careerTrackSlug: "backend-developer",
+		title: "Backend Developer Skill Test",
+		version: "2.0.0",
+		description:
+			"A baseline assessment of the programming, server, API, database, access control, and debugging fundamentals required for Backend Developer roles.",
+		estimatedMinutes: 25,
+		timeLimitMinutes: null,
+		skillCategories: [
+			{
+				id: "server-fundamentals",
+				name: "Server fundamentals",
+				description:
+					"Programming basics, HTTP request handling, runtime, and debugging.",
+			},
+			{
+				id: "api-design",
+				name: "API design",
+				description: "Status codes, resource design, and pagination.",
+			},
+			{
+				id: "data",
+				name: "Data & persistence",
+				description: "Transactions, schema integrity, and indexing.",
+			},
+			{
+				id: "security-scale",
+				name: "Security & scale",
+				description: "Authentication, authorization, and resource ownership.",
+			},
+		],
+		questionFormats: [
+			"short_explanation",
+			"conceptual_comparison",
+			"technical_reasoning",
+			"role_scenario",
+		],
+		questions: [
+			{
+				id: "be-q1",
+				skillId: "server-fundamentals",
+				areaId: "programming",
+				topic: "Input validation & functions",
+				format: "short_explanation",
+				prompt:
+					"Why should a backend function validate input arguments before running business logic? Give a brief example.",
+				response: {
+					type: "text",
+					placeholder: "Write your answer here...",
+					minWords: 20,
+					maxLength: 2000,
+				},
+			},
+			{
+				id: "be-q2",
+				skillId: "server-fundamentals",
+				areaId: "servers",
+				topic: "HTTP request lifecycle",
+				format: "short_explanation",
+				prompt:
+					"How does a backend server handle an incoming HTTP request from receiving it to returning a response?",
+				response: {
+					type: "text",
+					placeholder: "Write your answer here...",
+					minWords: 20,
+					maxLength: 2000,
+				},
+			},
+			{
+				id: "be-q3",
+				skillId: "api-design",
+				areaId: "apis",
+				topic: "HTTP status codes",
+				format: "short_explanation",
+				prompt:
+					"A client sends a POST request to create a new order. Which HTTP status code should the API return, and why does it fit better than 200 OK?",
+				response: {
+					type: "text",
+					placeholder: "Write your answer here...",
+					minWords: 18,
+					maxLength: 2000,
+				},
+			},
+			{
+				id: "be-q4",
+				skillId: "data",
+				areaId: "databases",
+				topic: "Database transactions",
+				format: "short_explanation",
+				prompt:
+					"What happens to an order if the payment fails halfway through a database transaction?",
+				response: {
+					type: "text",
+					placeholder: "Write your answer here...",
+					minWords: 20,
+					maxLength: 2000,
+				},
+			},
+			{
+				id: "be-q5",
+				skillId: "api-design",
+				areaId: "apis",
+				topic: "API pagination",
+				format: "conceptual_comparison",
+				prompt:
+					"Compare offset-based and cursor-based pagination. What are the trade-offs, and when would you choose each?",
+				response: {
+					type: "text",
+					placeholder: "Write your answer here...",
+					minWords: 25,
+					maxLength: 2000,
+				},
+			},
+			{
+				id: "be-q6",
+				skillId: "security-scale",
+				areaId: "access-control",
+				topic: "Resource ownership",
+				format: "role_scenario",
+				prompt:
+					"A signed-in customer sends PATCH /orders/42 to update an order. Beyond checking their role, how should the server decide whether to allow the change?",
+				response: {
+					type: "text",
+					placeholder: "Write your answer here...",
+					minWords: 20,
+					maxLength: 2000,
+				},
+			},
+			{
+				id: "be-q7",
+				skillId: "data",
+				areaId: "databases",
+				topic: "Database indexing",
+				format: "short_explanation",
+				prompt:
+					"What trade-offs should you weigh before adding an index to a frequently queried database column?",
+				response: {
+					type: "text",
+					placeholder: "Write your answer here...",
+					minWords: 20,
+					maxLength: 2000,
+				},
+			},
+			{
+				id: "be-q8",
+				skillId: "server-fundamentals",
+				areaId: "debugging",
+				topic: "Debugging server errors",
+				format: "role_scenario",
+				prompt:
+					"After a deployment, one API endpoint starts returning 500 Internal Server Error for some users. What steps would you take to isolate the root cause?",
+				response: {
+					type: "text",
+					placeholder: "Write your answer here...",
+					minWords: 25,
+					maxLength: 2000,
+				},
+			},
+			{
+				id: "be-q9",
+				skillId: "server-fundamentals",
+				areaId: "servers",
+				topic: "Server concurrency",
+				format: "technical_reasoning",
+				prompt:
+					"Why can CPU-heavy work inside a request handler slow down every other request on the same Node.js server, and how would you prevent that?",
+				response: {
+					type: "text",
+					placeholder: "Write your answer here...",
+					minWords: 25,
+					maxLength: 2000,
+				},
+			},
+		],
+	},
+	{
+		id: "diag-frontend-v2",
 		careerTrackSlug: "frontend-developer",
 		title: "Frontend Developer Skill Test",
-		version: "1.0.0",
+		version: "2.0.0",
 		description:
-			"A baseline assessment of the web, JavaScript and React fundamentals that Frontend Developer interviews rely on.",
+			"A baseline assessment of the HTML, CSS, JavaScript, React components, data fetching, accessibility, and debugging fundamentals required for Frontend Developer roles.",
 		estimatedMinutes: 25,
 		timeLimitMinutes: null,
 		skillCategories: [
 			{
 				id: "web-foundations",
 				name: "Web foundations",
-				description: "HTML semantics and CSS layout.",
+				description: "Semantic HTML and responsive CSS layout.",
 			},
 			{
 				id: "javascript",
 				name: "JavaScript & TypeScript",
-				description: "Language behavior and asynchronous code.",
+				description: "Language behavior, closures, and asynchronous code.",
 			},
 			{
 				id: "react",
 				name: "React",
-				description: "State, effects and data-driven interfaces.",
+				description:
+					"Components, state immutability, effects, and data fetching.",
+			},
+			{
+				id: "quality",
+				name: "Quality & delivery",
+				description: "Accessibility and frontend debugging.",
 			},
 		],
 		questionFormats: [
-			"multiple_choice",
+			"short_explanation",
 			"conceptual_comparison",
-			"code_analysis",
 			"technical_reasoning",
+			"code_analysis",
 			"role_scenario",
 		],
 		questions: [
 			{
 				id: "fe-q1",
 				skillId: "web-foundations",
-				topic: "CSS layout",
-				format: "multiple_choice",
+				areaId: "html-css",
+				topic: "Flexbox vs CSS Grid",
+				format: "conceptual_comparison",
 				prompt:
-					"Which CSS layout system is designed for arranging content in two dimensions, rows and columns at the same time?",
+					"Compare Flexbox and CSS Grid. When would you choose each one, and what layout suits each best?",
 				response: {
-					type: "single_choice",
-					options: [
-						{ id: "a", label: "Flexbox" },
-						{ id: "b", label: "CSS Grid" },
-						{ id: "c", label: "Floats" },
-						{ id: "d", label: "Inline-block" },
-					],
+					type: "text",
+					placeholder: "Write your answer here...",
+					minWords: 22,
+					maxLength: 2000,
 				},
 			},
 			{
 				id: "fe-q2",
 				skillId: "web-foundations",
+				areaId: "html-css",
 				topic: "Semantic HTML",
-				format: "multiple_choice",
+				format: "short_explanation",
 				prompt:
-					"Which element best represents a block of primary site navigation links?",
+					"Why should you use semantic HTML elements like <nav>, <main>, and <button> instead of styled <div> elements?",
 				response: {
-					type: "single_choice",
-					options: [
-						{ id: "a", label: '<div class="nav">' },
-						{ id: "b", label: "<section>" },
-						{ id: "c", label: "<nav>" },
-						{ id: "d", label: "<aside>" },
-					],
+					type: "text",
+					placeholder: "Write your answer here...",
+					minWords: 18,
+					maxLength: 2000,
 				},
 			},
 			{
 				id: "fe-q3",
-				skillId: "web-foundations",
-				topic: "CSS layout",
-				format: "conceptual_comparison",
+				skillId: "javascript",
+				areaId: "javascript",
+				topic: "Event loop & async code",
+				format: "technical_reasoning",
 				prompt:
-					"Compare Flexbox and CSS Grid. When would you choose each one? Give an example of a layout that suits each.",
+					"Why does a callback scheduled with setTimeout(fn, 0) run after the surrounding synchronous code finishes?",
 				response: {
 					type: "text",
-					placeholder: "Explain the difference and give one example for each…",
-					minWords: 30,
+					placeholder: "Write your answer here...",
+					minWords: 20,
 					maxLength: 2000,
 				},
 			},
 			{
 				id: "fe-q4",
-				skillId: "javascript",
-				topic: "Asynchronous JavaScript",
-				format: "code_analysis",
-				prompt: "What does this code log to the console?",
-				code: {
-					language: "javascript",
-					content:
-						"for (var i = 0; i < 3; i++) {\n  setTimeout(() => console.log(i), 0)\n}",
-				},
-				response: {
-					type: "single_choice",
-					options: [
-						{ id: "a", label: "0, 1, 2" },
-						{ id: "b", label: "3, 3, 3" },
-						{ id: "c", label: "undefined, undefined, undefined" },
-						{ id: "d", label: "It throws a ReferenceError" },
-					],
-				},
-			},
-			{
-				id: "fe-q5",
-				skillId: "javascript",
-				topic: "Asynchronous JavaScript",
-				format: "multiple_choice",
-				prompt: "What does the await keyword do inside an async function?",
-				response: {
-					type: "single_choice",
-					options: [
-						{
-							id: "a",
-							label: "Blocks the entire browser until the promise settles",
-						},
-						{
-							id: "b",
-							label: "Converts a callback into a synchronous function",
-						},
-						{
-							id: "c",
-							label:
-								"Pauses that async function until the promise settles, without blocking other work",
-						},
-						{ id: "d", label: "Runs the promise on a separate thread" },
-					],
-				},
-			},
-			{
-				id: "fe-q6",
-				skillId: "javascript",
-				topic: "Asynchronous JavaScript",
-				format: "technical_reasoning",
-				prompt:
-					"Explain why a callback scheduled with setTimeout(fn, 0) runs after the surrounding synchronous code has finished.",
-				response: {
-					type: "text",
-					placeholder: "Describe what happens step by step…",
-					minWords: 30,
-					maxLength: 2000,
-				},
-			},
-			{
-				id: "fe-q7",
 				skillId: "react",
-				topic: "State & effects",
-				format: "multiple_choice",
-				prompt: "When does an effect declared with useEffect(fn, []) run?",
-				response: {
-					type: "single_choice",
-					options: [
-						{ id: "a", label: "Before every render" },
-						{
-							id: "b",
-							label:
-								"After the component's first render, with cleanup on unmount",
-						},
-						{ id: "c", label: "After every render" },
-						{ id: "d", label: "Only when props change" },
-					],
-				},
-			},
-			{
-				id: "fe-q8",
-				skillId: "react",
-				topic: "State & effects",
+				areaId: "components",
+				topic: "React state immutability",
 				format: "code_analysis",
 				prompt:
 					"Calling add() does not update the rendered list. Explain why, and describe how you would fix it.",
@@ -179,216 +282,454 @@ export const diagnosticAssessments: DiagnosticAssessment[] = [
 				},
 				response: {
 					type: "text",
-					placeholder: "Explain the cause and the fix…",
+					placeholder: "Write your answer here...",
+					minWords: 20,
+					maxLength: 2000,
+				},
+			},
+			{
+				id: "fe-q5",
+				skillId: "javascript",
+				areaId: "javascript",
+				topic: "Closures & scope",
+				format: "short_explanation",
+				prompt:
+					"What is a closure in JavaScript, and how does using var versus let inside a loop with setTimeout change the result?",
+				response: {
+					type: "text",
+					placeholder: "Write your answer here...",
+					minWords: 20,
+					maxLength: 2000,
+				},
+			},
+			{
+				id: "fe-q6",
+				skillId: "quality",
+				areaId: "accessibility",
+				topic: "Keyboard & focus management",
+				format: "role_scenario",
+				prompt:
+					"You are building a modal dialog. Beyond visual styling, what keyboard and focus behaviors are needed so it is accessible?",
+				response: {
+					type: "text",
+					placeholder: "Write your answer here...",
+					minWords: 20,
+					maxLength: 2000,
+				},
+			},
+			{
+				id: "fe-q7",
+				skillId: "react",
+				areaId: "api-integration",
+				topic: "Async UI states",
+				format: "role_scenario",
+				prompt:
+					"A product listing API is sometimes slow, occasionally fails, and can return an empty list. How would you design the screen's states so it stays usable?",
+				response: {
+					type: "text",
+					placeholder: "Write your answer here...",
 					minWords: 25,
+					maxLength: 2000,
+				},
+			},
+			{
+				id: "fe-q8",
+				skillId: "quality",
+				areaId: "debugging",
+				topic: "Debugging React renders",
+				format: "role_scenario",
+				prompt:
+					"After adding a useEffect hook, a page starts sending repeated network requests in an infinite loop. How would you identify the cause and fix it?",
+				response: {
+					type: "text",
+					placeholder: "Write your answer here...",
+					minWords: 22,
 					maxLength: 2000,
 				},
 			},
 			{
 				id: "fe-q9",
 				skillId: "react",
-				topic: "Data fetching",
-				format: "role_scenario",
+				areaId: "api-integration",
+				topic: "Stale responses & race conditions",
+				format: "short_explanation",
 				prompt:
-					"How would you design this page's behavior so it stays usable in every situation?",
-				scenario:
-					"You are building a product listing page. The products API is sometimes slow, occasionally fails, and can return an empty list for new categories.",
+					"When a user types quickly into a search box, an older API response can arrive after a newer one and overwrite the UI. How would you prevent this?",
 				response: {
 					type: "text",
-					placeholder: "Describe the states you would handle and how…",
-					minWords: 40,
-					maxLength: 3000,
+					placeholder: "Write your answer here...",
+					minWords: 20,
+					maxLength: 2000,
 				},
 			},
 		],
 	},
 	{
-		id: "diag-backend-v1",
-		careerTrackSlug: "backend-developer",
-		title: "Backend Developer Skill Test",
-		version: "1.0.0",
+		id: "diag-fullstack-v2",
+		careerTrackSlug: "full-stack-developer",
+		title: "Full-Stack Developer Skill Test",
+		version: "2.0.0",
 		description:
-			"A baseline assessment of the server, API design and data fundamentals that Backend Developer interviews rely on.",
+			"A baseline assessment across frontend UI, backend logic, API contracts, databases, authentication, and end-to-end debugging.",
 		estimatedMinutes: 25,
 		timeLimitMinutes: null,
 		skillCategories: [
 			{
-				id: "server-fundamentals",
-				name: "Server fundamentals",
-				description: "HTTP and the Node.js runtime.",
+				id: "frontend-ui",
+				name: "Frontend UI",
+				description: "Interactive components and client state.",
 			},
 			{
-				id: "api-design",
-				name: "API design",
-				description: "Resource design, validation and pagination.",
+				id: "backend-logic",
+				name: "Backend logic",
+				description: "Server routes, workflows, and validation.",
 			},
 			{
-				id: "data",
-				name: "Data & persistence",
-				description: "SQL, indexing and transactions.",
+				id: "api-contracts",
+				name: "API contracts",
+				description: "Shared schemas, status codes, and error handling.",
+			},
+			{
+				id: "databases",
+				name: "Databases",
+				description: "Relational modeling and transactions.",
+			},
+			{
+				id: "auth",
+				name: "Authentication",
+				description: "Sessions, tokens, and access boundaries.",
+			},
+			{
+				id: "debugging",
+				name: "End-to-end debugging",
+				description: "Tracing issues across client and server.",
 			},
 		],
 		questionFormats: [
-			"multiple_choice",
-			"technical_reasoning",
-			"conceptual_comparison",
-			"role_scenario",
-			"code_analysis",
 			"short_explanation",
+			"conceptual_comparison",
+			"technical_reasoning",
+			"role_scenario",
 		],
 		questions: [
 			{
-				id: "be-q1",
-				skillId: "server-fundamentals",
-				topic: "HTTP in depth",
-				format: "multiple_choice",
-				prompt:
-					"Which status code best indicates that a POST request successfully created a new resource?",
-				response: {
-					type: "single_choice",
-					options: [
-						{ id: "a", label: "200 OK" },
-						{ id: "b", label: "201 Created" },
-						{ id: "c", label: "204 No Content" },
-						{ id: "d", label: "302 Found" },
-					],
-				},
-			},
-			{
-				id: "be-q2",
-				skillId: "server-fundamentals",
-				topic: "Node.js runtime",
-				format: "multiple_choice",
-				prompt:
-					"Why can a single Node.js process handle many concurrent connections?",
-				response: {
-					type: "single_choice",
-					options: [
-						{ id: "a", label: "It creates one OS thread per request" },
-						{
-							id: "b",
-							label: "It uses non-blocking I/O coordinated by an event loop",
-						},
-						{ id: "c", label: "It caches every response in memory" },
-						{ id: "d", label: "It runs JavaScript on the GPU" },
-					],
-				},
-			},
-			{
-				id: "be-q3",
-				skillId: "server-fundamentals",
-				topic: "Node.js runtime",
-				format: "technical_reasoning",
-				prompt:
-					"Explain why CPU-heavy work inside a request handler can slow down every other request in a Node.js API. How would you mitigate it?",
-				response: {
-					type: "text",
-					placeholder: "Explain the cause and a mitigation…",
-					minWords: 30,
-					maxLength: 2000,
-				},
-			},
-			{
-				id: "be-q4",
-				skillId: "api-design",
-				topic: "RESTful resources",
-				format: "multiple_choice",
-				prompt:
-					"Which HTTP method is idempotent and typically used to replace a resource entirely?",
-				response: {
-					type: "single_choice",
-					options: [
-						{ id: "a", label: "POST" },
-						{ id: "b", label: "PATCH" },
-						{ id: "c", label: "PUT" },
-						{ id: "d", label: "CONNECT" },
-					],
-				},
-			},
-			{
-				id: "be-q5",
-				skillId: "api-design",
-				topic: "Pagination & filtering",
-				format: "conceptual_comparison",
-				prompt:
-					"Compare offset-based and cursor-based pagination. What are the trade-offs, and when would you choose each?",
-				response: {
-					type: "text",
-					placeholder: "Compare both approaches…",
-					minWords: 30,
-					maxLength: 2000,
-				},
-			},
-			{
-				id: "be-q6",
-				skillId: "api-design",
-				topic: "Validation",
-				format: "role_scenario",
-				prompt:
-					"Describe the endpoint you would design, including validation and the error responses it can return.",
-				scenario:
-					"Learners need to update parts of their own profile, such as their display name and weekly study hours. Other users must not be able to change it.",
-				response: {
-					type: "text",
-					placeholder: "Describe the method, path, validation and errors…",
-					minWords: 40,
-					maxLength: 3000,
-				},
-			},
-			{
-				id: "be-q7",
-				skillId: "data",
-				topic: "SQL",
-				format: "multiple_choice",
-				prompt:
-					"What is the main trade-off of adding an index to a frequently queried column?",
-				response: {
-					type: "single_choice",
-					options: [
-						{
-							id: "a",
-							label:
-								"Faster reads on that column, with extra storage and slower writes",
-						},
-						{ id: "b", label: "Faster writes, with slower reads" },
-						{ id: "c", label: "It guarantees uniqueness with no cost" },
-						{ id: "d", label: "It removes the need for a primary key" },
-					],
-				},
-			},
-			{
-				id: "be-q8",
-				skillId: "data",
-				topic: "SQL",
-				format: "code_analysis",
-				prompt: "What does this query return for a user who has no orders?",
-				code: {
-					language: "sql",
-					content:
-						"SELECT u.name, COUNT(o.id) AS order_count\nFROM users u\nLEFT JOIN orders o ON o.user_id = u.id\nGROUP BY u.name;",
-				},
-				response: {
-					type: "single_choice",
-					options: [
-						{ id: "a", label: "The user is excluded from the results" },
-						{ id: "b", label: "The user's name with order_count = 0" },
-						{ id: "c", label: "The user's name with order_count = NULL" },
-						{ id: "d", label: "The query fails because of the LEFT JOIN" },
-					],
-				},
-			},
-			{
-				id: "be-q9",
-				skillId: "data",
-				topic: "Transactions",
+				id: "fs-q1",
+				skillId: "frontend-ui",
+				areaId: "frontend-ui",
+				topic: "Form validation UX",
 				format: "short_explanation",
 				prompt:
-					"In two or three sentences, explain what a database transaction is and why it matters when recording a payment.",
+					"Why should a full-stack app validate form inputs on both the client and the server rather than only on one side?",
 				response: {
 					type: "text",
-					placeholder: "Write a short explanation…",
+					placeholder: "Write your answer here...",
 					minWords: 20,
-					maxLength: 1500,
+					maxLength: 2000,
+				},
+			},
+			{
+				id: "fs-q2",
+				skillId: "backend-logic",
+				areaId: "backend-logic",
+				topic: "Server workflows",
+				format: "short_explanation",
+				prompt:
+					"What responsibilities belong in a route handler versus a service layer in a backend web application?",
+				response: {
+					type: "text",
+					placeholder: "Write your answer here...",
+					minWords: 20,
+					maxLength: 2000,
+				},
+			},
+			{
+				id: "fs-q3",
+				skillId: "api-contracts",
+				areaId: "api-contracts",
+				topic: "REST contracts & status codes",
+				format: "short_explanation",
+				prompt:
+					"When a form submission fails server validation, which HTTP status code and response shape should the API return so the frontend can display field errors cleanly?",
+				response: {
+					type: "text",
+					placeholder: "Write your answer here...",
+					minWords: 20,
+					maxLength: 2000,
+				},
+			},
+			{
+				id: "fs-q4",
+				skillId: "databases",
+				areaId: "databases",
+				topic: "Database transactions",
+				format: "short_explanation",
+				prompt:
+					"What happens to an order and inventory count if checkout fails halfway through a database transaction?",
+				response: {
+					type: "text",
+					placeholder: "Write your answer here...",
+					minWords: 20,
+					maxLength: 2000,
+				},
+			},
+			{
+				id: "fs-q5",
+				skillId: "api-contracts",
+				areaId: "api-contracts",
+				topic: "Optimistic updates vs server truth",
+				format: "conceptual_comparison",
+				prompt:
+					"Compare optimistic UI updates with waiting for the server response. When is each approach appropriate?",
+				response: {
+					type: "text",
+					placeholder: "Write your answer here...",
+					minWords: 22,
+					maxLength: 2000,
+				},
+			},
+			{
+				id: "fs-q6",
+				skillId: "auth",
+				areaId: "auth",
+				topic: "Session security",
+				format: "role_scenario",
+				prompt:
+					"Why is storing a session token in an HttpOnly cookie generally safer than storing it in localStorage, and what trade-off does it introduce?",
+				response: {
+					type: "text",
+					placeholder: "Write your answer here...",
+					minWords: 22,
+					maxLength: 2000,
+				},
+			},
+			{
+				id: "fs-q7",
+				skillId: "databases",
+				areaId: "databases",
+				topic: "Relational keys & joins",
+				format: "short_explanation",
+				prompt:
+					"Why are foreign key constraints useful in a relational database even when your backend code already checks IDs?",
+				response: {
+					type: "text",
+					placeholder: "Write your answer here...",
+					minWords: 18,
+					maxLength: 2000,
+				},
+			},
+			{
+				id: "fs-q8",
+				skillId: "debugging",
+				areaId: "debugging",
+				topic: "Full-stack bug triage",
+				format: "role_scenario",
+				prompt:
+					"A user clicks Save and sees a generic error toast. How do you determine whether the bug is in the frontend, network request, API handler, or database?",
+				response: {
+					type: "text",
+					placeholder: "Write your answer here...",
+					minWords: 22,
+					maxLength: 2000,
+				},
+			},
+			{
+				id: "fs-q9",
+				skillId: "frontend-ui",
+				areaId: "frontend-ui",
+				topic: "Data caching & invalidation",
+				format: "technical_reasoning",
+				prompt:
+					"After a user updates their profile via a mutation, stale data still appears in the header until a full page reload. How would you solve this cleanly?",
+				response: {
+					type: "text",
+					placeholder: "Write your answer here...",
+					minWords: 20,
+					maxLength: 2000,
+				},
+			},
+		],
+	},
+	{
+		id: "diag-data-analyst-v2",
+		careerTrackSlug: "data-analyst",
+		title: "Data Analyst Skill Test",
+		version: "2.0.0",
+		description:
+			"A baseline assessment of SQL queries, data cleaning, business metrics, statistics, visual storytelling, and data validation.",
+		estimatedMinutes: 25,
+		timeLimitMinutes: null,
+		skillCategories: [
+			{
+				id: "sql",
+				name: "SQL queries",
+				description: "Joins, filtering, and aggregation.",
+			},
+			{
+				id: "cleaning",
+				name: "Data cleaning",
+				description: "Handling duplicates, nulls, and inconsistent formats.",
+			},
+			{
+				id: "metrics",
+				name: "Business metrics",
+				description: "KPI definitions, cohorts, and funnels.",
+			},
+			{
+				id: "statistics",
+				name: "Basic statistics",
+				description: "Distributions, averages, and variance.",
+			},
+			{
+				id: "visualization",
+				name: "Visual storytelling",
+				description: "Selecting clear, honest charts.",
+			},
+			{
+				id: "validation",
+				name: "Data checks",
+				description: "Reconciling anomalies and missing records.",
+			},
+		],
+		questionFormats: [
+			"short_explanation",
+			"conceptual_comparison",
+			"technical_reasoning",
+			"role_scenario",
+		],
+		questions: [
+			{
+				id: "da-q1",
+				skillId: "sql",
+				areaId: "sql",
+				topic: "LEFT JOIN vs INNER JOIN",
+				format: "conceptual_comparison",
+				prompt:
+					"How does a LEFT JOIN differ from an INNER JOIN when counting orders per customer, and why does that choice affect your totals?",
+				response: {
+					type: "text",
+					placeholder: "Write your answer here...",
+					minWords: 20,
+					maxLength: 2000,
+				},
+			},
+			{
+				id: "da-q2",
+				skillId: "cleaning",
+				areaId: "cleaning",
+				topic: "Missing & duplicate records",
+				format: "short_explanation",
+				prompt:
+					"Before calculating monthly revenue from a raw export, what cleaning checks should you run on nulls, duplicates, and date formats?",
+				response: {
+					type: "text",
+					placeholder: "Write your answer here...",
+					minWords: 20,
+					maxLength: 2000,
+				},
+			},
+			{
+				id: "da-q3",
+				skillId: "metrics",
+				areaId: "metrics",
+				topic: "KPI definitions",
+				format: "short_explanation",
+				prompt:
+					"Why can two teams report different 'active user' numbers from the same database, and how would you align on one reliable metric definition?",
+				response: {
+					type: "text",
+					placeholder: "Write your answer here...",
+					minWords: 20,
+					maxLength: 2000,
+				},
+			},
+			{
+				id: "da-q4",
+				skillId: "statistics",
+				areaId: "statistics",
+				topic: "Mean vs median",
+				format: "short_explanation",
+				prompt:
+					"When analyzing customer order values with a few very large enterprise purchases, why can the mean mislead stakeholders compared with the median?",
+				response: {
+					type: "text",
+					placeholder: "Write your answer here...",
+					minWords: 20,
+					maxLength: 2000,
+				},
+			},
+			{
+				id: "da-q5",
+				skillId: "sql",
+				areaId: "sql",
+				topic: "WHERE vs HAVING",
+				format: "conceptual_comparison",
+				prompt:
+					"Explain the difference between WHERE and HAVING in a SQL query with GROUP BY, and give a quick example of each.",
+				response: {
+					type: "text",
+					placeholder: "Write your answer here...",
+					minWords: 20,
+					maxLength: 2000,
+				},
+			},
+			{
+				id: "da-q6",
+				skillId: "visualization",
+				areaId: "visualization",
+				topic: "Chart selection",
+				format: "role_scenario",
+				prompt:
+					"You need to show weekly conversion trends across three acquisition channels to leadership. Which chart type would you choose and why?",
+				response: {
+					type: "text",
+					placeholder: "Write your answer here...",
+					minWords: 18,
+					maxLength: 2000,
+				},
+			},
+			{
+				id: "da-q7",
+				skillId: "metrics",
+				areaId: "metrics",
+				topic: "Funnel drop-off",
+				format: "role_scenario",
+				prompt:
+					"Checkout conversion dropped 15% this week while site traffic stayed flat. What breakdowns would you inspect first to explain the drop?",
+				response: {
+					type: "text",
+					placeholder: "Write your answer here...",
+					minWords: 20,
+					maxLength: 2000,
+				},
+			},
+			{
+				id: "da-q8",
+				skillId: "validation",
+				areaId: "validation",
+				topic: "Reconciling dashboard anomalies",
+				format: "role_scenario",
+				prompt:
+					"A dashboard suddenly shows double the normal revenue for yesterday after a pipeline update. How would you investigate and verify the root cause?",
+				response: {
+					type: "text",
+					placeholder: "Write your answer here...",
+					minWords: 22,
+					maxLength: 2000,
+				},
+			},
+			{
+				id: "da-q9",
+				skillId: "cleaning",
+				areaId: "cleaning",
+				topic: "Handling outliers",
+				format: "technical_reasoning",
+				prompt:
+					"Should you automatically delete outlier rows from a dataset before reporting? Explain how you decide what to keep, flag, or exclude.",
+				response: {
+					type: "text",
+					placeholder: "Write your answer here...",
+					minWords: 20,
+					maxLength: 2000,
 				},
 			},
 		],

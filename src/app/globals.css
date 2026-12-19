@@ -226,6 +226,14 @@
 	background-size: 48px 48px;
 }
 
+@utility bg-dot-grid {
+	background-image: radial-gradient(
+		color-mix(in oklab, var(--primary) 13%, transparent) 1px,
+		transparent 1px
+	);
+	background-size: 20px 20px;
+}
+
 @layer base {
 	* {
 		@apply border-border outline-ring/50;

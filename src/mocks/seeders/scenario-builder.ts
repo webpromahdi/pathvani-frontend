@@ -33,11 +33,12 @@ import {
 	subscriptionPlanConfig,
 } from "@/mocks/config/policy-defaults";
 import { careerTracks } from "@/mocks/data/career-tracks";
-import { diagnosticAssessments } from "@/mocks/data/diagnostics/assessments";
 import {
 	draftScenarioAnsweredCount,
+	sampleFlaggedQuestionIds,
 	sampleResponses,
 } from "@/mocks/data/diagnostics/sample-responses";
+import { getAssessmentForTrack } from "@/mocks/data/diagnostics/track-assessment-builder";
 import { PASS_DURATION_DAYS } from "@/mocks/data/learner-scenarios";
 import { generateSkillGapReport } from "@/mocks/engines/report-generator";
 import {
@@ -140,19 +141,12 @@ function sampleResponseMap(slug: string, limit?: number): ResponseMap {
 	return Object.fromEntries(
 		entries.map(([questionId, value]) => [
 			questionId,
-			value.optionId
-				? {
-						questionId,
-						type: "single_choice" as const,
-						optionId: value.optionId,
-						updatedAt: at,
-					}
-				: {
-						questionId,
-						type: "text" as const,
-						text: value.text ?? "",
-						updatedAt: at,
-					},
+			{
+				questionId,
+				type: "text" as const,
+				text: value.text ?? "",
+				updatedAt: at,
+			},
 		]),
 	);
 }
@@ -383,11 +377,9 @@ export function buildScenarioRecord(
 	);
 	enrollment.onboarding.cvUploadedAt = enrollment.cv.uploadedAt;
 
-	const assessment = diagnosticAssessments.find(
-		(item) => item.careerTrackSlug === careerTrackSlug,
-	);
 	const track = careerTracks.find((item) => item.slug === careerTrackSlug);
-	if (!assessment || !track) return record;
+	if (!track) return record;
+	const assessment = getAssessmentForTrack(track);
 
 	const attempt: DiagnosticAttempt = {
 		id: `att_${learnerId}`,
@@ -399,6 +391,10 @@ export function buildScenarioRecord(
 			careerTrackSlug,
 			scenario === "assessing" ? draftScenarioAnsweredCount : undefined,
 		),
+		flaggedQuestionIds:
+			scenario === "assessing"
+				? []
+				: [...(sampleFlaggedQuestionIds[careerTrackSlug] ?? [])],
 		currentIndex: scenario === "assessing" ? draftScenarioAnsweredCount : 0,
 		startedAt: scenario === "paid_expired" ? daysAgo(108) : daysAgo(10),
 		lastSavedAt: daysAgo(1),

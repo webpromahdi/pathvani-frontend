@@ -13,6 +13,7 @@ import {
 	getDailyQuestForBatchAndDate,
 	getTrackMissions,
 } from "@/mocks/data/career-quest";
+import { sampleResponses } from "@/mocks/data/diagnostics/sample-responses";
 import {
 	calculateMissionXpAward,
 	evaluateMissionResponses,
@@ -27,6 +28,7 @@ import {
 import { careerTrackService } from "@/mocks/handlers/career-track.handler";
 import { careerQuestService } from "@/mocks/handlers/learner/career-quest.handler";
 import { devScenarioService } from "@/mocks/handlers/learner/dev-scenario.handler";
+import { diagnosticService } from "@/mocks/handlers/learner/diagnostic.handler";
 import { enrollmentService } from "@/mocks/handlers/learner/enrollment.handler";
 import { learnerService } from "@/mocks/handlers/learner/journey.handler";
 import { scoringService } from "@/mocks/handlers/learner/scoring.handler";
@@ -979,6 +981,240 @@ describe("Career Track mock cleanup & versioned learner store migration", () => 
 		const completed = await unwrap(learnerService.getJourney());
 		assert.equal(completed.stage, "diagnostic_ready");
 		assert.equal(completed.enrollment?.cv?.fileName, "My-CV.pdf");
+
+		mockPersistence.remove(key);
+	});
+});
+
+describe("Free Skill Test — End-to-End Flow, Persistence & Report Integrity", () => {
+	it("persists draft answers and flags per learner, keeps unanswered questions not_assessed, generates answer-specific results, and locks after submit", async () => {
+		await loginAs("skilltest-be@pathvani.test", "Learner@123");
+		const learnerId = "usr_skilltest-be";
+		const key = `pathvani.mock.v1.learner.${learnerId}`;
+		mockPersistence.remove(key);
+
+		// Complete onboarding for Backend Developer
+		await unwrap(enrollmentService.selectCareerTrack("backend-developer"));
+		await unwrap(
+			enrollmentService.saveIntakeProfile({
+				educationLevel: "bachelors",
+				currentStatus: "recent_graduate",
+				technicalSkills: ["Node.js", "SQL"],
+				previousTraining: "CS coursework",
+				experience: "Built REST APIs.",
+				weeklyHours: "10_15",
+				preferredSchedule: "weekday_evenings",
+				preparationPreferences: [],
+			}),
+		);
+		await unwrap(
+			enrollmentService.uploadCv({
+				fileName: "backend-cv.pdf",
+				fileSize: 180_000,
+				mimeType: "application/pdf",
+			}),
+		);
+
+		const beforeStart = await unwrap(learnerService.getJourney());
+		assert.equal(beforeStart.stage, "diagnostic_ready");
+		assert.equal(beforeStart.diagnostic.status, "not_started");
+
+		// Start single free attempt
+		const started = await unwrap(diagnosticService.startAttempt());
+		assert.equal(started.status, "draft");
+		assert.deepEqual(started.flaggedQuestionIds, []);
+
+		const session = await unwrap(diagnosticService.getSession());
+		assert.equal(session.assessment.questions.length, 9);
+		assert.equal(
+			session.assessment.questions.every((q) => q.response.type === "text"),
+			true,
+		);
+		assert.equal(
+			session.assessment.questions[3]?.prompt,
+			"What happens to an order if the payment fails halfway through a database transaction?",
+		);
+
+		// Autosave 8 written answers (leaving Q8 Debugging unanswered) and flag Q6
+		const nowIso = new Date().toISOString();
+		const responses = Object.fromEntries(
+			Object.entries(sampleResponses["backend-developer"] ?? {}).map(
+				([qId, val]) => [
+					qId,
+					{
+						questionId: qId,
+						type: "text" as const,
+						text: val.text,
+						updatedAt: nowIso,
+					},
+				],
+			),
+		);
+		const savedDraft = await unwrap(
+			diagnosticService.saveDraft({
+				responses,
+				currentIndex: 5,
+				flaggedQuestionIds: ["be-q6"],
+			}),
+		);
+		assert.equal(savedDraft.currentIndex, 5);
+		assert.deepEqual(savedDraft.flaggedQuestionIds, ["be-q6"]);
+
+		// Verify draft persists and journey reflects Resume state with accurate counts
+		const midJourney = await unwrap(learnerService.getJourney());
+		assert.equal(midJourney.stage, "diagnostic_in_progress");
+		assert.equal(midJourney.diagnostic.answeredCount, 8);
+		assert.equal(midJourney.diagnostic.flaggedCount, 1);
+		assert.equal(midJourney.diagnostic.totalQuestions, 9);
+
+		// Submit Skill Test
+		const report = await unwrap(
+			diagnosticService.submit({
+				responses,
+				flaggedQuestionIds: ["be-q6"],
+			}),
+		);
+		assert.equal(report.status, "initial_estimate");
+		assert.equal(report.answeredCount, 8);
+		assert.equal(report.totalQuestions, 9);
+		assert.deepEqual(report.skippedQuestionNumbers, [8]);
+
+		// Screen 05 findings: answer-specific feedback across all 4 quadrants + skipped Debugging notice
+		assert.equal(report.findings.strengths.headline, "HTTP and API design");
+		assert.equal(
+			report.findings.needsImprovement.headline,
+			"Database transactions",
+		);
+		assert.match(report.findings.needsImprovement.detail, /question 4/i);
+		assert.equal(report.findings.missingConcept.headline, "Resource ownership");
+		assert.equal(
+			report.findings.communication.headline,
+			"Explain your reasoning",
+		);
+		assert.match(report.findings.communication.detail, /201 Created/i);
+		assert.equal(
+			report.unassessedReportNote,
+			"Debugging was not assessed because question 8 was skipped.",
+		);
+
+		// Screen 06 Initial Skill Map: 6 role-specific nodes; skipped Debugging stays not_assessed
+		assert.equal(report.skillMapNodes.length, 6);
+		const byArea = Object.fromEntries(
+			report.skillMapNodes.map((n) => [n.areaId, n]),
+		);
+		assert.equal(byArea.programming?.proficiency, "developing");
+		assert.equal(byArea.servers?.proficiency, "proficient");
+		assert.equal(byArea.apis?.proficiency, "proficient");
+		assert.equal(byArea.databases?.proficiency, "needs_improvement");
+		assert.equal(byArea["access-control"]?.proficiency, "needs_improvement");
+		assert.equal(byArea.debugging?.proficiency, "not_assessed");
+		assert.equal(byArea.debugging?.estimate, null);
+
+		// Screen 07 Priorities: 3 ranked items excluding unassessed Debugging
+		assert.equal(report.priorities.length, 3);
+		assert.equal(report.priorities[0]?.title, "Database transactions");
+		assert.equal(report.priorities[1]?.title, "Access control");
+		assert.equal(report.priorities[2]?.title, "Explain API decisions");
+		assert.equal(
+			report.priorities.some((p) => p.areaId === "debugging"),
+			false,
+		);
+		assert.equal(
+			report.unassessedRankingNote,
+			"Debugging was left out of this ranking because question 8 was unanswered.",
+		);
+
+		// Journey now reports diagnosed (View Results) and further edits/retakes are blocked
+		const afterSubmit = await unwrap(learnerService.getJourney());
+		assert.equal(afterSubmit.stage, "diagnosed");
+
+		await assert.rejects(
+			() =>
+				unwrap(
+					diagnosticService.saveDraft({
+						responses,
+						currentIndex: 0,
+						flaggedQuestionIds: [],
+					}),
+				),
+			(err: unknown) =>
+				typeof err === "object" &&
+				err !== null &&
+				"code" in err &&
+				(err as { code: string }).code === "ATTEMPT_ALREADY_SUBMITTED",
+		);
+
+		await assert.rejects(
+			() => unwrap(diagnosticService.startAttempt()),
+			(err: unknown) =>
+				typeof err === "object" &&
+				err !== null &&
+				"code" in err &&
+				(err as { code: string }).code === "FREE_ATTEMPT_USED",
+		);
+
+		mockPersistence.remove(key);
+	});
+
+	it("generates realistic role-specific assessments and 6-node Skill Maps for additional selectable Career Tracks", async () => {
+		await loginAs("skilltest-devops@pathvani.test", "Learner@123");
+		const learnerId = "usr_skilltest-devops";
+		const key = `pathvani.mock.v1.learner.${learnerId}`;
+		mockPersistence.remove(key);
+
+		await unwrap(enrollmentService.selectCareerTrack("devops-engineer"));
+		await unwrap(
+			enrollmentService.saveIntakeProfile({
+				educationLevel: "bachelors",
+				currentStatus: "recent_graduate",
+				technicalSkills: ["Linux", "Docker"],
+				previousTraining: "Cloud lab",
+				experience: "Configured CI workflows.",
+				weeklyHours: "5_10",
+				preferredSchedule: "flexible",
+				preparationPreferences: [],
+			}),
+		);
+		await unwrap(
+			enrollmentService.uploadCv({
+				fileName: "devops-cv.pdf",
+				fileSize: 150_000,
+				mimeType: "application/pdf",
+			}),
+		);
+
+		await unwrap(diagnosticService.startAttempt());
+		const session = await unwrap(diagnosticService.getSession());
+		assert.equal(session.assessment.careerTrackSlug, "devops-engineer");
+		assert.equal(session.assessment.title, "DevOps Engineer Skill Test");
+		assert.equal(session.assessment.questions.length, 9);
+
+		// Answer 1 question and leave the rest unanswered -> only that area is assessed
+		const firstQ = session.assessment.questions[0];
+		assert.ok(firstQ);
+		const report = await unwrap(
+			diagnosticService.submit({
+				responses: {
+					[firstQ.id]: {
+						questionId: firstQ.id,
+						type: "text",
+						text: "A strong core foundation in Linux prevents production bugs and scales reliably for every deployment scenario.",
+						updatedAt: new Date().toISOString(),
+					},
+				},
+			}),
+		);
+		assert.equal(report.answeredCount, 1);
+		assert.equal(report.skillMapNodes.length, 6);
+		const assessedNodes = report.skillMapNodes.filter(
+			(n) => n.proficiency !== "not_assessed",
+		);
+		const unassessedNodes = report.skillMapNodes.filter(
+			(n) => n.proficiency === "not_assessed",
+		);
+		assert.equal(assessedNodes.length, 1);
+		assert.equal(unassessedNodes.length, 5);
+		assert.ok(report.unassessedReportNote);
 
 		mockPersistence.remove(key);
 	});

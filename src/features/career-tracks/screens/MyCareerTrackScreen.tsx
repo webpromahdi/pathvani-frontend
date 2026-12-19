@@ -42,7 +42,7 @@ function resolveSkillTestCard(
 				eyebrow: "Free Skill Test",
 				statusLabel: "In progress",
 				title: track.assessmentHeadline,
-				description: `You have answered ${journey.diagnostic.answeredCount} of ${journey.diagnostic.totalQuestions} questions. Pick up right where you left off.`,
+				description: `You have answered ${journey.diagnostic.answeredCount} of ${journey.diagnostic.totalQuestions} questions${journey.diagnostic.flaggedCount > 0 ? ` (${journey.diagnostic.flaggedCount} flagged)` : ""}. Pick up right where you left off.`,
 				meta: "One free attempt · Draft saved",
 				ctaLabel: "Resume Skill Test",
 				ctaHref: LEARNER_ROUTES.assessment,
@@ -51,11 +51,11 @@ function resolveSkillTestCard(
 			return {
 				eyebrow: "Free Skill Test",
 				statusLabel: "Completed",
-				title: "Your Skill-Gap Report is ready",
+				title: "Your Skill Test results are ready",
 				description:
-					"Review your assessed strengths, priority skill gaps, and recommended preparation path.",
+					"Review your AI Skill-Gap Report, Initial Skill Map, and recommended preparation priorities.",
 				meta: "Free attempt completed",
-				ctaLabel: "View Skill-Gap Report",
+				ctaLabel: "View Results",
 				ctaHref: LEARNER_ROUTES.report,
 			};
 		case "paid_new":
@@ -98,7 +98,7 @@ function resolveSkillTestCard(
 				title: track.assessmentHeadline,
 				description: "Find out what you know and where to focus your practice.",
 				meta: "One free attempt",
-				ctaLabel: "View test instructions",
+				ctaLabel: "Start Skill Test",
 				ctaHref: LEARNER_ROUTES.diagnose,
 			};
 	}

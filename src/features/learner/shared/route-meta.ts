@@ -31,8 +31,9 @@ const LEARNER_ROUTE_HANDLES: Record<string, RouteHandle> = {
 		crumbs: [{ label: "My Career Track", href: LEARNER_ROUTES.careerTrack }],
 	},
 	[LEARNER_ROUTES.report]: {
-		title: "Skill-Gap Report",
-		crumbs: [{ label: "Skill Check", href: LEARNER_ROUTES.diagnose }],
+		title: "Skill Test results",
+		breadcrumbPage: "Skill Test results",
+		crumbs: [{ label: "My Career Track", href: LEARNER_ROUTES.careerTrack }],
 	},
 	[LEARNER_ROUTES.sprint]: {
 		title: "Weekly Sprint",

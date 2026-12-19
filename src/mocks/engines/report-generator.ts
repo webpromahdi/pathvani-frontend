@@ -4,43 +4,51 @@ import type {
 	ConceptAssessment,
 	DiagnosticAssessment,
 	DiagnosticAttempt,
+	InitialSkillMapNode,
 	PreparationRecommendation,
 	ProficiencyLevel,
 	SkillAssessment,
+	SkillGapFinding,
 	SkillGapReport,
+	UnassessedAreaNotice,
 } from "@/api/contracts/learner/diagnostic";
-import {
-	diagnosticRubrics,
-	type QuestionRubric,
-} from "@/mocks/data/diagnostics/rubrics";
-import {
-	notAssessedSkills,
-	skillRelevance,
-} from "@/mocks/data/diagnostics/skill-guidance";
+import type { WrittenQuestionRubric } from "@/mocks/data/diagnostics/rubrics";
+import { skillRelevance } from "@/mocks/data/diagnostics/skill-guidance";
+import { getRubricForQuestion } from "@/mocks/data/diagnostics/track-assessment-builder";
 
 /*
  * MOCK EVALUATION. Deterministic rules that stand in for the AI Gateway's
  * Skill-Gap Report. The same answers always produce the same report.
- * The diagnostic never awards "mastered": mastery requires practice evidence.
+ * - Unanswered questions remain "not_assessed", never automatically incorrect.
+ * - The diagnostic never awards "mastered": mastery requires independent practice evidence.
  */
 
 interface QuestionOutcome {
 	questionId: string;
+	questionNumber: number;
 	skillId: string;
+	areaId: string;
 	topic: string;
-	concept: string;
-	advice: string;
+	rubric: WrittenQuestionRubric;
 	answered: boolean;
 	score: number;
-	kind: QuestionRubric["kind"];
-	missingIdeas: string[];
+	matchedCount: number;
+	missingIdeas: { label: string; missingDetail: string }[];
 	words: number;
 	minWords: number;
 	hasExample: boolean;
+	isTerseReasoning: boolean;
+	matchedPatternWeakness?: string;
+	matchedPatternMissing?: string;
+	matchedPatternCommunication?: string;
+	matchedPatternPriorityReason?: string;
 }
 
 const EXAMPLE_PATTERN =
-	/(for example|e\.g\.|such as|for instance|like a|\(\)|=>|\[|\{)/i;
+	/(for example|e\.g\.|such as|for instance|like a|\(\)|=>|\[|\{|patch|post|get|select|201|403)/i;
+
+const REASONING_CONNECTOR_PATTERN =
+	/(because|since|therefore|so that|which means|instead of|whereas|compared|differs|prevents|avoids|ensures)/i;
 
 const countWords = (text: string) =>
 	text.trim().split(/\s+/).filter(Boolean).length;
@@ -53,93 +61,434 @@ export function levelFromScore(
 	return "needs_improvement";
 }
 
-function evaluate(
-	questionId: string,
-	skillId: string,
+function formatNaturalList(items: string[]): string {
+	const [first, second] = items;
+	if (!first) return "";
+	if (items.length === 1) return first;
+	if (items.length === 2 && second) return `${first} and ${second}`;
+	return `${items.slice(0, -1).join(", ")}, and ${items[items.length - 1] ?? ""}`;
+}
+
+function formatQuestionNumbersPhrase(nums: number[]): string {
+	if (nums.length === 0) return "";
+	if (nums.length === 1) return `question ${nums[0]}`;
+	return `questions ${formatNaturalList(nums.map(String))}`;
+}
+
+function buildFallbackRubric(
+	areaId: string,
 	topic: string,
-	minWords: number,
+	questionNumber: number,
+): WrittenQuestionRubric {
+	return {
+		kind: "text",
+		areaId,
+		concept: topic,
+		strengthHeadline: topic,
+		strengthFeedback: `You explained ${topic.toLowerCase()} clearly in question ${questionNumber}.`,
+		weaknessHeadline: topic,
+		weaknessSummary: `In question ${questionNumber}, your answer on ${topic.toLowerCase()} needs more technical detail.`,
+		missingConceptHeadline: topic,
+		missingConceptDetail: `In question ${questionNumber}, key mechanics of ${topic.toLowerCase()} were not addressed.`,
+		communicationHeadline: "Explain your reasoning",
+		communicationTerseFeedback: `In question ${questionNumber}, expand your answer with the reasoning behind your choice.`,
+		priorityTitle: topic,
+		priorityReason: `Your answer in question ${questionNumber} missed core details.`,
+		practiceNext: `Write a short step-by-step explanation of ${topic.toLowerCase()} with one concrete example.`,
+		keyIdeas: [
+			{
+				label: `core ${topic.toLowerCase()} concepts`,
+				terms: ["because", "when", "how", "why", "prevent", "ensure", "handle"],
+				missingDetail: `explaining how ${topic.toLowerCase()} works in practice`,
+			},
+		],
+	};
+}
+
+function evaluateQuestion(
+	track: CareerTrack,
+	question: DiagnosticAssessment["questions"][number],
+	questionNumber: number,
 	response?: AssessmentResponse,
 ): QuestionOutcome {
-	const rubric = diagnosticRubrics[questionId];
-	const base = {
-		questionId,
-		skillId,
-		topic,
-		concept: rubric.concept,
-		advice: rubric.advice,
-		kind: rubric.kind,
-		minWords,
-		missingIdeas: [] as string[],
-		words: 0,
-		hasExample: false,
-	};
-
-	if (rubric.kind === "choice") {
-		const answered = response?.type === "single_choice";
-		const correct = answered && response.optionId === rubric.correctOptionId;
-		return { ...base, answered, score: correct ? 1 : 0 };
-	}
+	const areaId = question.areaId ?? question.skillId;
+	const rubric =
+		getRubricForQuestion(track, question.id) ??
+		buildFallbackRubric(areaId, question.topic, questionNumber);
+	const minWords =
+		question.response.type === "text" ? (question.response.minWords ?? 20) : 20;
 
 	const text = response?.type === "text" ? response.text.trim() : "";
-	if (!text)
+	if (!text) {
 		return {
-			...base,
+			questionId: question.id,
+			questionNumber,
+			skillId: question.skillId,
+			areaId,
+			topic: question.topic,
+			rubric,
 			answered: false,
 			score: 0,
-			missingIdeas: rubric.keyIdeas.map((idea) => idea.label),
+			matchedCount: 0,
+			missingIdeas: rubric.keyIdeas.map((idea) => ({
+				label: idea.label,
+				missingDetail: idea.missingDetail,
+			})),
+			words: 0,
+			minWords,
+			hasExample: false,
+			isTerseReasoning: false,
 		};
+	}
 
 	const lower = text.toLowerCase();
 	const matched = rubric.keyIdeas.filter((idea) =>
 		idea.terms.some((term) => lower.includes(term)),
 	);
+	const missingIdeas = rubric.keyIdeas
+		.filter((idea) => !matched.includes(idea))
+		.map((idea) => ({
+			label: idea.label,
+			missingDetail: idea.missingDetail,
+		}));
+
 	const words = countWords(text);
-	const coverage = matched.length / rubric.keyIdeas.length;
+	const coverage =
+		rubric.keyIdeas.length > 0 ? matched.length / rubric.keyIdeas.length : 0.5;
+	const hasReasoning = REASONING_CONNECTOR_PATTERN.test(text);
+	const hasExample = EXAMPLE_PATTERN.test(text);
+
+	let matchedPatternWeakness: string | undefined;
+	let matchedPatternMissing: string | undefined;
+	let matchedPatternCommunication: string | undefined;
+	let matchedPatternPriorityReason: string | undefined;
+
+	for (const pattern of rubric.specificPatterns ?? []) {
+		const presentOk =
+			!pattern.presentAny ||
+			pattern.presentAny.some((term) => lower.includes(term));
+		const absentOk = pattern.absentAll.every((term) => !lower.includes(term));
+		if (presentOk && absentOk) {
+			matchedPatternWeakness ??= pattern.weaknessFeedback;
+			matchedPatternMissing ??= pattern.missingConceptDetail;
+			matchedPatternCommunication ??= pattern.communicationFeedback;
+			matchedPatternPriorityReason ??= pattern.priorityReason;
+		}
+	}
+
+	const isTerseReasoning =
+		Boolean(matchedPatternCommunication) ||
+		(words < Math.max(12, Math.floor(minWords * 0.6)) && !hasReasoning);
+
 	const lengthFactor =
-		words >= minWords ? 1 : words >= minWords / 2 ? 0.85 : 0.65;
+		words >= minWords ? 1 : words >= minWords / 2 ? 0.85 : 0.72;
+
+	// If a learner gave the right core fact (e.g. "201 Created") but lacked reasoning,
+	// give partial technical credit while still surfacing the communication gap.
+	let score = Math.min(1, coverage * 1.12) * lengthFactor;
+	if (matchedPatternCommunication && matched.length >= 1) {
+		score = Math.max(score, 0.52);
+	}
+
 	return {
-		...base,
+		questionId: question.id,
+		questionNumber,
+		skillId: question.skillId,
+		areaId,
+		topic: question.topic,
+		rubric,
 		answered: true,
-		score: Math.min(1, coverage * 1.1) * lengthFactor,
-		missingIdeas: rubric.keyIdeas
-			.filter((idea) => !matched.includes(idea))
-			.map((idea) => idea.label),
+		score,
+		matchedCount: matched.length,
+		missingIdeas,
 		words,
-		hasExample: EXAMPLE_PATTERN.test(text),
+		minWords,
+		hasExample,
+		isTerseReasoning,
+		matchedPatternWeakness,
+		matchedPatternMissing,
+		matchedPatternCommunication,
+		matchedPatternPriorityReason,
 	};
 }
 
 function conceptNote(outcome: QuestionOutcome): string {
-	if (!outcome.answered)
+	if (!outcome.answered) {
 		return "No response submitted, so this concept was not assessed.";
-	if (outcome.kind === "choice") {
-		return outcome.score === 1
-			? "Answered correctly."
-			: "The selected answer was incorrect.";
 	}
-	if (outcome.missingIdeas.length === 0)
+	if (outcome.missingIdeas.length === 0) {
 		return "Covered the key ideas clearly.";
-	return `Did not address ${outcome.missingIdeas.slice(0, 2).join(" or ")}.`;
+	}
+	return `Did not address ${outcome.missingIdeas
+		.slice(0, 2)
+		.map((idea) => idea.label)
+		.join(" or ")}.`;
 }
 
-function buildRecommendation(
-	outcome: QuestionOutcome,
-	skillName: string,
-): PreparationRecommendation {
-	const whatToImprove =
-		outcome.kind === "choice"
-			? `Your ${outcome.topic} answer suggests more practice is needed on ${outcome.concept.toLowerCase()}.`
-			: `Your explanation of ${outcome.concept.toLowerCase()} did not cover ${outcome.missingIdeas.slice(0, 2).join(" or ") || "the reasoning behind it"}.`;
+function buildUnassessedNotices(
+	unassessedAreas: UnassessedAreaNotice[],
+	partialSkippedNumbers: number[],
+	answeredCount: number,
+	totalQuestions: number,
+): { reportNote: string | null; rankingNote: string | null } {
+	if (answeredCount === 0) {
+		return {
+			reportNote: `None of the ${totalQuestions} questions were answered, so all skill areas remain not assessed.`,
+			rankingNote:
+				"No topics were ranked because all questions were left unanswered.",
+		};
+	}
+
+	const reportParts: string[] = [];
+	let rankingNote: string | null = null;
+
+	if (unassessedAreas.length === 1) {
+		const only = unassessedAreas[0];
+		if (only) {
+			const qPhrase = formatQuestionNumbersPhrase(only.questionNumbers);
+			const verb = only.questionNumbers.length === 1 ? "was" : "were";
+			reportParts.push(
+				`${only.areaTitle} was not assessed because ${qPhrase} ${verb} skipped.`,
+			);
+			rankingNote = `${only.areaTitle} was left out of this ranking because ${qPhrase} ${verb} unanswered.`;
+		}
+	} else if (unassessedAreas.length > 1) {
+		const areaList = formatNaturalList(
+			unassessedAreas.map((area) => area.areaTitle),
+		);
+		const allNums = unassessedAreas
+			.flatMap((area) => area.questionNumbers)
+			.sort((a, b) => a - b);
+		const qPhrase = formatQuestionNumbersPhrase(allNums);
+		reportParts.push(
+			`${areaList} were not assessed because ${qPhrase} were skipped.`,
+		);
+		rankingNote = `${areaList} were left out of this ranking because ${qPhrase} were unanswered.`;
+	}
+
+	if (partialSkippedNumbers.length > 0 && unassessedAreas.length === 0) {
+		const qPhrase = formatQuestionNumbersPhrase(partialSkippedNumbers);
+		const verb = partialSkippedNumbers.length === 1 ? "was" : "were";
+		const capitalized = qPhrase.charAt(0).toUpperCase() + qPhrase.slice(1);
+		reportParts.push(`${capitalized} ${verb} skipped and left unassessed.`);
+	}
+
 	return {
+		reportNote: reportParts.length > 0 ? reportParts.join(" ") : null,
+		rankingNote,
+	};
+}
+
+function buildReportFindings(
+	outcomes: QuestionOutcome[],
+): SkillGapReport["findings"] {
+	const answered = outcomes.filter((o) => o.answered);
+
+	if (answered.length === 0) {
+		return {
+			strengths: {
+				kind: "strengths",
+				label: "Your strengths",
+				headline: "No answers submitted yet",
+				detail:
+					"You left all questions unanswered, so existing strengths could not be estimated from this attempt.",
+			},
+			needsImprovement: {
+				kind: "needs_improvement",
+				label: "Needs improvement",
+				headline: "Skills not yet assessed",
+				detail:
+					"Unanswered questions are treated as not assessed rather than incorrect.",
+			},
+			missingConcept: {
+				kind: "missing_concept",
+				label: "Missing concept",
+				headline: "Baseline needed",
+				detail:
+					"Complete your first practice topics to establish a baseline for each concept.",
+			},
+			communication: {
+				kind: "communication",
+				label: "Communication",
+				headline: "Written explanations not assessed",
+				detail:
+					"No written responses were submitted, so written communication could not be evaluated.",
+			},
+		};
+	}
+
+	// 1. Strengths — highest-scoring answered outcomes
+	const sortedStrong = [...answered].sort((a, b) => b.score - a.score);
+	const topStrong = sortedStrong[0] ?? answered[0];
+	if (!topStrong) {
+		throw new Error("Expected at least one answered outcome.");
+	}
+	const strongMatches = sortedStrong.filter((o) => o.score >= 0.7);
+	const strengthsFinding: SkillGapFinding =
+		strongMatches.length > 0
+			? {
+					kind: "strengths",
+					label: "Your strengths",
+					headline: topStrong.rubric.strengthHeadline,
+					detail: topStrong.rubric.strengthFeedback,
+					questionNumbers: strongMatches
+						.slice(0, 3)
+						.map((o) => o.questionNumber),
+				}
+			: {
+					kind: "strengths",
+					label: "Your strengths",
+					headline: topStrong.rubric.strengthHeadline,
+					detail: `In question ${topStrong.questionNumber}, you showed early familiarity with ${topStrong.rubric.concept.toLowerCase()}.`,
+					questionNumbers: [topStrong.questionNumber],
+				};
+
+	// 2. Needs improvement — lowest-scoring answered outcome (preferring explicit pattern matches)
+	const sortedWeak = [...answered].sort((a, b) => {
+		const aWeakBoost = a.matchedPatternWeakness ? -0.15 : 0;
+		const bWeakBoost = b.matchedPatternWeakness ? -0.15 : 0;
+		return a.score + aWeakBoost - (b.score + bWeakBoost);
+	});
+	const primaryWeak = sortedWeak[0] ?? topStrong;
+	const needsImprovementDetail =
+		primaryWeak.matchedPatternWeakness ??
+		(primaryWeak.score < 0.7
+			? primaryWeak.rubric.weaknessSummary
+			: `In question ${primaryWeak.questionNumber}, your answer was solid — adding edge-case details on ${primaryWeak.rubric.concept.toLowerCase()} would strengthen it further.`);
+	const needsImprovementFinding: SkillGapFinding = {
+		kind: "needs_improvement",
+		label: "Needs improvement",
+		headline: primaryWeak.rubric.weaknessHeadline,
+		detail: needsImprovementDetail,
+		questionNumbers: [primaryWeak.questionNumber],
+	};
+
+	// 3. Missing concept — prefer a distinct answered question with missing ideas or explicit pattern match
+	const missingCandidates = answered
+		.filter(
+			(o) =>
+				o.questionId !== primaryWeak.questionId &&
+				(o.missingIdeas.length > 0 || Boolean(o.matchedPatternMissing)),
+		)
+		.sort((a, b) => {
+			const aBoost = a.matchedPatternMissing ? -0.25 : 0;
+			const bBoost = b.matchedPatternMissing ? -0.25 : 0;
+			return a.score + aBoost - (b.score + bBoost);
+		});
+	const primaryMissing = missingCandidates[0] ?? primaryWeak;
+	const missingDetail =
+		primaryMissing.matchedPatternMissing ??
+		(primaryMissing.missingIdeas.length > 0
+			? primaryMissing.rubric.missingConceptDetail
+			: `You covered the core concepts across your answered questions; continue reinforcing edge cases in ${primaryMissing.rubric.concept.toLowerCase()}.`);
+	const missingConceptFinding: SkillGapFinding = {
+		kind: "missing_concept",
+		label: "Missing concept",
+		headline: primaryMissing.rubric.missingConceptHeadline,
+		detail: missingDetail,
+		questionNumbers: [primaryMissing.questionNumber],
+	};
+
+	// 4. Communication — prefer explicit terse-reasoning pattern match, then shortest answered explanation
+	const commCandidates = [...answered].sort((a, b) => {
+		const aPriority = a.matchedPatternCommunication
+			? 0
+			: a.isTerseReasoning
+				? 1
+				: 2;
+		const bPriority = b.matchedPatternCommunication
+			? 0
+			: b.isTerseReasoning
+				? 1
+				: 2;
+		if (aPriority !== bPriority) return aPriority - bPriority;
+		return a.words - b.words;
+	});
+	const primaryComm = commCandidates[0] ?? primaryWeak;
+	let communicationDetail: string;
+	if (primaryComm.matchedPatternCommunication) {
+		communicationDetail = primaryComm.matchedPatternCommunication;
+	} else if (primaryComm.isTerseReasoning) {
+		communicationDetail = primaryComm.rubric.communicationTerseFeedback;
+	} else if (
+		answered.filter((o) => o.hasExample).length < Math.ceil(answered.length / 2)
+	) {
+		communicationDetail = `In question ${primaryComm.questionNumber}, anchor your explanation of ${primaryComm.rubric.concept.toLowerCase()} with a concrete example and why it fits best.`;
+	} else {
+		communicationDetail = `Your explanations were clear overall. In question ${primaryComm.questionNumber}, briefly explain why your approach beats alternatives.`;
+	}
+
+	const communicationFinding: SkillGapFinding = {
+		kind: "communication",
+		label: "Communication",
+		headline: primaryComm.rubric.communicationHeadline,
+		detail: communicationDetail,
+		questionNumbers: [primaryComm.questionNumber],
+	};
+
+	return {
+		strengths: strengthsFinding,
+		needsImprovement: needsImprovementFinding,
+		missingConcept: missingConceptFinding,
+		communication: communicationFinding,
+	};
+}
+
+function buildPriorities(
+	outcomes: QuestionOutcome[],
+	findings: SkillGapReport["findings"],
+): PreparationRecommendation[] {
+	// Only rank answered/assessed questions — unanswered areas stay excluded from ranking.
+	const answered = outcomes.filter((o) => o.answered);
+	if (answered.length === 0) return [];
+
+	const picks: QuestionOutcome[] = [];
+	const usedIds = new Set<string>();
+	const addPick = (outcome: QuestionOutcome | undefined) => {
+		if (!outcome || usedIds.has(outcome.questionId)) return;
+		usedIds.add(outcome.questionId);
+		picks.push(outcome);
+	};
+
+	// Prioritize the primary weakness, primary missing concept, and communication gap first when they are distinct
+	const weakQ = findings.needsImprovement.questionNumbers?.[0];
+	const missingQ = findings.missingConcept.questionNumbers?.[0];
+	const commQ = findings.communication.questionNumbers?.[0];
+
+	const byNumber = new Map(answered.map((o) => [o.questionNumber, o]));
+	const weakOutcome = weakQ ? byNumber.get(weakQ) : undefined;
+	const missingOutcome = missingQ ? byNumber.get(missingQ) : undefined;
+	const commOutcome = commQ ? byNumber.get(commQ) : undefined;
+
+	if (weakOutcome && weakOutcome.score < 0.7) addPick(weakOutcome);
+	if (missingOutcome && missingOutcome.score < 0.7) addPick(missingOutcome);
+	if (
+		commOutcome &&
+		(commOutcome.matchedPatternCommunication || commOutcome.isTerseReasoning)
+	) {
+		addPick(commOutcome);
+	}
+
+	// Fill remaining slots up to 3 from lowest-scoring answered questions across distinct topics
+	const remaining = [...answered].sort((a, b) => a.score - b.score);
+	for (const candidate of remaining) {
+		if (picks.length >= 3) break;
+		addPick(candidate);
+	}
+
+	return picks.slice(0, 3).map((outcome) => ({
 		id: `rec-${outcome.questionId}`,
 		skillId: outcome.skillId,
-		title: `${outcome.concept} (${skillName})`,
-		whatToImprove,
+		areaId: outcome.areaId,
+		title: outcome.rubric.priorityTitle,
+		whatToImprove:
+			outcome.matchedPatternPriorityReason ?? outcome.rubric.priorityReason,
 		whyItMatters:
 			skillRelevance[outcome.skillId] ??
-			"This skill is expected in technical interviews for this role.",
-		practiceNext: outcome.advice,
-	};
+			"This topic is frequently evaluated in technical interviews for this role.",
+		practiceNext: outcome.rubric.practiceNext,
+		questionNumbers: [outcome.questionNumber],
+	}));
 }
 
 export function generateSkillGapReport(
@@ -148,183 +497,203 @@ export function generateSkillGapReport(
 	attempt: DiagnosticAttempt,
 	completedAt: string,
 ): SkillGapReport {
-	const outcomes = assessment.questions.map((question) =>
-		evaluate(
-			question.id,
-			question.skillId,
-			question.topic,
-			question.response.type === "text"
-				? (question.response.minWords ?? 20)
-				: 0,
+	const outcomes = assessment.questions.map((question, index) =>
+		evaluateQuestion(
+			track,
+			question,
+			index + 1,
 			attempt.responses[question.id],
 		),
 	);
-	const skillName = (id: string) =>
-		track.curriculum.find((group) => group.id === id)?.skill ?? id;
 
-	const skills: SkillAssessment[] = assessment.skillCategories.map(
-		(category) => {
-			const own = outcomes.filter((outcome) => outcome.skillId === category.id);
-			const answered = own.filter((outcome) => outcome.answered);
-			const concepts: ConceptAssessment[] = own.map((outcome) => ({
-				concept: outcome.concept,
-				topic: outcome.topic,
-				proficiency: outcome.answered
-					? levelFromScore(outcome.score)
-					: "not_assessed",
-				note: conceptNote(outcome),
-			}));
-			if (answered.length === 0) {
+	const answered = outcomes.filter((o) => o.answered);
+	const skippedQuestionNumbers = outcomes
+		.filter((o) => !o.answered)
+		.map((o) => o.questionNumber);
+
+	const skillName = (id: string) =>
+		track.curriculum.find((group) => group.id === id)?.skill ??
+		assessment.skillCategories.find((cat) => cat.id === id)?.name ??
+		id;
+
+	// 1. Curriculum-level skills array (keeps DiagnosedOverview, Review Queue, Sprint, and Scoring Engine synced)
+	const skillIds =
+		track.curriculum.length > 0
+			? track.curriculum.map((g) => g.id)
+			: assessment.skillCategories.map((c) => c.id);
+
+	const skills: SkillAssessment[] = skillIds.map((skillId) => {
+		const own = outcomes.filter((o) => o.skillId === skillId);
+		const ownAnswered = own.filter((o) => o.answered);
+		const concepts: ConceptAssessment[] = own.map((outcome) => ({
+			concept: outcome.rubric.concept,
+			topic: outcome.topic,
+			proficiency: outcome.answered
+				? levelFromScore(outcome.score)
+				: "not_assessed",
+			note: conceptNote(outcome),
+		}));
+
+		if (ownAnswered.length === 0) {
+			return {
+				skillId,
+				skillName: skillName(skillId),
+				estimate: null,
+				proficiency: "not_assessed",
+				strengths: [],
+				improvementAreas: ["No responses were submitted for this skill."],
+				concepts,
+			};
+		}
+
+		const average =
+			ownAnswered.reduce((sum, o) => sum + o.score, 0) / ownAnswered.length;
+
+		return {
+			skillId,
+			skillName: skillName(skillId),
+			estimate: Math.round(average * 100),
+			proficiency: levelFromScore(average),
+			strengths: ownAnswered
+				.filter((o) => o.score >= 0.7)
+				.map(
+					(o) => `Sound understanding of ${o.rubric.concept.toLowerCase()}.`,
+				),
+			improvementAreas: ownAnswered
+				.filter((o) => o.score < 0.7)
+				.map((o) => `${o.rubric.concept}: ${o.rubric.practiceNext}`),
+			concepts,
+		};
+	});
+
+	// 2. Role-specific 6-node Initial Skill Map aligned with `track.assessmentAreas`
+	const skillMapNodes: InitialSkillMapNode[] = track.assessmentAreas.map(
+		(area) => {
+			const own = outcomes.filter((o) => o.areaId === area.id);
+			const ownAnswered = own.filter((o) => o.answered);
+			const ownSkipped = own.filter((o) => !o.answered);
+			const mappedSkillId = own[0]?.skillId ?? area.id;
+
+			if (ownAnswered.length === 0) {
 				return {
-					skillId: category.id,
-					skillName: skillName(category.id),
-					estimate: null,
+					areaId: area.id,
+					skillId: mappedSkillId,
+					title: area.title,
+					icon: area.icon,
 					proficiency: "not_assessed",
-					strengths: [],
-					improvementAreas: ["No responses were submitted for this skill."],
-					concepts,
+					estimate: null,
+					questionNumbers: own.map((o) => o.questionNumber),
+					answeredQuestionNumbers: [],
+					unassessedQuestionNumbers: ownSkipped.map((o) => o.questionNumber),
 				};
 			}
+
 			const average =
-				answered.reduce((sum, outcome) => sum + outcome.score, 0) /
-				answered.length;
+				ownAnswered.reduce((sum, o) => sum + o.score, 0) / ownAnswered.length;
+
 			return {
-				skillId: category.id,
-				skillName: skillName(category.id),
-				estimate: Math.round(average * 100),
+				areaId: area.id,
+				skillId: mappedSkillId,
+				title: area.title,
+				icon: area.icon,
 				proficiency: levelFromScore(average),
-				strengths: answered
-					.filter((o) => o.score >= 0.7)
-					.map((o) => `Sound understanding of ${o.concept.toLowerCase()}.`),
-				improvementAreas: own
-					.filter((o) => !o.answered || o.score < 0.7)
-					.map((o) => `${o.concept}: ${o.advice}`),
-				concepts,
+				estimate: Math.round(average * 100),
+				questionNumbers: own.map((o) => o.questionNumber),
+				answeredQuestionNumbers: ownAnswered.map((o) => o.questionNumber),
+				unassessedQuestionNumbers: ownSkipped.map((o) => o.questionNumber),
 			};
 		},
 	);
 
-	const excluded = notAssessedSkills[track.slug];
-	const excludedGroup = excluded
-		? track.curriculum.find((group) => group.id === excluded.skillId)
-		: undefined;
-	if (excluded && excludedGroup) {
-		skills.push({
-			skillId: excludedGroup.id,
-			skillName: excludedGroup.skill,
-			estimate: null,
-			proficiency: "not_assessed",
-			strengths: [],
-			improvementAreas: [excluded.note],
-			concepts: excludedGroup.topics.map((topic) => ({
-				concept: topic.title,
-				topic: topic.title,
-				proficiency: "not_assessed",
-				note: "Assessed during preparation.",
-			})),
-		});
-	}
+	// 3. Unassessed area notices
+	const unassessedAreas: UnassessedAreaNotice[] = skillMapNodes
+		.filter(
+			(node) =>
+				node.proficiency === "not_assessed" && node.questionNumbers.length > 0,
+		)
+		.map((node) => ({
+			areaId: node.areaId,
+			areaTitle: node.title,
+			questionNumbers: node.questionNumbers,
+		}));
+	const unassessedAreaQuestionSet = new Set(
+		unassessedAreas.flatMap((area) => area.questionNumbers),
+	);
+	const partialSkippedNumbers = skippedQuestionNumbers.filter(
+		(num) => !unassessedAreaQuestionSet.has(num),
+	);
+	const {
+		reportNote: unassessedReportNote,
+		rankingNote: unassessedRankingNote,
+	} = buildUnassessedNotices(
+		unassessedAreas,
+		partialSkippedNumbers,
+		answered.length,
+		outcomes.length,
+	);
 
-	const answered = outcomes.filter((outcome) => outcome.answered);
-	const written = answered.filter((outcome) => outcome.kind === "text");
+	// 4. Structured 4-quadrant report findings & top 3 ranked priorities
+	const findings = buildReportFindings(outcomes);
+	const priorities = buildPriorities(outcomes, findings);
+
+	// 5. Legacy string arrays kept populated for downstream consumers
 	const strengths = answered
-		.filter((outcome) => outcome.score >= 0.7)
+		.filter((o) => o.score >= 0.7)
 		.slice(0, 4)
 		.map(
-			(outcome) =>
-				`${skillName(outcome.skillId)}: ${conceptNote(outcome) === "Answered correctly." ? "correctly identified" : "clearly explained"} ${outcome.concept.toLowerCase()}.`,
+			(o) =>
+				`${skillName(o.skillId)}: clearly explained ${o.rubric.concept.toLowerCase()}.`,
 		);
 	const weakConcepts = answered
-		.filter((outcome) => outcome.score < 0.4)
-		.map((outcome) => `${outcome.concept} (${outcome.topic})`);
-	const missingKnowledge = [
-		...written
-			.filter((outcome) => outcome.missingIdeas.length > 0)
-			.map(
-				(outcome) =>
-					`${outcome.concept}: ${outcome.missingIdeas.slice(0, 2).join("; ")}.`,
-			),
-		...outcomes
-			.filter((outcome) => !outcome.answered)
-			.map((outcome) => `${outcome.concept}: no response submitted.`),
-	].slice(0, 5);
+		.filter((o) => o.score < 0.4)
+		.map((o) => `${o.rubric.concept} (${o.topic})`);
+	const missingKnowledge = answered
+		.filter((o) => o.missingIdeas.length > 0)
+		.map(
+			(o) =>
+				`${o.rubric.concept}: ${o.missingIdeas
+					.slice(0, 2)
+					.map((idea) => idea.label)
+					.join("; ")}.`,
+		)
+		.slice(0, 5);
+	const communication = [findings.communication.detail];
 
-	const communication: string[] = [];
-	if (written.length === 0) {
-		communication.push(
-			"No written responses were submitted, so written communication could not be assessed.",
-		);
-	} else {
-		const averageWords = Math.round(
-			written.reduce((sum, outcome) => sum + outcome.words, 0) / written.length,
-		);
-		communication.push(
-			averageWords < 25
-				? `Written explanations averaged ${averageWords} words. Expanding answers with the reasoning behind each conclusion would make your understanding easier for an interviewer to follow.`
-				: `Written explanations were developed, averaging ${averageWords} words per answer.`,
-		);
-		if (written.some((outcome) => outcome.words < outcome.minWords / 2)) {
-			communication.push(
-				"Some answers stated a conclusion without explaining how you reached it. Try a claim, reasoning, example structure.",
-			);
-		}
-		if (
-			written.filter((outcome) => outcome.hasExample).length <
-			Math.ceil(written.length / 2)
-		) {
-			communication.push(
-				"Few answers included a concrete example. Anchoring an explanation in a specific case strengthens technical communication.",
-			);
-		}
-	}
-
-	const recommendations = answered
-		.filter((outcome) => outcome.score < 0.7)
-		.sort((a, b) => a.score - b.score)
-		.slice(0, 4)
-		.map((outcome) => buildRecommendation(outcome, skillName(outcome.skillId)));
-	if (recommendations.length < 3 && excludedGroup) {
-		recommendations.push({
-			id: `rec-baseline-${excludedGroup.id}`,
-			skillId: excludedGroup.id,
-			title: `Establish a baseline in ${excludedGroup.skill}`,
-			whatToImprove: `${excludedGroup.skill} was not covered by the Skill Test, so your level is still unknown.`,
-			whyItMatters: skillRelevance[excludedGroup.id] ?? "",
-			practiceNext: `Start with introductory ${excludedGroup.skill.toLowerCase()} practice so this skill can be assessed.`,
-		});
-	}
-	for (const outcome of outcomes.filter((o) => !o.answered)) {
-		if (recommendations.length >= 3) break;
-		recommendations.push(
-			buildRecommendation(outcome, skillName(outcome.skillId)),
-		);
-	}
-
-	const assessed = skills
+	const assessedSkills = skills
 		.filter((skill) => skill.estimate !== null)
 		.sort((a, b) => (b.estimate ?? 0) - (a.estimate ?? 0));
-	const strongest = assessed[0];
-	const weakest = assessed[assessed.length - 1];
+	const strongest = assessedSkills[0];
+	const weakest = assessedSkills[assessedSkills.length - 1];
 	const summary =
 		strongest && weakest && strongest !== weakest
-			? `Your Skill Test suggests ${strongest.skillName} is your strongest area so far, while ${weakest.skillName} needs the most attention. You answered ${answered.length} of ${outcomes.length} questions.`
-			: `You answered ${answered.length} of ${outcomes.length} questions. The priorities below show where to focus first.`;
+			? `Based on ${answered.length} of ${outcomes.length} answers, ${strongest.skillName} is your strongest area so far, while ${weakest.skillName} needs the most attention.`
+			: `Based on ${answered.length} of ${outcomes.length} answers. This is an initial estimate, not a verified assessment.`;
 
 	return {
 		id: `rep-${attempt.id}`,
 		attemptId: attempt.id,
 		enrollmentId: attempt.enrollmentId,
 		careerTrackSlug: track.slug,
+		careerTrackTitle: track.title,
+		careerTrackIcon: track.icon,
+		answeredCount: answered.length,
+		totalQuestions: outcomes.length,
+		skippedQuestionNumbers,
 		completedAt,
 		generatedAt: completedAt,
 		status: "initial_estimate",
 		generator: "mock_deterministic",
 		summary,
 		skills,
+		skillMapNodes,
+		findings,
+		unassessedAreas,
+		unassessedReportNote,
+		unassessedRankingNote,
 		strengths,
 		weakConcepts,
 		missingKnowledge,
 		communication,
-		priorities: recommendations.slice(0, 5),
+		priorities,
 	};
 }

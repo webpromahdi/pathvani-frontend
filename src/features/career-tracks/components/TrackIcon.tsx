@@ -1,37 +1,7 @@
-import {
-	BarChart3Icon,
-	BrainCircuitIcon,
-	BriefcaseIcon,
-	CheckCircle2Icon,
-	CloudIcon,
-	CodeXmlIcon,
-	CpuIcon,
-	DatabaseIcon,
-	LayersIcon,
-	type LucideIcon,
-	NetworkIcon,
-	PaletteIcon,
-	ShieldCheckIcon,
-	SmartphoneIcon,
-} from "lucide-react";
+import { CodeXmlIcon } from "lucide-react";
 import type { CareerTrackIcon } from "@/api/contracts/career-track";
+import { TRACK_ICONS } from "@/features/career-tracks/lib/icons";
 import { cn } from "@/lib/utils";
-
-const icons: Record<CareerTrackIcon, LucideIcon> = {
-	layout: CodeXmlIcon,
-	server: DatabaseIcon,
-	layers: LayersIcon,
-	smartphone: SmartphoneIcon,
-	chart: BarChart3Icon,
-	brain: BrainCircuitIcon,
-	shield: ShieldCheckIcon,
-	network: NetworkIcon,
-	cloud: CloudIcon,
-	check: CheckCircle2Icon,
-	palette: PaletteIcon,
-	cpu: CpuIcon,
-	briefcase: BriefcaseIcon,
-};
 
 export default function TrackIcon({
 	icon,
@@ -44,7 +14,7 @@ export default function TrackIcon({
 	variant?: "accent" | "clean";
 	className?: string;
 }) {
-	const Icon = icons[icon] ?? CodeXmlIcon;
+	const Icon = TRACK_ICONS[icon] ?? CodeXmlIcon;
 	return (
 		<span
 			aria-hidden="true"

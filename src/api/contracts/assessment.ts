@@ -28,6 +28,8 @@ export type ResponseSpec =
 export interface AssessmentQuestion {
 	id: string;
 	skillId: string;
+	/** Matches a role-specific `CareerTrackAssessmentArea.id` for the Initial Skill Map. */
+	areaId?: string;
 	topic: string;
 	format: QuestionFormat;
 	prompt: string;

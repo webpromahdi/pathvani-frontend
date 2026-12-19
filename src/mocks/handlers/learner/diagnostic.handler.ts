@@ -26,15 +26,51 @@ export interface DiagnosticSession {
 	attempt: DiagnosticAttempt | null;
 }
 
+function sanitizeResponses(
+	responses: ResponseMap,
+	validQuestionIds: Set<string>,
+): ResponseMap {
+	const cleaned: ResponseMap = {};
+	for (const [questionId, response] of Object.entries(responses)) {
+		if (!validQuestionIds.has(questionId)) continue;
+		if (response.type === "text") {
+			if (response.text.trim().length === 0) continue;
+			cleaned[questionId] = response;
+		} else if (response.optionId) {
+			cleaned[questionId] = response;
+		}
+	}
+	return cleaned;
+}
+
+function sanitizeFlaggedIds(
+	flaggedQuestionIds: string[] | undefined,
+	validQuestionIds: Set<string>,
+): string[] {
+	if (!Array.isArray(flaggedQuestionIds)) return [];
+	return Array.from(
+		new Set(flaggedQuestionIds.filter((id) => validQuestionIds.has(id))),
+	);
+}
+
 function current() {
 	const user = requireLearnerSession();
 	const record = learnerStore.read(user.id);
 	const enrollment = requireEnrollment(record);
+	const track = findTrack(enrollment.careerTrackSlug);
+	const assessment = findAssessment(enrollment.careerTrackSlug);
+	const attempt =
+		record.attempt?.enrollmentId === enrollment.id ? record.attempt : null;
+	const report =
+		record.report?.enrollmentId === enrollment.id ? record.report : null;
 	return {
 		user,
 		record,
 		enrollment,
-		assessment: findAssessment(enrollment.careerTrackSlug),
+		track,
+		assessment,
+		attempt,
+		report,
 	};
 }
 
@@ -42,30 +78,36 @@ export const diagnosticService = {
 	getSession: () =>
 		mockApi(
 			(): DiagnosticSession => {
-				const { record, assessment } = current();
-				return { assessment, attempt: record.attempt };
+				const { attempt, assessment } = current();
+				return { assessment, attempt };
 			},
 			"Diagnostic retrieved.",
-			300,
+			250,
 		),
 
 	/** Starts the single free attempt, or returns the existing draft to resume. */
 	startAttempt: () =>
 		mockApi(() => {
-			const { user, record, enrollment, assessment } = current();
+			const {
+				user,
+				record,
+				enrollment,
+				assessment,
+				attempt: existing,
+			} = current();
 			if (!hasCompletedOnboarding(enrollment)) {
 				apiFail(
 					"ONBOARDING_INCOMPLETE",
 					"Complete your Career Track, profile and CV before starting the Skill Test.",
 				);
 			}
-			if (record.attempt?.status === "submitted") {
+			if (existing?.status === "submitted") {
 				apiFail(
 					"FREE_ATTEMPT_USED",
 					"Your free Skill Test has already been submitted.",
 				);
 			}
-			if (record.attempt) return record.attempt;
+			if (existing) return existing;
 			const now = new Date().toISOString();
 			const attempt: DiagnosticAttempt = {
 				id: `att_${user.id}_${Date.now().toString(36)}`,
@@ -74,6 +116,7 @@ export const diagnosticService = {
 				assessmentVersion: assessment.version,
 				status: "draft",
 				responses: {},
+				flaggedQuestionIds: [],
 				currentIndex: 0,
 				startedAt: now,
 				lastSavedAt: now,
@@ -83,43 +126,66 @@ export const diagnosticService = {
 			return attempt;
 		}, "Diagnostic started."),
 
-	saveDraft: (input: { responses: ResponseMap; currentIndex: number }) =>
+	saveDraft: (input: {
+		responses: ResponseMap;
+		currentIndex: number;
+		flaggedQuestionIds?: string[];
+	}) =>
 		mockApi(
 			() => {
-				const { user, record } = current();
-				if (!record.attempt)
+				const { user, record, assessment, attempt: existing } = current();
+				if (!existing) {
 					apiFail(
 						"ATTEMPT_NOT_FOUND",
 						"Start the Skill Test before saving answers.",
 					);
-				if (record.attempt.status === "submitted") {
+				}
+				if (existing.status === "submitted") {
 					apiFail(
 						"ATTEMPT_ALREADY_SUBMITTED",
 						"This assessment has already been submitted.",
 					);
 				}
-				const attempt = {
-					...record.attempt,
-					...input,
+				const validIds = new Set(assessment.questions.map((q) => q.id));
+				const boundedIndex = Math.min(
+					Math.max(input.currentIndex, 0),
+					Math.max(0, assessment.questions.length - 1),
+				);
+				const attempt: DiagnosticAttempt = {
+					...existing,
+					responses: sanitizeResponses(input.responses, validIds),
+					flaggedQuestionIds:
+						input.flaggedQuestionIds !== undefined
+							? sanitizeFlaggedIds(input.flaggedQuestionIds, validIds)
+							: existing.flaggedQuestionIds,
+					currentIndex: boundedIndex,
 					lastSavedAt: new Date().toISOString(),
 				};
 				learnerStore.write(user.id, { ...record, attempt });
 				return attempt;
 			},
 			"Draft saved.",
-			250,
+			200,
 		),
 
-	submit: (input: { responses: ResponseMap }) =>
+	submit: (input: { responses: ResponseMap; flaggedQuestionIds?: string[] }) =>
 		mockApi(
 			() => {
-				const { user, record, enrollment, assessment } = current();
-				if (!record.attempt)
+				const {
+					user,
+					record,
+					enrollment,
+					track,
+					assessment,
+					attempt: existing,
+				} = current();
+				if (!existing) {
 					apiFail(
 						"ATTEMPT_NOT_FOUND",
 						"Start the Skill Test before submitting.",
 					);
-				if (record.attempt.status === "submitted") {
+				}
+				if (existing.status === "submitted") {
 					apiFail(
 						"ATTEMPT_ALREADY_SUBMITTED",
 						"This assessment has already been submitted.",
@@ -135,16 +201,21 @@ export const diagnosticService = {
 						"We couldn't submit your assessment. Your answers are saved. Please try again.",
 					);
 				}
+				const validIds = new Set(assessment.questions.map((q) => q.id));
 				const completedAt = new Date().toISOString();
 				const attempt: DiagnosticAttempt = {
-					...record.attempt,
-					responses: input.responses,
+					...existing,
+					responses: sanitizeResponses(input.responses, validIds),
+					flaggedQuestionIds:
+						input.flaggedQuestionIds !== undefined
+							? sanitizeFlaggedIds(input.flaggedQuestionIds, validIds)
+							: existing.flaggedQuestionIds,
 					status: "submitted",
 					submittedAt: completedAt,
 					lastSavedAt: completedAt,
 				};
 				const report = generateSkillGapReport(
-					findTrack(enrollment.careerTrackSlug),
+					track,
 					assessment,
 					attempt,
 					completedAt,
@@ -178,21 +249,36 @@ export const diagnosticService = {
 				return report;
 			},
 			"Assessment submitted. Your Skill-Gap Report is ready.",
-			1400,
+			650,
 		),
 
 	getReport: () =>
 		mockApi(
 			() => {
-				const { record } = current();
-				if (!record.report)
+				const { user, record, track, assessment, attempt, report } = current();
+				if (!report) {
 					apiFail(
 						"REPORT_NOT_FOUND",
 						"Your Skill-Gap Report is available after you submit the Skill Test.",
 					);
-				return record.report;
+				}
+				// Transparently upgrade any pre-v2 persisted report shape so all 3 result tabs render cleanly
+				if (
+					(!report.skillMapNodes || !report.findings) &&
+					attempt?.status === "submitted"
+				) {
+					const upgraded = generateSkillGapReport(
+						track,
+						assessment,
+						attempt,
+						report.completedAt,
+					);
+					learnerStore.write(user.id, { ...record, report: upgraded });
+					return upgraded;
+				}
+				return report;
 			},
 			"Skill-Gap Report retrieved.",
-			350,
+			250,
 		),
 };
