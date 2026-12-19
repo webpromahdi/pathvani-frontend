@@ -14,7 +14,6 @@ import { httpSessionStore } from "@/api/auth-session-store";
 import { authClient } from "@/api/clients/auth.client";
 import type { Session } from "@/api/contracts/auth";
 import { registerSessionExpiredHandler } from "@/api/http-client";
-import { isAuthMockMode } from "@/config/env";
 import {
 	authKeys,
 	clearAuthAndWorkspaceCaches,
@@ -32,29 +31,22 @@ const ServerSessionContext = createContext<Session | undefined>(undefined);
 const emptySubscribe = () => () => {};
 
 /**
- * Root runtime session manager.
- * - In mock auth mode: reads browser-local mock session via `useSyncExternalStore`.
- * - In HTTP auth mode: synchronizes cookie-backed session via TanStack Query (`GET /api/v1/auth/me`),
- *   wires centralized refresh-failure cleanup, and listens for cross-tab sign-out signals.
+ * Root runtime session manager backed exclusively by the real backend (`GET /api/v1/auth/me`).
+ * Synchronizes the cookie-backed session via TanStack Query, wires centralized refresh-failure
+ * cleanup, and listens for cross-tab sign-out/update signals.
  */
 export function AuthSessionProvider({ children }: { children: ReactNode }) {
 	const queryClient = useQueryClient();
 
-	const mockSession = useSyncExternalStore(
-		isAuthMockMode ? authClient.subscribe : emptySubscribe,
-		isAuthMockMode ? authClient.getSession : () => null,
-		() => null,
-	);
 	const clientMounted = useSyncExternalStore(
 		emptySubscribe,
 		() => true,
 		() => false,
 	);
 
-	const httpSessionQuery = useQuery<Session | null>({
+	const sessionQuery = useQuery<Session | null>({
 		queryKey: authKeys.session(),
 		queryFn: authClient.fetchSession,
-		enabled: !isAuthMockMode,
 		staleTime: 5 * 60 * 1000,
 		retry: false,
 		refetchOnWindowFocus: false,
@@ -62,8 +54,6 @@ export function AuthSessionProvider({ children }: { children: ReactNode }) {
 	});
 
 	useEffect(() => {
-		if (isAuthMockMode) return;
-
 		const unsubscribeExpired = registerSessionExpiredHandler(() => {
 			httpSessionStore.clearSession({ broadcast: true });
 			clearAuthAndWorkspaceCaches(queryClient);
@@ -83,16 +73,10 @@ export function AuthSessionProvider({ children }: { children: ReactNode }) {
 		};
 	}, [queryClient]);
 
-	const value: AuthSessionState = isAuthMockMode
-		? {
-				session: mockSession,
-				isHydrated: clientMounted,
-			}
-		: {
-				session:
-					httpSessionQuery.data !== undefined ? httpSessionQuery.data : null,
-				isHydrated: clientMounted && !httpSessionQuery.isPending,
-			};
+	const value: AuthSessionState = {
+		session: sessionQuery.data !== undefined ? sessionQuery.data : null,
+		isHydrated: clientMounted && !sessionQuery.isPending,
+	};
 
 	return (
 		<AuthSessionContext.Provider value={value}>
@@ -122,13 +106,13 @@ export function AuthSessionHydrator({
 	const refreshedAfterRotationRef = useRef(false);
 
 	useEffect(() => {
-		if (isAuthMockMode || !session) return;
+		if (!session) return;
 		httpSessionStore.setSession(session);
 		setAuthenticatedSessionCache(queryClient, session);
 	}, [queryClient, session]);
 
 	useEffect(() => {
-		if (isAuthMockMode || !needsRefresh || refreshedAfterRotationRef.current) {
+		if (!needsRefresh || refreshedAfterRotationRef.current) {
 			return;
 		}
 		if (rootSession?.isHydrated && rootSession.session) {
@@ -152,7 +136,7 @@ export function useAuthSessionContext(): AuthSessionState {
 		return { session: serverSeed ?? null, isHydrated: Boolean(serverSeed) };
 	}
 
-	if (!isAuthMockMode && !root.isHydrated && serverSeed) {
+	if (!root.isHydrated && serverSeed) {
 		return { session: serverSeed, isHydrated: true };
 	}
 

@@ -5,7 +5,6 @@ import type { ForgotPasswordResult } from "@/api/contracts/auth";
 import { getErrorMessage } from "@/api/errors";
 import FormErrorAlert from "@/components/shared/FormErrorAlert";
 import SubmitButton from "@/components/shared/SubmitButton";
-import { isAuthMockMode } from "@/config/env";
 import { useForgotPasswordMutation } from "@/features/auth/hooks/use-auth-mutations";
 import { getFieldDisplayError } from "@/features/auth/lib/form-errors";
 import {
@@ -65,11 +64,8 @@ export default function ForgotPasswordForm({
 					/>
 				)}
 			</form.Field>
-			<SubmitButton
-				pending={mutation.isPending}
-				pendingLabel={isAuthMockMode ? "Sending link…" : "Sending code…"}
-			>
-				{isAuthMockMode ? "Send Reset Link" : "Send Reset Code"}
+			<SubmitButton pending={mutation.isPending} pendingLabel="Sending code…">
+				Send Reset Code
 			</SubmitButton>
 		</form>
 	);

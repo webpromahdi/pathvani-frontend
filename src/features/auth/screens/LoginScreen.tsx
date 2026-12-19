@@ -2,12 +2,17 @@
 
 import { CheckCircle2Icon } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
+import type { DemoAccountOption } from "@/api/contracts/auth";
 import AppLink from "@/components/shared/AppLink";
 import { ROUTES, resolveAuthRedirect } from "@/config/routes";
 import AuthFormHeader from "@/features/auth/components/AuthFormHeader";
 import LoginForm from "@/features/auth/components/LoginForm";
 
-export default function LoginView() {
+export default function LoginView({
+	demoAccounts = [],
+}: {
+	demoAccounts?: DemoAccountOption[];
+}) {
 	const router = useRouter();
 	const params = useSearchParams();
 	const redirect = params.get("redirect");
@@ -35,6 +40,7 @@ export default function LoginView() {
 			<LoginForm
 				defaultEmail={params.get("email") ?? ""}
 				redirect={redirect}
+				demoAccounts={demoAccounts}
 				onSuccess={(session) => {
 					router.replace(resolveAuthRedirect(session.user, redirect));
 					router.refresh();

@@ -20,7 +20,7 @@ import {
 	setHttpClientFetchForTests,
 	unwrapEnvelope,
 } from "@/api/http-client";
-import { resolveApiMode, resolveAuthApiMode } from "@/config/env";
+import { resolveApiMode } from "@/config/env";
 import {
 	buildLoginRedirectPath,
 	getPostAuthDestination,
@@ -35,7 +35,7 @@ import {
 	getFirstValidationError,
 } from "@/features/auth/lib/form-errors";
 import {
-	acceptInviteHttpSchema,
+	acceptInviteSchema,
 	createChangePasswordSchema,
 	forgotPasswordSchema,
 	loginSchema,
@@ -50,6 +50,11 @@ import {
 	REFRESH_TOKEN_COOKIE_NAME,
 	verifyServerAuthWithDeps,
 } from "@/server/auth-core";
+import {
+	getPublicDemoAccounts,
+	isDemoAccountsFeatureEnabled,
+	resolveDemoAccountCredentials,
+} from "@/server/demo-accounts";
 
 function jsonResponse(body: unknown, status = 200): Response {
 	return new Response(JSON.stringify(body), {
@@ -79,14 +84,67 @@ afterEach(() => {
 	httpSessionStore.resetForTests();
 });
 
-describe("Phase 01 — Auth Environment & Mode Isolation", () => {
-	it("supports independent HTTP auth mode while keeping unfinished modules mock-backed", () => {
-		const apiMode = resolveApiMode("mock");
-		assert.equal(apiMode, "mock");
-		assert.equal(resolveAuthApiMode("http", apiMode), "http");
-		assert.equal(resolveAuthApiMode("mock", "http"), "mock");
-		assert.equal(resolveAuthApiMode(undefined, "mock"), "mock");
-		assert.equal(resolveAuthApiMode(undefined, "http"), "http");
+describe("Phase 01 — Auth Environment & Demo Accounts Security", () => {
+	it("resolves non-auth API mode cleanly while restricting Demo Accounts to opted-in local dev", () => {
+		assert.equal(resolveApiMode("mock"), "mock");
+		assert.equal(resolveApiMode("http"), "http");
+		assert.equal(resolveApiMode(undefined), "mock");
+
+		// Production ALWAYS disables Demo Accounts even if ENABLE_DEMO_ACCOUNTS=true
+		const prodEnv = {
+			NODE_ENV: "production",
+			ENABLE_DEMO_ACCOUNTS: "true",
+			DEMO_ADMIN_PASSWORD: "secret",
+			DEMO_LEARNER_PASSWORD: "secret",
+			DEMO_MENTOR_PASSWORD: "secret",
+			DEMO_RECRUITER_PASSWORD: "secret",
+		};
+		assert.equal(isDemoAccountsFeatureEnabled(prodEnv), false);
+		assert.deepEqual(getPublicDemoAccounts(prodEnv), []);
+		assert.equal(
+			resolveDemoAccountCredentials("learner@pathvani.local", prodEnv),
+			null,
+		);
+
+		// Disabled in development unless explicitly opted in
+		assert.equal(
+			isDemoAccountsFeatureEnabled({
+				NODE_ENV: "development",
+				ENABLE_DEMO_ACCOUNTS: "false",
+			}),
+			false,
+		);
+
+		// Enabled in development returns only configured accounts without exposing passwords
+		const devEnv = {
+			NODE_ENV: "development",
+			ENABLE_DEMO_ACCOUNTS: "true",
+			DEMO_ADMIN_PASSWORD: "a",
+			DEMO_LEARNER_PASSWORD: "b",
+			DEMO_MENTOR_PASSWORD: "c",
+			DEMO_RECRUITER_PASSWORD: "d",
+		};
+		const publicAccounts = getPublicDemoAccounts(devEnv);
+		assert.equal(publicAccounts.length, 4);
+		assert.equal(
+			publicAccounts.every((acc) => !("password" in acc)),
+			true,
+		);
+		assert.deepEqual(
+			publicAccounts.map((acc) => acc.email),
+			[
+				"learner@pathvani.local",
+				"mentor@pathvani.local",
+				"admin@pathvani.local",
+				"recruiter@pathvani-partner.local",
+			],
+		);
+		const resolved = resolveDemoAccountCredentials(
+			"recruiter@pathvani-partner.local",
+			devEnv,
+		);
+		assert.equal(resolved?.role, "recruiter");
+		assert.equal(resolved?.password, "d");
 	});
 
 	it("maps backend SafeAuthUser DTO accurately without losing provider or role metadata", () => {
@@ -624,7 +682,7 @@ describe("Phase 01 — TanStack Form Zod Schemas & Error Extraction", () => {
 
 		// Backend accept-invite requires email, 16+ char inviteToken, and strong matching password
 		assert.equal(
-			acceptInviteHttpSchema.safeParse({
+			acceptInviteSchema.safeParse({
 				email: "mentor@example.com",
 				inviteToken: "0123456789abcdef0123456789abcdef",
 				password: "MentorPass@123",
@@ -633,7 +691,7 @@ describe("Phase 01 — TanStack Form Zod Schemas & Error Extraction", () => {
 			true,
 		);
 		assert.equal(
-			acceptInviteHttpSchema.safeParse({
+			acceptInviteSchema.safeParse({
 				email: "mentor@example.com",
 				inviteToken: "short",
 				password: "MentorPass@123",

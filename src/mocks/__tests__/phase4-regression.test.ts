@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { httpSessionStore } from "@/api/auth-session-store";
 import type {
 	MissionAttempt,
 	MissionResponse,
@@ -23,7 +24,6 @@ import {
 	computeFullScoringEvaluation,
 	resolveEffectiveLedgerEntries,
 } from "@/mocks/engines/scoring-engine";
-import { authService } from "@/mocks/handlers/auth.handler";
 import { careerQuestService } from "@/mocks/handlers/learner/career-quest.handler";
 import { devScenarioService } from "@/mocks/handlers/learner/dev-scenario.handler";
 import { scoringService } from "@/mocks/handlers/learner/scoring.handler";
@@ -100,8 +100,27 @@ function buildWrongResponses(
 	return responses;
 }
 
-async function loginAs(email: string, password: string) {
-	await authService.login({ email, password });
+const TEST_LEARNER_IDS: Record<string, string> = {
+	"paid@pathvani.test": "usr_learner_paid",
+	"diagnosed@pathvani.test": "usr_learner_diagnosed",
+};
+
+async function loginAs(email: string, _password: string) {
+	const id = TEST_LEARNER_IDS[email] ?? `usr_${email.split("@")[0]}`;
+	httpSessionStore.setSession({
+		user: {
+			id,
+			fullName: "Test Learner",
+			email,
+			role: "learner",
+			status: "active",
+			provider: "password",
+			authProvider: "credential",
+			mustChangePassword: false,
+			onboardingComplete: false,
+		},
+		issuedAt: new Date().toISOString(),
+	});
 }
 
 describe("Phase 04 — Scoring Presentation, Configuration & Ledger Integrity", () => {

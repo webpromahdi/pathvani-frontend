@@ -8,7 +8,6 @@ import FormErrorAlert from "@/components/shared/FormErrorAlert";
 import SubmitButton from "@/components/shared/SubmitButton";
 import { Button } from "@/components/ui/button";
 import { FieldGroup } from "@/components/ui/field";
-import { isAuthMockMode } from "@/config/env";
 import { useChangePasswordMutation } from "@/features/auth/hooks/use-auth-mutations";
 import { getFieldDisplayError } from "@/features/auth/lib/form-errors";
 import {
@@ -36,7 +35,7 @@ export default function ChangePasswordForm({
 	const mutation = useChangePasswordMutation();
 
 	// Backend allows omitting currentPassword when `mustChangePassword === true`.
-	const requireCurrentPassword = !mandatory || isAuthMockMode;
+	const requireCurrentPassword = !mandatory;
 	const schema = useMemo(
 		() => createChangePasswordSchema(requireCurrentPassword),
 		[requireCurrentPassword],
@@ -96,9 +95,7 @@ export default function ChangePasswordForm({
 							serverFieldErrors.currentPassword,
 						);
 						const label = mandatory
-							? requireCurrentPassword
-								? "Temporary password"
-								: "Temporary password (optional)"
+							? "Temporary password (optional)"
 							: "Current password";
 						return (
 							<TextField

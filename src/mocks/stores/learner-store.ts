@@ -25,10 +25,8 @@ import type {
 	StoredSprintDay,
 } from "@/api/contracts/learner/sprint";
 import type { SanitizedPaymentRecord } from "@/api/contracts/learner/subscription";
-import { isAuthMockMode } from "@/config/env";
 import { scoringConfig } from "@/mocks/config/policy-defaults";
 import { seededLearnerScenarios } from "@/mocks/data/learner-scenarios";
-import { authService } from "@/mocks/handlers/auth.handler";
 import { apiFail } from "@/mocks/runtime";
 import { buildScenarioRecord } from "@/mocks/seeders/scenario-builder";
 import { mockPersistence } from "@/mocks/stores/persistence";
@@ -62,10 +60,7 @@ export interface LearnerRecord {
 	};
 }
 
-const keyFor = (learnerId: string) =>
-	isAuthMockMode
-		? `pathvani.mock.v1.learner.${learnerId}`
-		: `pathvani.mock.v1.http-learner.${learnerId}`;
+const keyFor = (learnerId: string) => `pathvani.mock.v1.learner.${learnerId}`;
 
 export function emptyLearnerRecord(): LearnerRecord {
 	return {
@@ -130,9 +125,7 @@ function normalizeRecord(raw: Partial<LearnerRecord>): LearnerRecord {
 }
 
 export function requireLearnerSession() {
-	const session = isAuthMockMode
-		? authService.getSession()
-		: httpSessionStore.getSession();
+	const session = httpSessionStore.getSession();
 	if (!session)
 		apiFail("UNAUTHENTICATED", "Your session has ended. Log in again.");
 	if (session.user.role !== "learner") {

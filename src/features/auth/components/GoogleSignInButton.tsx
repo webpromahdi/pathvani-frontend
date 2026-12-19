@@ -2,25 +2,18 @@
 
 import { Loader2Icon } from "lucide-react";
 import { useState } from "react";
-import type { Session } from "@/api/contracts/auth";
 import { getErrorMessage } from "@/api/errors";
 import { Button } from "@/components/ui/button";
-import { isAuthMockMode } from "@/config/env";
 import { useGoogleSignInMutation } from "@/features/auth/hooks/use-auth-mutations";
 
 type GoogleSignInButtonProps = {
-	onSuccess: (session: Session) => void;
 	onError?: (message: string) => void;
 	redirect?: string | null;
 	disabled?: boolean;
 };
 
-/**
- * Initiates Google OAuth 2.0 via `GET /api/v1/auth/google` in HTTP auth mode,
- * or resolves a simulated Learner session in mock auth mode.
- */
+/** Initiates Google OAuth 2.0 via top-level redirect to `GET /api/v1/auth/google`. */
 export default function GoogleSignInButton({
-	onSuccess,
 	onError,
 	redirect,
 	disabled,
@@ -38,17 +31,10 @@ export default function GoogleSignInButton({
 			className="w-full border-input font-semibold text-foreground"
 			disabled={disabled || pending}
 			onClick={() => {
-				if (!isAuthMockMode) {
-					setIsRedirecting(true);
-				}
+				setIsRedirecting(true);
 				mutation.mutate(
 					{ redirect },
 					{
-						onSuccess: (session) => {
-							if (session) {
-								onSuccess(session);
-							}
-						},
 						onError: (error) => {
 							setIsRedirecting(false);
 							onError?.(getErrorMessage(error));

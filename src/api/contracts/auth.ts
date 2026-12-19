@@ -4,9 +4,7 @@ export type AccountStatus =
 	| "active"
 	| "pending_invite"
 	| "suspended"
-	| "deleted"
-	| "pending_verification"
-	| "invited";
+	| "deleted";
 
 export type AuthProvider = "password" | "google";
 export type BackendAuthProvider = "credential" | "google";
@@ -19,7 +17,7 @@ export interface BackendAuthUser {
 	phone: string | null;
 	authProvider: BackendAuthProvider;
 	role: UserRole;
-	status: "pending_invite" | "active" | "suspended" | "deleted";
+	status: AccountStatus;
 	emailVerifiedAt: string | null;
 	phoneVerifiedAt: string | null;
 	mustChangePassword: boolean;
@@ -51,6 +49,14 @@ export interface UserAccount {
 export interface Session {
 	user: UserAccount;
 	issuedAt: string;
+}
+
+/** Public, credential-free metadata for locally enabled backend-seeded demo accounts. */
+export interface DemoAccountOption {
+	label: string;
+	description: string;
+	email: string;
+	role: UserRole;
 }
 
 /** Backend payload returned by `login`, `verify-email`, and `accept-invite`. */
@@ -112,33 +118,16 @@ export interface ResendOtpInput {
 }
 
 export interface ResetPasswordInput {
-	email?: string;
-	otp?: string;
-	token?: string;
+	email: string;
+	otp: string;
 	newPassword: string;
 }
 
-export interface PublicInvitation {
-	token: string;
-	email: string;
-	fullName: string;
-	role: Exclude<UserRole, "learner">;
-	invitedBy: string;
-}
-
-export interface AcceptInviteHttpInput {
+export interface AcceptInviteInput {
 	email: string;
 	inviteToken: string;
 	password: string;
 }
-
-export interface AcceptInviteMockInput {
-	token: string;
-	fullName: string;
-	temporaryPassword: string;
-}
-
-export type AcceptInviteInput = AcceptInviteHttpInput | AcceptInviteMockInput;
 
 export interface ChangePasswordInput {
 	currentPassword?: string;
@@ -146,12 +135,8 @@ export interface ChangePasswordInput {
 }
 
 export interface ChangePasswordResult {
-	session: Session | null;
-	requiresReauth: boolean;
 	message: string;
 }
-
-export type ResetTokenStatus = "valid" | "expired" | "invalid";
 
 /**
  * Normalizes backend `SafeAuthUser` / `SafeUserProfile` into the frontend `UserAccount` DTO.

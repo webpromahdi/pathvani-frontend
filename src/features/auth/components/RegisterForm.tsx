@@ -3,7 +3,7 @@
 import { useForm } from "@tanstack/react-form";
 import { ArrowRightIcon } from "lucide-react";
 import { useState } from "react";
-import type { PendingVerification, Session } from "@/api/contracts/auth";
+import type { PendingVerification } from "@/api/contracts/auth";
 import { getErrorCode, getErrorMessage, getFieldErrors } from "@/api/errors";
 import AppLink from "@/components/shared/AppLink";
 import FormErrorAlert from "@/components/shared/FormErrorAlert";
@@ -27,13 +27,9 @@ import TextField from "./TextField";
 
 type RegisterFormProps = {
 	onRegistered: (pending: PendingVerification) => void;
-	onGoogleSuccess: (session: Session) => void;
 };
 
-export default function RegisterForm({
-	onRegistered,
-	onGoogleSuccess,
-}: RegisterFormProps) {
+export default function RegisterForm({ onRegistered }: RegisterFormProps) {
 	const [formError, setFormError] = useState<string | null>(null);
 	const [serverFieldErrors, setServerFieldErrors] = useState<
 		Record<string, string>
@@ -70,11 +66,7 @@ export default function RegisterForm({
 					onError: (error) => {
 						const code = getErrorCode(error);
 						const fieldMap = { ...getFieldErrors(error) };
-						if (
-							(code === "EMAIL_ALREADY_REGISTERED" ||
-								code === "email_in_use") &&
-							!fieldMap.email
-						) {
+						if (code === "EMAIL_ALREADY_REGISTERED" && !fieldMap.email) {
 							fieldMap.email = getErrorMessage(error);
 						}
 						if (code === "PHONE_ALREADY_REGISTERED" && !fieldMap.phone) {
@@ -97,7 +89,6 @@ export default function RegisterForm({
 	return (
 		<div className="flex flex-col gap-5">
 			<GoogleSignInButton
-				onSuccess={onGoogleSuccess}
 				onError={setFormError}
 				disabled={register.isPending}
 			/>

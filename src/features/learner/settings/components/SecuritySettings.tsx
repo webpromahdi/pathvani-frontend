@@ -9,7 +9,6 @@ import {
 import type { Learner } from "@/api/contracts/learner/learner";
 import AppLink from "@/components/shared/AppLink";
 import { Button } from "@/components/ui/button";
-import { isAuthMockMode } from "@/config/env";
 import { ROUTES } from "@/config/routes";
 
 export default function SecuritySettings({
@@ -23,8 +22,6 @@ export default function SecuritySettings({
 	onLogoutAll?: () => void;
 	logoutAllPending?: boolean;
 }) {
-	const googleLabel = isAuthMockMode ? "Google (simulated)" : "Google";
-
 	return (
 		<div className="flex max-w-xl flex-col gap-8">
 			<dl className="flex flex-col divide-y border-y text-sm">
@@ -38,7 +35,7 @@ export default function SecuritySettings({
 				<div className="flex items-center justify-between gap-4 py-4">
 					<dt className="text-muted-foreground">Sign-in method</dt>
 					<dd className="font-medium text-foreground">
-						{learner.provider === "google" ? googleLabel : "Email and password"}
+						{learner.provider === "google" ? "Google" : "Email and password"}
 					</dd>
 				</div>
 			</dl>

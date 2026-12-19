@@ -4,8 +4,6 @@ import type { Session } from "@/api/contracts/auth";
 export const authKeys = {
 	all: ["auth"] as const,
 	session: () => ["auth", "session"] as const,
-	resetToken: (token: string | null) => ["auth", "reset-token", token] as const,
-	invitation: (token: string | null) => ["auth", "invitation", token] as const,
 };
 
 const WORKSPACE_QUERY_KEYS = [

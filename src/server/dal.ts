@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import type { Session, UserRole } from "@/api/contracts/auth";
-import { getServerApiBaseUrl, isAuthMockMode } from "@/config/env";
+import { getServerApiBaseUrl } from "@/config/env";
 import {
 	buildLoginRedirectPath,
 	getPostAuthDestination,
@@ -21,10 +21,6 @@ export { type ServerAuthVerification, verifyServerAuthWithDeps };
  */
 export const verifyServerAuth = cache(
 	async (): Promise<ServerAuthVerification> => {
-		if (isAuthMockMode) {
-			return { status: "mock", session: null };
-		}
-
 		const authCookies = await getAuthCookies();
 		return verifyServerAuthWithDeps({
 			apiBaseUrl: getServerApiBaseUrl(),

@@ -2,9 +2,8 @@
 export const ACCESS_TOKEN_COOKIE_NAME = "accessToken";
 export const REFRESH_TOKEN_COOKIE_NAME = "refreshToken";
 
-/** Resend cooldown defaults for email OTP verification codes (seconds). */
-export const OTP_RESEND_SECONDS = 30;
-export const HTTP_OTP_RESEND_SECONDS = 60;
+/** Resend cooldown default for email OTP verification codes (seconds). */
+export const OTP_RESEND_SECONDS = 60;
 
 /** Backend OAuth entry route for top-level browser redirect. */
 export const GOOGLE_AUTH_ENDPOINT = "/api/v1/auth/google";

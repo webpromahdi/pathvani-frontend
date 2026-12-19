@@ -19,7 +19,6 @@ export interface CookieLookup {
 }
 
 export type ServerAuthVerification =
-	| { status: "mock"; session: null }
 	| { status: "authenticated"; session: Session }
 	| { status: "needs_refresh"; session: null }
 	| { status: "unauthenticated"; session: null };

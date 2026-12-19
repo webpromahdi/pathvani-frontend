@@ -27,18 +27,21 @@ export const useLoginMutation = () => {
 	});
 };
 
-export const useGoogleSignInMutation = () => {
+export const useDemoLoginMutation = () => {
 	const queryClient = useQueryClient();
 	return useMutation({
-		mutationFn: (options?: { redirect?: string | null }) =>
-			authClient.signInWithGoogle(options),
+		mutationFn: (email: string) => authClient.demoLogin(email),
 		onSuccess: (session) => {
-			if (session) {
-				setAuthenticatedSessionCache(queryClient, session);
-			}
+			setAuthenticatedSessionCache(queryClient, session);
 		},
 	});
 };
+
+export const useGoogleSignInMutation = () =>
+	useMutation({
+		mutationFn: (options?: { redirect?: string | null }) =>
+			authClient.signInWithGoogle(options),
+	});
 
 export const useRegisterMutation = () =>
 	useMutation({
@@ -92,12 +95,8 @@ export const useChangePasswordMutation = () => {
 	return useMutation({
 		mutationFn: (input: ChangePasswordInput) =>
 			authClient.changePassword(input),
-		onSuccess: (result) => {
-			if (result.requiresReauth) {
-				clearAuthAndWorkspaceCaches(queryClient);
-			} else if (result.session) {
-				setAuthenticatedSessionCache(queryClient, result.session);
-			}
+		onSuccess: () => {
+			clearAuthAndWorkspaceCaches(queryClient);
 		},
 	});
 };
