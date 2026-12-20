@@ -49,6 +49,10 @@ import {
 } from "@/mocks/engines/sprint-engine";
 import { generateTransactionId } from "@/mocks/handlers/learner/payment.handler";
 import { hydratePhase4ScenarioState } from "@/mocks/seeders/phase4-scenario-seeder";
+import {
+	buildSprintScenarioRecord,
+	isSprintScenario,
+} from "@/mocks/seeders/sprint-scenario-seeder";
 import { batchStore } from "@/mocks/stores/batch-store";
 import type { LearnerRecord } from "@/mocks/stores/learner-store";
 
@@ -71,8 +75,12 @@ const sampleIntake: IntakeProfile = {
 		"Interview-style questions",
 	],
 	weeklyStudyDays: 5,
-	preferredStudyDays: [1, 2, 3, 4, 5],
+	preferredStudyDays: [1, 2, 3, 4, 6],
+	dailyMinutes: 45,
+	dailyMinuteOverrides: {},
 	preferredPace: "standard",
+	preparationGoal: "balanced",
+	upcomingInterviewDate: null,
 	goals:
 		"Close core fundamentals gaps and build confidence for technical interviews.",
 };
@@ -384,13 +392,15 @@ export function buildScenarioRecord(
 	};
 	if (scenario === "new") return record;
 
+	const effectiveSlug =
+		scenario === "sprint_active_demo" ? "backend-developer" : careerTrackSlug;
 	const enrolledAt =
 		scenario === "paid_expired"
 			? daysAgo(110)
 			: scenario === "paid_pauses"
 				? daysAgo(20)
 				: daysAgo(12);
-	const enrollment = createEnrollment(learnerId, careerTrackSlug, enrolledAt);
+	const enrollment = createEnrollment(learnerId, effectiveSlug, enrolledAt);
 	// Ensure clean Batch catalog state before applying scenario
 	batchStore.removeEnrollmentFromBatches(enrollment.id);
 	record.enrollment = enrollment;
@@ -411,7 +421,7 @@ export function buildScenarioRecord(
 	);
 	enrollment.onboarding.cvUploadedAt = enrollment.cv.uploadedAt;
 
-	const track = careerTracks.find((item) => item.slug === careerTrackSlug);
+	const track = careerTracks.find((item) => item.slug === effectiveSlug);
 	if (!track) return record;
 	const assessment = getAssessmentForTrack(track);
 
@@ -422,13 +432,13 @@ export function buildScenarioRecord(
 		assessmentVersion: assessment.version,
 		status: "draft",
 		responses: sampleResponseMap(
-			careerTrackSlug,
+			effectiveSlug,
 			scenario === "assessing" ? draftScenarioAnsweredCount : undefined,
 		),
 		flaggedQuestionIds:
 			scenario === "assessing"
 				? []
-				: [...(sampleFlaggedQuestionIds[careerTrackSlug] ?? [])],
+				: [...(sampleFlaggedQuestionIds[effectiveSlug] ?? [])],
 		currentIndex: scenario === "assessing" ? draftScenarioAnsweredCount : 0,
 		startedAt: scenario === "paid_expired" ? daysAgo(108) : daysAgo(10),
 		lastSavedAt: daysAgo(1),
@@ -537,6 +547,31 @@ export function buildScenarioRecord(
 		return hydratePhase4ScenarioState(record, "payment_cancelled");
 	}
 
+	if (isSprintScenario(scenario)) {
+		return buildSprintScenarioRecord({
+			scenario,
+			record,
+			enrollment,
+			track,
+			report: record.report,
+			learnerId,
+			createPayment: ({ id, activatedAt, expiresAt, batchPlacement }) =>
+				createSeedPayment({
+					id,
+					userId: learnerId,
+					enrollmentId: enrollment.id,
+					track,
+					paymentMethod: "bKash",
+					status: "completed",
+					createdAt: activatedAt,
+					settledAt: activatedAt,
+					activatedAt,
+					expiresAt,
+					batchPlacement,
+				}),
+		});
+	}
+
 	const now = new Date();
 	const todayDhaka = toDhakaDateString(now);
 
@@ -591,6 +626,7 @@ export function buildScenarioRecord(
 		if (scenario === "payment_verified_success") {
 			record.devFlags.subscriptionViewHint = "verified_payment_success";
 		}
+		record.sprintSetupCompleted = false;
 		return hydratePhase4ScenarioState(record, "paid_new", now);
 	}
 
@@ -652,6 +688,7 @@ export function buildScenarioRecord(
 		});
 
 		record.sprintDays = seeded.sprintDays;
+		record.sprintSetupCompleted = true;
 		record.activityRecords = seeded.activityRecords;
 
 		const streak = computeEnrollmentStreak({
@@ -879,6 +916,7 @@ export function buildScenarioRecord(
 		record.sprintDays = Array.from(dayMap.values()).sort((a, b) =>
 			a.calendarDate.localeCompare(b.calendarDate),
 		);
+		record.sprintSetupCompleted = true;
 		record.activityRecords = seeded.activityRecords;
 		record.extendedPauseRequests = [pendingReq, approvedReq, rejectedReq];
 
@@ -950,6 +988,7 @@ export function buildScenarioRecord(
 	});
 
 	record.sprintDays = seeded.sprintDays;
+	record.sprintSetupCompleted = true;
 	record.activityRecords = seeded.activityRecords;
 	const streak = computeEnrollmentStreak({
 		enrollment,

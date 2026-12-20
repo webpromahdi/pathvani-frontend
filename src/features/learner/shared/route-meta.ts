@@ -36,16 +36,16 @@ const LEARNER_ROUTE_HANDLES: Record<string, RouteHandle> = {
 		crumbs: [{ label: "My Career Track", href: LEARNER_ROUTES.careerTrack }],
 	},
 	[LEARNER_ROUTES.sprint]: {
-		title: "Weekly Sprint",
+		title: "Sprint",
 		crumbs: [{ label: "Preparation" }],
 	},
 	[LEARNER_ROUTES.sprintSchedule]: {
-		title: "Schedule and Pace",
-		crumbs: [{ label: "Sprint", href: LEARNER_ROUTES.sprint }],
+		title: "Sprint",
+		crumbs: [{ label: "Preparation" }],
 	},
 	[LEARNER_ROUTES.sprintPauses]: {
-		title: "Rest Days and Pauses",
-		crumbs: [{ label: "Sprint", href: LEARNER_ROUTES.sprint }],
+		title: "Sprint",
+		crumbs: [{ label: "Preparation" }],
 	},
 	[LEARNER_ROUTES.careerQuest]: {
 		title: "Career Quest",

@@ -2,6 +2,7 @@ import type { CareerTrackSummary } from "@/api/contracts/career-track";
 import type { DiagnosticStatusSummary } from "@/api/contracts/learner/diagnostic";
 import type { Enrollment } from "@/api/contracts/learner/enrollment";
 import type {
+	PlannedTaskType,
 	PreparationScoringSummary,
 	SprintWeekSummaryMetrics,
 	StreakComputationResult,
@@ -39,13 +40,7 @@ export type LearnerStage =
 export interface SprintTaskPreview {
 	id: string;
 	title: string;
-	kind:
-		| "quest_mission"
-		| "targeted_review"
-		| "daily_quest"
-		| "chapter_checkpoint"
-		| "peer_interview"
-		| "mentor_interview";
+	kind: PlannedTaskType;
 	skill: string;
 	estimatedMinutes: number;
 	referenceId?: string;
@@ -115,6 +110,17 @@ export type LearnerScenario =
 	| "paid"
 	| "paid_pauses"
 	| "paid_expired"
+	| "sprint_generating"
+	| "sprint_generation_failed"
+	| "sprint_active_demo"
+	| "sprint_partial"
+	| "sprint_rest_day"
+	| "sprint_all_done_today"
+	| "sprint_week_completed"
+	| "sprint_next_week_updated"
+	| "sprint_pause_pending"
+	| "sprint_pause_active_exam"
+	| "sprint_pause_resumed"
 	| "quest_in_progress"
 	| "quest_draft"
 	| "quest_assisted"

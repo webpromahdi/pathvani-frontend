@@ -26,5 +26,11 @@ export const devScenarioClient = {
 	setFailNextPaymentHistory: (value: boolean) =>
 		unwrapEnvelope(devScenarioService.setFailNextPaymentHistory(value)),
 
+	setFailNextSprintGeneration: (value: boolean) =>
+		unwrapEnvelope(devScenarioService.setFailNextSprintGeneration(value)),
+
+	clearSprintViewHint: () =>
+		unwrapEnvelope(devScenarioService.clearSprintViewHint()),
+
 	getFlags: () => unwrapEnvelope(devScenarioService.getFlags()),
 };

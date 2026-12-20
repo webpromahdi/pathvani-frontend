@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
-import SprintPlannerView from "@/features/learner/sprint/screens/SprintPlannerScreen";
+import SprintPlannerScreen from "@/features/learner/sprint/screens/SprintPlannerScreen";
 
 export const metadata: Metadata = {
-	title: "Weekly Sprint",
+	title: "Sprint",
 };
 
 export default function LearnerSprintPage() {
-	return <SprintPlannerView />;
+	return <SprintPlannerScreen />;
 }

@@ -601,12 +601,23 @@ export function applyAttemptCompletionSync(params: {
 						? "targeted_review"
 						: "quest_mission";
 
-		// Match specific Sprint task first (by sprintTaskId, then referenceId, then first incomplete of matching type)
+		// Match specific Sprint task first (by sprintTaskId on today or any day, then referenceId, then first incomplete of matching type)
 		let matchedTask = evaluatedAttempt.savedState.sprintTaskId
 			? targetDay.plannedTasks.find(
 					(t) => t.id === evaluatedAttempt.savedState.sprintTaskId,
 				)
 			: undefined;
+		if (!matchedTask && evaluatedAttempt.savedState.sprintTaskId) {
+			for (const day of nextSprintDays) {
+				const found = day.plannedTasks.find(
+					(t) => t.id === evaluatedAttempt.savedState.sprintTaskId,
+				);
+				if (found) {
+					matchedTask = found;
+					break;
+				}
+			}
+		}
 		if (!matchedTask) {
 			matchedTask = targetDay.plannedTasks.find(
 				(t) => !t.completed && t.referenceId === mission.id,
@@ -614,7 +625,11 @@ export function applyAttemptCompletionSync(params: {
 		}
 		if (!matchedTask) {
 			matchedTask = targetDay.plannedTasks.find(
-				(t) => !t.completed && t.taskType === taskType,
+				(t) =>
+					!t.completed &&
+					(t.taskType === taskType ||
+						(taskType === "quest_mission" &&
+							t.taskType === "independent_challenge")),
 			);
 		}
 		// Only mark Sprint task completed when learner passed (or completed a Daily Quest)
@@ -622,6 +637,8 @@ export function applyAttemptCompletionSync(params: {
 			evaluatedAttempt.passed || mission.missionType === "daily_quest";
 		if (matchedTask && qualifiesTaskComplete) {
 			matchedTask.completed = true;
+			matchedTask.status = "completed";
+			matchedTask.actionHint = "view_results";
 			matchedTask.referenceId = mission.id;
 		}
 

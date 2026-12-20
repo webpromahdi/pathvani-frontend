@@ -8,6 +8,7 @@ import type {
 	RecordPreparationActivityInput,
 	RecordPreparationActivityResult,
 	RequestExtendedPauseInput,
+	ResumePreparationResult,
 	SprintWeekResponse,
 	SubmitExtendedPauseResult,
 	UpdateSprintScheduleInput,
@@ -105,4 +106,12 @@ export const sprintClient = {
 			: httpRequest<ExtendedPauseRequestView[]>(
 					"/api/v1/sprints/pauses/extended",
 				),
+
+	resumePreparation: (pauseId?: string): Promise<ResumePreparationResult> =>
+		isMockMode
+			? unwrapEnvelope(sprintService.resumePreparation(pauseId))
+			: httpRequest<ResumePreparationResult>("/api/v1/sprints/pauses/resume", {
+					method: "POST",
+					body: pauseId ? { pauseId } : {},
+				}),
 };

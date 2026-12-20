@@ -132,6 +132,34 @@ export const devScenarioService = {
 			150,
 		),
 
+	setFailNextSprintGeneration: (value: boolean) =>
+		mockApi(
+			() => {
+				const user = requireLearnerSession();
+				learnerStore.update(user.id, (record) => ({
+					...record,
+					devFlags: { ...record.devFlags, failNextSprintGeneration: value },
+				}));
+				return value;
+			},
+			"Sprint generation failure flag updated.",
+			120,
+		),
+
+	clearSprintViewHint: () =>
+		mockApi(
+			() => {
+				const user = requireLearnerSession();
+				learnerStore.update(user.id, (record) => ({
+					...record,
+					devFlags: { ...record.devFlags, sprintViewHint: null },
+				}));
+				return true;
+			},
+			"Sprint view hint cleared.",
+			60,
+		),
+
 	getFlags: () =>
 		mockApi(
 			() => learnerStore.read(requireLearnerSession().id).devFlags,

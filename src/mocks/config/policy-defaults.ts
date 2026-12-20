@@ -47,6 +47,18 @@ export const pauseLimitsConfig = {
 	maxExtendedPauseSpanDays: 61,
 } as const;
 
+export const sprintPolicyConfig = {
+	configId: "cfg_sprint_planner_v1",
+	configVersion: 1,
+	minDailyMinutes: 10,
+	maxDailyMinutes: 240,
+	defaultDailyMinutes: 45,
+	presetDailyMinutes: [15, 30, 45, 60, 90] as const,
+	defaultStudyDays: [1, 2, 3, 4, 6] as const,
+	defaultPace: "standard" as const,
+	defaultGoal: "balanced" as const,
+} as const;
+
 export const scoringConfig = {
 	configId: "cfg_scoring_weights_v1",
 	configVersion: 1,

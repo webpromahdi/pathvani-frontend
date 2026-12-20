@@ -3,6 +3,7 @@ import type {
 	EnrollmentStatus,
 	IntakeProfile,
 	PreparationPace,
+	SprintPreparationGoal,
 	StudySchedule,
 	WeeklyHours,
 } from "@/api/contracts/learner/enrollment";
@@ -23,6 +24,17 @@ export type PauseStatus =
 
 export type SelfDeclaredPauseDayType = "rest" | "exam_pause" | "holiday_pause";
 
+export type PauseReasonType = "examination" | "holiday" | "extended";
+
+export type PauseLifecycleState =
+	| "scheduled"
+	| "approval_pending"
+	| "approved"
+	| "active"
+	| "declined"
+	| "completed"
+	| "resumed_early";
+
 export type ExtendedPauseCategory =
 	| "medical"
 	| "exam"
@@ -40,21 +52,65 @@ export type ReviewRequestStatus =
 
 export type PlannedTaskType =
 	| "quest_mission"
+	| "independent_challenge"
 	| "chapter_checkpoint"
 	| "daily_quest"
 	| "targeted_review"
 	| "peer_interview"
+	| "peer_interviewer"
 	| "mentor_interview";
+
+export type SprintActivityStatus =
+	| "completed"
+	| "in_progress"
+	| "ready"
+	| "planned"
+	| "unmatched"
+	| "booked"
+	| "conditional"
+	| "missed";
+
+export type SprintActivityActionHint =
+	| "start"
+	| "resume"
+	| "review"
+	| "take_checkpoint"
+	| "find_partner"
+	| "book_slot"
+	| "join_interview"
+	| "view_results";
+
+export type SprintDayVisualState =
+	| "completed"
+	| "partial"
+	| "today"
+	| "upcoming"
+	| "rest"
+	| "paused"
+	| "pending_pause"
+	| "missed";
+
+export type SprintDevViewHint = "generating" | "generation_failed";
 
 export type PreparationActivitySource =
 	| "self_study"
 	| "sprint_task"
 	| "quest_mission"
+	| "independent_challenge"
 	| "chapter_checkpoint"
 	| "daily_quest"
 	| "targeted_review"
 	| "peer_interview"
+	| "peer_interviewer"
 	| "mentor_interview";
+
+export interface SprintAppointmentInfo {
+	bookingId: string;
+	scheduledTimeLabel: string;
+	partnerOrMentorName?: string;
+	confirmed: boolean;
+	canJoinNow?: boolean;
+}
 
 export interface PlannedTaskItem {
 	id: string;
@@ -65,6 +121,14 @@ export interface PlannedTaskItem {
 	estimatedMinutes: number;
 	referenceId?: string;
 	completed: boolean;
+	/** Explicit activity lifecycle status for UI & rebalancing. */
+	status?: SprintActivityStatus;
+	/** Contextual CTA hint derived by planner/service. */
+	actionHint?: SprintActivityActionHint;
+	/** Present only for confirmed peer/mentor bookings (never fabricated for recommendations). */
+	appointment?: SprintAppointmentInfo | null;
+	/** Prerequisite note for conditional milestones such as Chapter Checkpoints. */
+	prerequisiteNote?: string;
 	/** True only when the interactive workflow exists in the current phase. */
 	availableInCurrentPhase: boolean;
 	availabilityNote?: string;
@@ -82,6 +146,9 @@ export interface StoredSprintDay {
 	plannedTasks: PlannedTaskItem[];
 	focusedMinutes: number;
 	isActiveDay: boolean;
+	daySummary?: string;
+	plannedBudgetMinutes?: number;
+	resumedEarly?: boolean;
 	note?: string;
 }
 
@@ -100,10 +167,83 @@ export interface SprintDayView {
 	completedTasksCount: number;
 	totalTasksCount: number;
 	plannedMinutes: number;
+	plannedBudgetMinutes: number;
 	focusedMinutes: number;
 	isActiveDay: boolean;
 	persisted: boolean;
+	daySummary: string;
+	dayVisualState: SprintDayVisualState;
+	hasConfirmedAppointment: boolean;
+	resumedEarly?: boolean;
 	note?: string;
+}
+
+export interface PendingScheduleChange {
+	effectiveWeekStartDate: string;
+	preferredStudyDays: number[];
+	dailyMinutes: number;
+	dailyMinuteOverrides: Partial<Record<number, number>>;
+	preferredPace: PreparationPace;
+	preparationGoal: SprintPreparationGoal;
+	upcomingInterviewDate: string | null;
+	totalWeeklyMinutes: number;
+	updatedAt: string;
+}
+
+export interface ScheduleConflictNotice {
+	calendarDate: string;
+	title: string;
+	scheduledTimeLabel: string;
+	message: string;
+}
+
+export interface PauseRecordView {
+	id: string;
+	reasonType: PauseReasonType;
+	reasonLabel: string;
+	startDate: string;
+	endDate: string;
+	resumeDate: string;
+	calendarDays: number;
+	preparationDays: number;
+	lifecycleState: PauseLifecycleState;
+	requiresApproval: boolean;
+	reviewRequestId: string | null;
+	note: string | null;
+	resolutionNote: string | null;
+	canResumeEarly: boolean;
+	canCancel: boolean;
+	resumedAt: string | null;
+	createdAt: string;
+}
+
+export interface StoredPauseRecord {
+	id: string;
+	enrollmentId: string;
+	reasonType: PauseReasonType;
+	startDate: string;
+	endDate: string;
+	requiresApproval: boolean;
+	status:
+		| "confirmed"
+		| "pending_approval"
+		| "approved"
+		| "declined"
+		| "resumed_early"
+		| "cancelled";
+	reviewRequestId: string | null;
+	note: string | null;
+	resolutionNote: string | null;
+	resumedAt: string | null;
+	createdAt: string;
+}
+
+export interface SprintInterviewFeedbackSignal {
+	id: string;
+	source: "peer_interview" | "mentor_interview";
+	weakTopics: string[];
+	summary: string;
+	recordedAt: string;
 }
 
 export interface StreakComputationResult {
@@ -186,6 +326,37 @@ export interface SprintPersonalizationSummary {
 	professionalMockInterviewUnlocked: boolean;
 }
 
+export interface SprintWhyExplanation {
+	summary: string;
+	reasons: string[];
+	evidenceSources: Array<
+		| "diagnostic"
+		| "career_quest"
+		| "review_queue"
+		| "peer_interview"
+		| "mentor_interview"
+	>;
+}
+
+export interface SprintInterviewEligibilitySummary {
+	canIncludePeerInterview: boolean;
+	canIncludeProInterview: boolean;
+	preMentorScoreUnrounded: number;
+	requiredPreMentorScore: number;
+	requiredCheckpointsPassed: number;
+	requiredCheckpointsTotal: number;
+	proInterviewBookedThisWeek: boolean;
+}
+
+export interface SprintConfirmedAppointmentSummary {
+	id: string;
+	calendarDate: string;
+	taskType: "peer_interview" | "mentor_interview";
+	title: string;
+	scheduledTimeLabel: string;
+	partnerOrMentorName?: string;
+}
+
 export interface SprintWeekSummaryMetrics {
 	totalDays: number;
 	plannedDaysCount: number;
@@ -229,6 +400,7 @@ export interface SprintWeekResponse {
 	timezone: "Asia/Dhaka";
 	todayDate: string;
 	hasGeneratedPlan: boolean;
+	setupCompleted: boolean;
 	hasPersistedDaysInWeek: boolean;
 	availableWeekNumbers: number[];
 	maxNavigableWeek: number;
@@ -241,12 +413,18 @@ export interface SprintWeekResponse {
 	schedulePreferences: {
 		weeklyStudyDays: number;
 		preferredStudyDays: number[];
+		dailyMinutes: number;
+		dailyMinuteOverrides: Partial<Record<number, number>>;
+		totalWeeklyMinutes: number;
 		preferredPace: PreparationPace;
 		weeklyHours: WeeklyHours;
 		preferredSchedule: StudySchedule;
 		preparationPreferences: string[];
+		preparationGoal: SprintPreparationGoal;
+		upcomingInterviewDate: string | null;
 		goals: string | null;
 	};
+	pendingNextWeekSchedule: PendingScheduleChange | null;
 	accessState: {
 		accessTier: AccessTier;
 		status: EnrollmentStatus;
@@ -255,6 +433,7 @@ export interface SprintWeekResponse {
 		passStartedAt: string | null;
 		passExpiresAt: string | null;
 		mockInterviewUnlocked: boolean;
+		diagnosticCompleted: boolean;
 	};
 	streak: StreakComputationResult;
 	activeDayMinMinutes: number;
@@ -262,7 +441,23 @@ export interface SprintWeekResponse {
 	scoringSummary: PreparationScoringSummary;
 	days: SprintDayView[];
 	pauseQuotas: PauseQuotaSummary;
+	pauseOverview: {
+		activePause: PauseRecordView | null;
+		scheduledPauses: PauseRecordView[];
+		pendingApprovalPauses: PauseRecordView[];
+		recentPauses: PauseRecordView[];
+	};
 	personalization: SprintPersonalizationSummary;
+	whyThisSprint: SprintWhyExplanation;
+	interviewEligibility: SprintInterviewEligibilitySummary;
+	confirmedAppointments: SprintConfirmedAppointmentSummary[];
+	nextAvailablePreparationDate: string | null;
+	aiCoachAdjustmentHook: {
+		available: boolean;
+		lastAdjustedAt: string | null;
+		note: string | null;
+	};
+	devViewHint?: SprintDevViewHint | null;
 	generationMeta?: {
 		createdDaysCount: number;
 		updatedDaysCount: number;
@@ -321,21 +516,30 @@ export interface GenerateSprintInput {
 	weekStartDate?: string;
 	weekNumber?: number;
 	preferredStudyDays?: number[];
+	dailyMinutes?: number;
+	dailyMinuteOverrides?: Partial<Record<number, number>>;
 	preferredPace?: PreparationPace;
 	weeklyHours?: WeeklyHours;
 	preferredSchedule?: StudySchedule;
 	preparationPreferences?: string[];
+	preparationGoal?: SprintPreparationGoal;
+	upcomingInterviewDate?: string | null;
 	goals?: string | null;
 	regenerate?: boolean;
+	idempotencyKey?: string;
 }
 
 export interface UpdateSprintScheduleInput {
 	weeklyStudyDays?: number;
 	preferredStudyDays?: number[];
+	dailyMinutes?: number;
+	dailyMinuteOverrides?: Partial<Record<number, number>>;
 	preferredPace?: PreparationPace;
 	weeklyHours?: WeeklyHours;
 	preferredSchedule?: StudySchedule;
 	preparationPreferences?: string[];
+	preparationGoal?: SprintPreparationGoal;
+	upcomingInterviewDate?: string | null;
 	goals?: string | null;
 	applyToCurrentWeek?: boolean;
 	applyToNextWeek?: boolean;
@@ -348,6 +552,8 @@ export interface UpdateSprintScheduleResult {
 	passExpiresAtUnchanged: true;
 	currentWeekUpdated: boolean;
 	nextWeekUpdated: boolean;
+	pendingNextWeekSchedule: PendingScheduleChange | null;
+	conflicts: ScheduleConflictNotice[];
 	currentWeekSprint: SprintWeekResponse;
 }
 
@@ -364,12 +570,16 @@ export interface DeclareSelfPauseResult {
 	pauseStatus: "self_declared";
 	startDate: string;
 	endDate: string;
+	resumeDate: string;
+	calendarDays: number;
+	preparationDays: number;
 	affectedDates: string[];
 	passExpiresAtUnchanged: true;
 	passExpiresAt: string | null;
 	streak: StreakComputationResult;
 	pauseQuotas: PauseQuotaSummary;
 	days: SprintDayView[];
+	pauseRecord: PauseRecordView;
 }
 
 export interface CancelSelfPauseResult {
@@ -379,6 +589,14 @@ export interface CancelSelfPauseResult {
 	day: SprintDayView;
 	streak: StreakComputationResult;
 	pauseQuotas: PauseQuotaSummary;
+}
+
+export interface ResumePreparationResult {
+	enrollmentId: string;
+	resumedOnDate: string;
+	restoredDates: string[];
+	pauseRecord: PauseRecordView | null;
+	currentWeekSprint: SprintWeekResponse;
 }
 
 export interface ExtendedPauseRequestView {
@@ -410,6 +628,7 @@ export interface RequestExtendedPauseInput {
 export interface SubmitExtendedPauseResult {
 	reviewRequest: ExtendedPauseRequestView;
 	affectedDays: SprintDayView[];
+	pauseRecord: PauseRecordView;
 	passExpiresAtUnchanged: true;
 	passExpiresAt: string | null;
 	policyNotice: string;

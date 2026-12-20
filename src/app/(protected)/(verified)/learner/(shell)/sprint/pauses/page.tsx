@@ -1,10 +1,6 @@
-import type { Metadata } from "next";
-import SprintPausesView from "@/features/learner/sprint/screens/SprintPausesScreen";
+import { redirect } from "next/navigation";
+import { LEARNER_ROUTES } from "@/config/routes";
 
-export const metadata: Metadata = {
-	title: "Rest Days and Pauses",
-};
-
-export default function LearnerSprintPausesPage() {
-	return <SprintPausesView />;
+export default function LearnerSprintPausesRedirectPage() {
+	redirect(LEARNER_ROUTES.sprint);
 }

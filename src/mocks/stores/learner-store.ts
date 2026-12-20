@@ -21,7 +21,11 @@ import type {
 } from "@/api/contracts/learner/scoring";
 import type {
 	ExtendedPauseRequestView,
+	PendingScheduleChange,
 	PreparationActivityRecord,
+	SprintDevViewHint,
+	SprintInterviewFeedbackSignal,
+	StoredPauseRecord,
 	StoredSprintDay,
 } from "@/api/contracts/learner/sprint";
 import type {
@@ -54,6 +58,10 @@ export interface LearnerDevFlags {
 	failNextStatusCheck?: boolean;
 	/** Mock-only view hint activated exclusively from /dev/scenarios. */
 	subscriptionViewHint?: SubscriptionDevViewHint | null;
+	/** Mock-only single-shot failure flag for Sprint generation testing. */
+	failNextSprintGeneration?: boolean;
+	/** Mock-only view hint for Sprint generation / failure preview from /dev/scenarios. */
+	sprintViewHint?: SprintDevViewHint | null;
 }
 
 export interface LearnerRecord {
@@ -65,6 +73,14 @@ export interface LearnerRecord {
 	progress: LearnerProgress | null;
 	payments: SanitizedPaymentRecord[];
 	sprintDays: StoredSprintDay[];
+	sprintSetupCompleted?: boolean;
+	pendingNextWeekSchedule?: PendingScheduleChange | null;
+	pauseRecords?: StoredPauseRecord[];
+	interviewFeedback?: SprintInterviewFeedbackSignal[];
+	sprintWhyFocusOverride?: string | null;
+	/** Optional pinned ISO timestamp used exclusively by deterministic dev scenarios & tests. */
+	mockReferenceNowIso?: string | null;
+	lastSprintGenerationKey?: string | null;
 	activityRecords: PreparationActivityRecord[];
 	extendedPauseRequests: ExtendedPauseRequestView[];
 	// Phase 04 — Career Quest, Scoring Engine, Append-Only Score Ledger, Review Queue & XP
@@ -90,6 +106,13 @@ export function emptyLearnerRecord(): LearnerRecord {
 		progress: null,
 		payments: [],
 		sprintDays: [],
+		sprintSetupCompleted: false,
+		pendingNextWeekSchedule: null,
+		pauseRecords: [],
+		interviewFeedback: [],
+		sprintWhyFocusOverride: null,
+		mockReferenceNowIso: null,
+		lastSprintGenerationKey: null,
 		activityRecords: [],
 		extendedPauseRequests: [],
 		missionAttempts: [],
@@ -107,6 +130,8 @@ export function emptyLearnerRecord(): LearnerRecord {
 			pendingResolutionOutcome: "pending",
 			failNextStatusCheck: false,
 			subscriptionViewHint: null,
+			failNextSprintGeneration: false,
+			sprintViewHint: null,
 		},
 	};
 }
@@ -165,6 +190,18 @@ function normalizeRecord(raw: Partial<LearnerRecord>): LearnerRecord {
 			? raw.payments.map(normalizePaymentRecord)
 			: [],
 		sprintDays: Array.isArray(raw.sprintDays) ? raw.sprintDays : [],
+		sprintSetupCompleted:
+			typeof raw.sprintSetupCompleted === "boolean"
+				? raw.sprintSetupCompleted
+				: Array.isArray(raw.sprintDays) && raw.sprintDays.length > 0,
+		pendingNextWeekSchedule: raw.pendingNextWeekSchedule ?? null,
+		pauseRecords: Array.isArray(raw.pauseRecords) ? raw.pauseRecords : [],
+		interviewFeedback: Array.isArray(raw.interviewFeedback)
+			? raw.interviewFeedback
+			: [],
+		sprintWhyFocusOverride: raw.sprintWhyFocusOverride ?? null,
+		mockReferenceNowIso: raw.mockReferenceNowIso ?? null,
+		lastSprintGenerationKey: raw.lastSprintGenerationKey ?? null,
 		activityRecords: Array.isArray(raw.activityRecords)
 			? raw.activityRecords
 			: [],
@@ -200,6 +237,8 @@ function normalizeRecord(raw: Partial<LearnerRecord>): LearnerRecord {
 				raw.devFlags?.pendingResolutionOutcome ?? "pending",
 			failNextStatusCheck: Boolean(raw.devFlags?.failNextStatusCheck),
 			subscriptionViewHint: raw.devFlags?.subscriptionViewHint ?? null,
+			failNextSprintGeneration: Boolean(raw.devFlags?.failNextSprintGeneration),
+			sprintViewHint: raw.devFlags?.sprintViewHint ?? null,
 		},
 	};
 }

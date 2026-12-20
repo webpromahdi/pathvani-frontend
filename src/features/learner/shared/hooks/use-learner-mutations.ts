@@ -185,3 +185,18 @@ export function useSetFailNextPaymentHistory() {
 			devScenarioClient.setFailNextPaymentHistory(value),
 	});
 }
+
+export function useSetFailNextSprintGeneration() {
+	return useMutation({
+		mutationFn: (value: boolean) =>
+			devScenarioClient.setFailNextSprintGeneration(value),
+	});
+}
+
+export function useClearSprintViewHint() {
+	const invalidate = useInvalidateLearner();
+	return useMutation({
+		mutationFn: () => devScenarioClient.clearSprintViewHint(),
+		onSuccess: invalidate,
+	});
+}

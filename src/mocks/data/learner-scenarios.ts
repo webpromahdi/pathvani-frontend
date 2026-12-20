@@ -6,7 +6,7 @@ export const scenarioDescriptions: Record<
 	{
 		label: string;
 		description: string;
-		group: "foundation" | "phase3" | "phase4";
+		group: "foundation" | "phase3" | "sprint" | "phase4";
 	}
 > = {
 	new: {
@@ -95,6 +95,72 @@ export const scenarioDescriptions: Record<
 		description:
 			"Expired 3-Month Pass with 0 remaining days, preserved diagnostic/score/passport history, previous receipt, and Purchase Again.",
 		group: "phase3",
+	},
+	sprint_generating: {
+		label: "Sprint generation (in progress preview)",
+		description:
+			"Active pass displaying the 3-stage 'Building your weekly Sprint' transition state.",
+		group: "sprint",
+	},
+	sprint_generation_failed: {
+		label: "Sprint generation failure (retryable)",
+		description:
+			"Simulated generation failure preserving learner preferences and offering Try Again recovery.",
+		group: "sprint",
+	},
+	sprint_active_demo: {
+		label: "Active weekly Sprint (Reference fixture · 4/10 · 40%)",
+		description:
+			"Midweek Backend Developer reference demo (21–27 Dec 2026, Wed 23 Dec, 3h 45m, 4 of 10 completed, pause preview ready).",
+		group: "sprint",
+	},
+	sprint_partial: {
+		label: "Partially completed Sprint",
+		description:
+			"Active pass midweek with earlier tasks completed and today's activities partially finished.",
+		group: "sprint",
+	},
+	sprint_rest_day: {
+		label: "Rest day (scheduled recovery)",
+		description:
+			"Active weekly Sprint where today is a scheduled rest day while the full week remains browsable.",
+		group: "sprint",
+	},
+	sprint_all_done_today: {
+		label: "All daily tasks completed",
+		description:
+			"Every activity scheduled for today is completed, with upcoming days still planned later this week.",
+		group: "sprint",
+	},
+	sprint_week_completed: {
+		label: "Weekly Sprint completed (100%)",
+		description:
+			"All scheduled activities for the current Monday–Sunday week are completed.",
+		group: "sprint",
+	},
+	sprint_next_week_updated: {
+		label: "Updated next-week schedule",
+		description:
+			"Current week stays untouched while next week's updated schedule (4 days · 60 min Intensive) is persisted.",
+		group: "sprint",
+	},
+	sprint_pause_pending: {
+		label: "Pending pause approval",
+		description:
+			"Extended pause request (>7 days) awaiting admin approval; regular preparation and scoring stay active until approved.",
+		group: "sprint",
+	},
+	sprint_pause_active_exam: {
+		label: "Active examination pause",
+		description:
+			"Self-declared Examination pause active today; Consistency excluded, skill freshness protected, Resume Preparation ready.",
+		group: "sprint",
+	},
+	sprint_pause_resumed: {
+		label: "Resumed preparation (early resume)",
+		description:
+			"Learner resumed early from an examination pause today with remaining tasks restored within daily time limits.",
+		group: "sprint",
 	},
 	quest_in_progress: {
 		label: "Mission in progress (Discover stage)",

@@ -590,7 +590,10 @@ export const paymentService = {
 			() => {
 				const user = requireLearnerSession();
 				const record = learnerStore.read(user.id);
-				const status = buildEnrollmentSubscriptionStatus(record);
+				const asOf = record.mockReferenceNowIso
+					? new Date(record.mockReferenceNowIso)
+					: new Date();
+				const status = buildEnrollmentSubscriptionStatus(record, asOf);
 				if (!status) {
 					apiFail(
 						"ENROLLMENT_NOT_FOUND",

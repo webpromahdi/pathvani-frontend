@@ -124,3 +124,13 @@ export function useSubmitExtendedPause() {
 			queryClient.invalidateQueries({ queryKey: learnerKeys.all(learnerId) }),
 	});
 }
+
+export function useResumePreparation() {
+	const queryClient = useQueryClient();
+	const learnerId = useLearnerId();
+	return useMutation({
+		mutationFn: (pauseId?: string) => sprintClient.resumePreparation(pauseId),
+		onSuccess: () =>
+			queryClient.invalidateQueries({ queryKey: learnerKeys.all(learnerId) }),
+	});
+}

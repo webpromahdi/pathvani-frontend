@@ -29,6 +29,7 @@ import {
 	formatSprintDayView,
 } from "@/mocks/engines/sprint-engine";
 import { buildEnrollmentSubscriptionStatus } from "@/mocks/handlers/learner/payment.handler";
+import { getEffectiveSprintNow } from "@/mocks/handlers/learner/sprint.handler";
 import { apiFail, mockApi } from "@/mocks/runtime";
 import { batchStore } from "@/mocks/stores/batch-store";
 import {
@@ -50,10 +51,11 @@ function deriveProgress(record: LearnerRecord): LearnerProgress | null {
 	const { enrollment, sprintDays } = record;
 	if (!enrollment || enrollment.accessTier !== "paid_pass") return null;
 
-	const now = new Date();
+	const now = getEffectiveSprintNow(record);
 	const todayDhaka = toDhakaDateString(now);
 	const expired = isPassExpired(enrollment, now);
-	const hasSprint = sprintDays.length > 0;
+	const hasSprint =
+		sprintDays.length > 0 || Boolean(record.sprintSetupCompleted);
 
 	if (!hasSprint && !expired) {
 		return null;
@@ -64,7 +66,7 @@ function deriveProgress(record: LearnerRecord): LearnerProgress | null {
 	const weekDays = currentWeekBounds.calendarDates.map((dateStr) => {
 		const persisted = dayByDate.get(dateStr);
 		return persisted
-			? formatSprintDayView(persisted)
+			? formatSprintDayView(persisted, todayDhaka)
 			: buildUnpersistedDayPlaceholder(
 					dateStr,
 					currentWeekBounds.sprintWeekNumber,
@@ -290,15 +292,23 @@ function buildJourney(): LearnerJourney {
 		submittedAt: attempt?.submittedAt ?? null,
 	};
 
-	const subscription = buildEnrollmentSubscriptionStatus(record);
+	const effectiveNow = getEffectiveSprintNow(record);
+	const subscription = buildEnrollmentSubscriptionStatus(record, effectiveNow);
 	const batch = enrollment
 		? batchStore.getLearnerBatchView(
 				enrollment.batchId,
 				enrollment.batchJoinedAt ?? enrollment.passStartedAt,
 			)
 		: null;
-	const hasGeneratedSprint = record.sprintDays.length > 0;
-	const stage = deriveLearnerStage(enrollment, attempt, hasGeneratedSprint);
+	const hasGeneratedSprint = Boolean(
+		record.sprintSetupCompleted || record.sprintDays.length > 0,
+	);
+	const stage = deriveLearnerStage(
+		enrollment,
+		attempt,
+		hasGeneratedSprint,
+		effectiveNow,
+	);
 
 	return {
 		learner: {

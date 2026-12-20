@@ -37,10 +37,12 @@ const kindLabels: Record<
 	string
 > = {
 	quest_mission: "Quest Mission",
+	independent_challenge: "Independent Challenge",
 	targeted_review: "Targeted Review",
 	daily_quest: "Daily Quest",
 	chapter_checkpoint: "Chapter Checkpoint",
 	peer_interview: "Peer Mock Interview",
+	peer_interviewer: "Interviewer Activity",
 	mentor_interview: "Professional Mock Interview",
 };
 
@@ -177,15 +179,9 @@ export default function PaidLearnerOverview({
 								size="xl"
 								className={onPrimaryOutlineButton}
 							>
-								<AppLink
-									href={
-										primaryContinueHref === LEARNER_ROUTES.sprint
-											? LEARNER_ROUTES.sprintSchedule
-											: LEARNER_ROUTES.sprint
-									}
-								>
+								<AppLink href={LEARNER_ROUTES.sprint}>
 									{primaryContinueHref === LEARNER_ROUTES.sprint
-										? "Manage Schedule"
+										? "Manage Sprint"
 										: "Weekly Sprint"}
 								</AppLink>
 							</Button>

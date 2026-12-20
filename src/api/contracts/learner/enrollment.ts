@@ -28,6 +28,13 @@ export type StudySchedule =
 
 export type PreparationPace = "relaxed" | "standard" | "intensive";
 
+export type SprintPreparationGoal =
+	| "balanced"
+	| "fundamentals"
+	| "problem_solving"
+	| "interview_performance"
+	| "upcoming_interview";
+
 export interface IntakeProfile {
 	/** Free-text educational background captured during onboarding (e.g. "BSc in Computer Science"). */
 	educationalBackground?: string;
@@ -46,6 +53,14 @@ export interface IntakeProfile {
 	/** ISO weekdays (1 = Monday .. 7 = Sunday). */
 	preferredStudyDays?: number[];
 	preferredPace?: PreparationPace;
+	/** Default preparation minutes per selected day (e.g. 45). */
+	dailyMinutes?: number;
+	/** Per-weekday minute overrides keyed by ISO weekday (1 = Monday .. 7 = Sunday). */
+	dailyMinuteOverrides?: Partial<Record<number, number>>;
+	/** Structured Sprint preparation goal selection. */
+	preparationGoal?: SprintPreparationGoal;
+	/** Optional target interview date (YYYY-MM-DD, Asia/Dhaka) when goal is `upcoming_interview`. */
+	upcomingInterviewDate?: string | null;
 	targetRole?: string;
 	goals?: string;
 }

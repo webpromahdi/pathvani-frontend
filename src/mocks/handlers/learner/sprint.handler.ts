@@ -1,6 +1,8 @@
 import type {
 	Enrollment,
 	IntakeProfile,
+	PreparationPace,
+	SprintPreparationGoal,
 } from "@/api/contracts/learner/enrollment";
 import type {
 	CancelSelfPauseResult,
@@ -8,12 +10,16 @@ import type {
 	DeclareSelfPauseResult,
 	ExtendedPauseRequestView,
 	GenerateSprintInput,
+	PendingScheduleChange,
 	PlannedTaskItem,
 	PreparationActivityRecord,
 	RecordPreparationActivityInput,
 	RecordPreparationActivityResult,
 	RequestExtendedPauseInput,
+	ResumePreparationResult,
+	ScheduleConflictNotice,
 	SprintWeekResponse,
+	StoredPauseRecord,
 	StoredSprintDay,
 	SubmitExtendedPauseResult,
 	UpdateSprintScheduleInput,
@@ -27,6 +33,7 @@ import {
 	enumerateCalendarDates,
 	getDhakaWeekBoundsForDate,
 	getDhakaWeekBoundsForWeekNumber,
+	getIsoDayOfWeek,
 	getMondayOfWeek,
 	isValidCalendarDate,
 	toDhakaDateString,
@@ -35,7 +42,9 @@ import { hasActivePaidPass, isPassExpired } from "@/lib/learner-stage";
 import {
 	pauseLimitsConfig,
 	scoringConfig,
+	sprintPolicyConfig,
 } from "@/mocks/config/policy-defaults";
+import { refreshReviewQueueStatuses } from "@/mocks/engines/review-queue-engine";
 import {
 	buildScoringConfiguration,
 	computeFullScoringEvaluation,
@@ -43,20 +52,30 @@ import {
 import { findTrack, requireEnrollment } from "@/mocks/engines/shared";
 import {
 	buildDeterministicWeeklyPlan,
+	buildPauseOverview,
 	buildPauseQuotaSummary,
 	buildPersonalizationSummary,
 	buildPreparationScoringSummary,
 	buildUnpersistedDayPlaceholder,
+	buildWhyThisSprint,
 	computeEnrollmentStreak,
 	computeMaxContiguousRunTouchingDates,
 	computeSprintWeekMetrics,
+	computeTotalWeeklyMinutes,
+	countAffectedPreparationDays,
 	defaultStudyScheduleFromDays,
-	deriveWeeklyHoursFromPace,
+	deriveDaySummary,
+	deriveWeeklyHoursFromMinutes,
+	extractConfirmedAppointments,
+	formatPauseRecordView,
 	formatSprintDayView,
+	getEffectiveMinutesForWeekday,
 	isSprintDayActive,
-	isSprintDayLockedForRegeneration,
+	resolveDailyMinutes,
 	resolvePreferredPace,
 	resolvePreferredStudyDays,
+	resolvePreparationGoal,
+	sanitizeDailyMinuteOverrides,
 } from "@/mocks/engines/sprint-engine";
 import { apiFail, mockApi } from "@/mocks/runtime";
 import {
@@ -68,16 +87,134 @@ import {
 const EXTENDED_PAUSE_POLICY_NOTICE =
 	"Your extended pause request is pending Platform Admin review. Pending requests do not exclude days from Consistency or suspend freshness decay until approved. Approved pauses never extend the 3-Month Pass expiry date.";
 
+export function getEffectiveSprintNow(record: LearnerRecord): Date {
+	if (record.mockReferenceNowIso) {
+		const parsed = new Date(record.mockReferenceNowIso);
+		if (!Number.isNaN(parsed.getTime())) return parsed;
+	}
+	return new Date();
+}
+
+function validateScheduleInputs(params: {
+	preferredStudyDays?: number[];
+	dailyMinutes?: number;
+	dailyMinuteOverrides?: Partial<Record<number, number>>;
+	preparationGoal?: SprintPreparationGoal;
+	upcomingInterviewDate?: string | null;
+	todayDhaka: string;
+}) {
+	if (params.preferredStudyDays !== undefined) {
+		if (
+			params.preferredStudyDays.length < 1 ||
+			params.preferredStudyDays.length > 7 ||
+			params.preferredStudyDays.some(
+				(d) => !Number.isInteger(d) || d < 1 || d > 7,
+			)
+		) {
+			apiFail(
+				"VALIDATION_ERROR",
+				"Select between 1 and 7 valid preparation days per week.",
+			);
+		}
+	}
+
+	if (params.dailyMinutes !== undefined) {
+		if (
+			!Number.isInteger(params.dailyMinutes) ||
+			params.dailyMinutes < sprintPolicyConfig.minDailyMinutes ||
+			params.dailyMinutes > sprintPolicyConfig.maxDailyMinutes
+		) {
+			apiFail(
+				"VALIDATION_ERROR",
+				`Daily preparation time must be a whole number between ${sprintPolicyConfig.minDailyMinutes} and ${sprintPolicyConfig.maxDailyMinutes} minutes.`,
+			);
+		}
+	}
+
+	if (params.dailyMinuteOverrides) {
+		const selectedSet = params.preferredStudyDays
+			? new Set(params.preferredStudyDays)
+			: null;
+		for (const [key, val] of Object.entries(params.dailyMinuteOverrides)) {
+			const dayNum = Number(key);
+			if (selectedSet && !selectedSet.has(dayNum)) continue;
+			if (val === undefined) continue;
+			if (
+				!Number.isInteger(val) ||
+				val < sprintPolicyConfig.minDailyMinutes ||
+				val > sprintPolicyConfig.maxDailyMinutes
+			) {
+				apiFail(
+					"VALIDATION_ERROR",
+					`Custom day duration must be a whole number between ${sprintPolicyConfig.minDailyMinutes} and ${sprintPolicyConfig.maxDailyMinutes} minutes.`,
+				);
+			}
+		}
+	}
+
+	if (
+		params.preparationGoal === "upcoming_interview" &&
+		params.upcomingInterviewDate
+	) {
+		if (!isValidCalendarDate(params.upcomingInterviewDate)) {
+			apiFail("VALIDATION_ERROR", "Select a valid upcoming interview date.");
+		}
+		if (params.upcomingInterviewDate < params.todayDhaka) {
+			apiFail(
+				"VALIDATION_ERROR",
+				"Upcoming interview date cannot be in the past.",
+			);
+		}
+	}
+}
+
+function findNextAvailablePreparationDate(params: {
+	todayDhaka: string;
+	preferredStudyDays: readonly number[];
+	sprintDays: readonly StoredSprintDay[];
+	passExpiryDate: string | null;
+}): string | null {
+	const studySet = new Set(params.preferredStudyDays);
+	const dayByDate = new Map(params.sprintDays.map((d) => [d.calendarDate, d]));
+
+	for (let offset = 1; offset <= 45; offset += 1) {
+		const candidate = addCalendarDays(params.todayDhaka, offset);
+		if (params.passExpiryDate && candidate > params.passExpiryDate) {
+			return null;
+		}
+		const existing = dayByDate.get(candidate);
+		if (existing) {
+			if (
+				existing.dayType === "planned" &&
+				existing.plannedTasks.some((t) => !t.completed)
+			) {
+				return candidate;
+			}
+			continue;
+		}
+		if (studySet.has(getIsoDayOfWeek(candidate))) {
+			return candidate;
+		}
+	}
+	return null;
+}
+
 function assembleSprintWeek(params: {
 	record: LearnerRecord;
 	weekBounds: DhakaWeekBounds;
-	asOfDate?: Date;
+	asOfDate: Date;
 	generationMeta?: SprintWeekResponse["generationMeta"];
 }): SprintWeekResponse {
-	const { record, weekBounds, asOfDate = new Date(), generationMeta } = params;
+	const { record, weekBounds, asOfDate, generationMeta } = params;
 	const enrollment = requireEnrollment(record);
 	const track = findTrack(enrollment.careerTrackSlug);
 	const todayDhaka = toDhakaDateString(asOfDate);
+
+	const inProgressMissionIds = new Set(
+		record.missionAttempts
+			.filter((a) => a.status === "in_progress")
+			.map((a) => a.missionId),
+	);
 
 	const dayByDate = new Map<string, StoredSprintDay>(
 		record.sprintDays.map((day) => [day.calendarDate, day]),
@@ -85,7 +222,9 @@ function assembleSprintWeek(params: {
 
 	const days = weekBounds.calendarDates.map((dateStr) => {
 		const persisted = dayByDate.get(dateStr);
-		if (persisted) return formatSprintDayView(persisted);
+		if (persisted) {
+			return formatSprintDayView(persisted, todayDhaka, inProgressMissionIds);
+		}
 		return buildUnpersistedDayPlaceholder(
 			dateStr,
 			computeSprintWeekNumber(enrollment, dateStr),
@@ -103,6 +242,10 @@ function assembleSprintWeek(params: {
 		sprintDaysList: record.sprintDays,
 		asOfDate,
 	});
+	const refreshedReviews = refreshReviewQueueStatuses(
+		record.reviewQueue,
+		todayDhaka,
+	);
 	const baseScoringSummary = buildPreparationScoringSummary({
 		enrollment,
 		sprintDaysList: record.sprintDays,
@@ -115,7 +258,7 @@ function assembleSprintWeek(params: {
 		sprintDays: record.sprintDays,
 		missionAttempts: record.missionAttempts,
 		scoreLedger: record.scoreLedger,
-		reviewQueue: record.reviewQueue,
+		reviewQueue: refreshedReviews,
 		xpEvents: record.xpEvents,
 		persistedAchievements: record.persistedAchievements,
 		dailyHistory: record.dailyScoreHistory,
@@ -147,22 +290,47 @@ function assembleSprintWeek(params: {
 			? fullScoring.readiness.scores.readinessScore
 			: null,
 	};
+
+	const activePaidPass = hasActivePaidPass(enrollment, asOfDate);
+	const mockGate = fullScoring.readiness.gates.mockInterviewGate;
+	const proInterviewEligible =
+		activePaidPass &&
+		mockGate.scoreThresholdMet &&
+		mockGate.checkpointsMet &&
+		mockGate.hasActivePaidPass;
+
 	const personalization = buildPersonalizationSummary({
 		enrollment,
 		track,
 		report: record.report,
+		proInterviewUnlocked: proInterviewEligible,
 	});
 
 	const preferredStudyDays = resolvePreferredStudyDays(
 		enrollment.intakeProfile,
 	);
 	const preferredPace = resolvePreferredPace(enrollment.intakeProfile);
+	const dailyMinutes = resolveDailyMinutes(enrollment.intakeProfile);
+	const dailyMinuteOverrides = sanitizeDailyMinuteOverrides(
+		preferredStudyDays,
+		enrollment.intakeProfile?.dailyMinuteOverrides,
+	);
+	const totalWeeklyMinutes = computeTotalWeeklyMinutes(
+		preferredStudyDays,
+		dailyMinutes,
+		dailyMinuteOverrides,
+	);
 	const weeklyHours =
 		enrollment.intakeProfile?.weeklyHours ??
-		deriveWeeklyHoursFromPace(preferredPace);
+		deriveWeeklyHoursFromMinutes(totalWeeklyMinutes);
 	const preferredSchedule =
 		enrollment.intakeProfile?.preferredSchedule ??
 		defaultStudyScheduleFromDays(preferredStudyDays);
+	const preparationGoal = resolvePreparationGoal(enrollment.intakeProfile);
+	const upcomingInterviewDate =
+		preparationGoal === "upcoming_interview"
+			? (enrollment.intakeProfile?.upcomingInterviewDate ?? null)
+			: null;
 
 	const availableWeekNumbers = Array.from(
 		new Set(record.sprintDays.map((day) => day.sprintWeekNumber)),
@@ -177,7 +345,7 @@ function assembleSprintWeek(params: {
 		: currentWeekNumber;
 	const highestExisting =
 		availableWeekNumbers[availableWeekNumbers.length - 1] ?? 1;
-	const maxNavigableWeek = hasActivePaidPass(enrollment, asOfDate)
+	const maxNavigableWeek = activePaidPass
 		? Math.max(
 				currentWeekNumber + 1,
 				highestExisting,
@@ -189,6 +357,47 @@ function assembleSprintWeek(params: {
 		todayDhaka >= weekBounds.weekStartDate &&
 		todayDhaka <= weekBounds.weekEndDate;
 
+	const pauseOverview = buildPauseOverview({
+		enrollment,
+		sprintDays: record.sprintDays,
+		pauseRecords: record.pauseRecords ?? [],
+		extendedPauseRequests: record.extendedPauseRequests,
+		todayDhaka,
+		hasActivePass: activePaidPass,
+	});
+
+	const whyThisSprint = buildWhyThisSprint({
+		track,
+		report: record.report,
+		reviewQueue: refreshedReviews,
+		missionAttempts: record.missionAttempts,
+		interviewFeedback: record.interviewFeedback ?? [],
+		focusOverride: record.sprintWhyFocusOverride,
+	});
+
+	const confirmedAppointments = extractConfirmedAppointments(record.sprintDays);
+	const proBookedThisWeek = days.some((d) =>
+		d.plannedTasks.some(
+			(t) =>
+				t.taskType === "mentor_interview" && Boolean(t.appointment?.confirmed),
+		),
+	);
+
+	const passExpiryDate = enrollment.passExpiresAt
+		? toDhakaDateString(enrollment.passExpiresAt)
+		: null;
+
+	const nextAvailablePreparationDate = findNextAvailablePreparationDate({
+		todayDhaka,
+		preferredStudyDays,
+		sprintDays: record.sprintDays,
+		passExpiryDate,
+	});
+
+	const setupCompleted = Boolean(
+		record.sprintSetupCompleted || record.sprintDays.length > 0,
+	);
+
 	return {
 		enrollmentId: enrollment.id,
 		userId: enrollment.learnerId,
@@ -197,6 +406,7 @@ function assembleSprintWeek(params: {
 		timezone: "Asia/Dhaka",
 		todayDate: todayDhaka,
 		hasGeneratedPlan: record.sprintDays.length > 0,
+		setupCompleted,
 		hasPersistedDaysInWeek: days.some((d) => d.persisted),
 		availableWeekNumbers,
 		maxNavigableWeek,
@@ -209,23 +419,31 @@ function assembleSprintWeek(params: {
 		schedulePreferences: {
 			weeklyStudyDays: preferredStudyDays.length,
 			preferredStudyDays,
+			dailyMinutes,
+			dailyMinuteOverrides,
+			totalWeeklyMinutes,
 			preferredPace,
 			weeklyHours,
 			preferredSchedule,
 			preparationPreferences:
 				enrollment.intakeProfile?.preparationPreferences ?? [],
+			preparationGoal,
+			upcomingInterviewDate,
 			goals: enrollment.intakeProfile?.goals ?? null,
 		},
+		pendingNextWeekSchedule: record.pendingNextWeekSchedule ?? null,
 		accessState: {
 			accessTier: enrollment.accessTier,
 			status: isPassExpired(enrollment, asOfDate)
 				? "expired"
 				: enrollment.status,
-			hasActivePaidPass: hasActivePaidPass(enrollment, asOfDate),
+			hasActivePaidPass: activePaidPass,
 			isPassExpired: isPassExpired(enrollment, asOfDate),
 			passStartedAt: enrollment.passStartedAt,
 			passExpiresAt: enrollment.passExpiresAt,
-			mockInterviewUnlocked: Boolean(enrollment.mockInterviewUnlocked),
+			mockInterviewUnlocked: proInterviewEligible,
+			diagnosticCompleted:
+				record.attempt?.status === "submitted" && Boolean(record.report),
 		},
 		streak,
 		activeDayMinMinutes: scoringConfig.activeDayMinMinutes,
@@ -233,7 +451,26 @@ function assembleSprintWeek(params: {
 		scoringSummary,
 		days,
 		pauseQuotas,
+		pauseOverview,
 		personalization,
+		whyThisSprint,
+		interviewEligibility: {
+			canIncludePeerInterview: activePaidPass,
+			canIncludeProInterview: proInterviewEligible,
+			preMentorScoreUnrounded: mockGate.preMentorScoreUnrounded,
+			requiredPreMentorScore: mockGate.requiredPreMentorScore,
+			requiredCheckpointsPassed: mockGate.requiredCheckpointsPassed,
+			requiredCheckpointsTotal: mockGate.requiredCheckpointsTotal,
+			proInterviewBookedThisWeek: proBookedThisWeek,
+		},
+		confirmedAppointments,
+		nextAvailablePreparationDate,
+		aiCoachAdjustmentHook: {
+			available: false,
+			lastAdjustedAt: null,
+			note: "AI Coach schedule adjustment hooks connect in an upcoming phase.",
+		},
+		devViewHint: record.devFlags.sprintViewHint ?? null,
 		...(generationMeta ? { generationMeta } : {}),
 	};
 }
@@ -243,10 +480,14 @@ function mergeScheduleIntoIntake(
 	input: {
 		preferredStudyDays?: number[];
 		weeklyStudyDays?: number;
+		dailyMinutes?: number;
+		dailyMinuteOverrides?: Partial<Record<number, number>>;
 		preferredPace?: IntakeProfile["preferredPace"];
 		weeklyHours?: IntakeProfile["weeklyHours"];
 		preferredSchedule?: IntakeProfile["preferredSchedule"];
 		preparationPreferences?: string[];
+		preparationGoal?: SprintPreparationGoal;
+		upcomingInterviewDate?: string | null;
 		goals?: string | null;
 	},
 ): IntakeProfile {
@@ -254,7 +495,7 @@ function mergeScheduleIntoIntake(
 		educationLevel: "bachelors",
 		currentStatus: "recent_graduate",
 		technicalSkills: [],
-		weeklyHours: "10_15",
+		weeklyHours: "5_10",
 		preferredSchedule: "weekday_evenings",
 		preparationPreferences: [],
 	};
@@ -266,24 +507,45 @@ function mergeScheduleIntoIntake(
 
 	const nextWeeklyStudyDays = input.weeklyStudyDays ?? nextPreferredDays.length;
 	const nextPace = input.preferredPace ?? resolvePreferredPace(base);
+	const nextDailyMinutes = resolveDailyMinutes(base, input.dailyMinutes);
+	const nextOverrides = sanitizeDailyMinuteOverrides(
+		nextPreferredDays,
+		input.dailyMinuteOverrides !== undefined
+			? input.dailyMinuteOverrides
+			: base.dailyMinuteOverrides,
+	);
+	const totalWeeklyMinutes = computeTotalWeeklyMinutes(
+		nextPreferredDays,
+		nextDailyMinutes,
+		nextOverrides,
+	);
 	const nextWeeklyHours =
-		input.weeklyHours ??
-		base.weeklyHours ??
-		deriveWeeklyHoursFromPace(nextPace);
+		input.weeklyHours ?? deriveWeeklyHoursFromMinutes(totalWeeklyMinutes);
 	const nextSchedule =
 		input.preferredSchedule ??
 		base.preferredSchedule ??
 		defaultStudyScheduleFromDays(nextPreferredDays);
+	const nextGoal = resolvePreparationGoal(base, input.preparationGoal);
+	const nextInterviewDate =
+		nextGoal === "upcoming_interview"
+			? input.upcomingInterviewDate !== undefined
+				? input.upcomingInterviewDate || null
+				: (base.upcomingInterviewDate ?? null)
+			: null;
 
 	return {
 		...base,
 		weeklyStudyDays: nextWeeklyStudyDays,
 		preferredStudyDays: nextPreferredDays,
+		dailyMinutes: nextDailyMinutes,
+		dailyMinuteOverrides: nextOverrides,
 		preferredPace: nextPace,
 		weeklyHours: nextWeeklyHours,
 		preferredSchedule: nextSchedule,
 		preparationPreferences:
 			input.preparationPreferences ?? base.preparationPreferences,
+		preparationGoal: nextGoal,
+		upcomingInterviewDate: nextInterviewDate,
 		goals:
 			input.goals === null
 				? undefined
@@ -293,26 +555,52 @@ function mergeScheduleIntoIntake(
 	};
 }
 
+function isEffectivePauseDay(day: StoredSprintDay): boolean {
+	if (day.dayType === "exam_pause" || day.dayType === "holiday_pause") {
+		return (
+			day.pauseStatus === "self_declared" || day.pauseStatus === "approved"
+		);
+	}
+	if (day.dayType === "extended_pause") {
+		return day.pauseStatus === "approved";
+	}
+	if (day.dayType === "rest" && day.pauseStatus === "self_declared") {
+		return true;
+	}
+	return false;
+}
+
 function applyWeeklyGenerationToRecord(params: {
 	record: LearnerRecord;
 	enrollment: Enrollment;
 	weekBounds: DhakaWeekBounds;
 	preferredStudyDays: readonly number[];
-	preferredPace: NonNullable<IntakeProfile["preferredPace"]>;
+	dailyMinutes: number;
+	dailyMinuteOverrides: Partial<Record<number, number>>;
+	preferredPace: PreparationPace;
+	preparationGoal: SprintPreparationGoal;
+	upcomingInterviewDate: string | null;
 	regenerate: boolean;
 	asOfDate: Date;
+	carryoverTasks?: readonly PlannedTaskItem[];
 }): {
 	nextSprintDays: StoredSprintDay[];
 	generationMeta: NonNullable<SprintWeekResponse["generationMeta"]>;
+	conflicts: ScheduleConflictNotice[];
 } {
 	const {
 		record,
 		enrollment,
 		weekBounds,
 		preferredStudyDays,
+		dailyMinutes,
+		dailyMinuteOverrides,
 		preferredPace,
+		preparationGoal,
+		upcomingInterviewDate,
 		regenerate,
 		asOfDate,
+		carryoverTasks = [],
 	} = params;
 
 	const todayDhaka = toDhakaDateString(asOfDate);
@@ -339,23 +627,99 @@ function applyWeeklyGenerationToRecord(params: {
 	);
 
 	const lockedDates = new Set<string>();
+	const preservedTasksByDate = new Map<string, PlannedTaskItem[]>();
+	let proInterviewAlreadyInWeek = false;
+
 	for (const dateStr of weekBounds.calendarDates) {
+		const existing = existingByDate.get(dateStr);
+
+		if (existing) {
+			if (
+				existing.plannedTasks.some((t) => t.taskType === "mentor_interview")
+			) {
+				proInterviewAlreadyInWeek = true;
+			}
+		}
+
+		// Never create or modify past-dated tasks
 		if (dateStr < todayDhaka) {
 			lockedDates.add(dateStr);
+			if (existing) {
+				preservedTasksByDate.set(dateStr, existing.plannedTasks);
+			}
 			continue;
 		}
+
+		// Never generate past subscription expiry
 		if (passExpiryDate && dateStr > passExpiryDate) {
 			lockedDates.add(dateStr);
+			if (existing) {
+				preservedTasksByDate.set(dateStr, existing.plannedTasks);
+			}
 			continue;
 		}
-		const existing = existingByDate.get(dateStr);
-		if (
-			existing &&
-			(!regenerate || isSprintDayLockedForRegeneration(existing))
-		) {
-			lockedDates.add(dateStr);
+
+		if (existing) {
+			// Effective pauses are always protected from regeneration
+			if (isEffectivePauseDay(existing)) {
+				lockedDates.add(dateStr);
+				preservedTasksByDate.set(dateStr, existing.plannedTasks);
+				continue;
+			}
+
+			if (!regenerate) {
+				lockedDates.add(dateStr);
+				preservedTasksByDate.set(dateStr, existing.plannedTasks);
+				continue;
+			}
+
+			// Rebalancing an existing unlocked day: preserve completed tasks, in-progress drafts,
+			// and confirmed interview appointments! Only unfinished flexible tasks are replanned.
+			const mustKeep = existing.plannedTasks.filter(
+				(task) =>
+					task.completed ||
+					task.status === "in_progress" ||
+					Boolean(task.appointment?.confirmed),
+			);
+
+			// If all tasks on this day are already completed, keep the day completely locked
+			const allDone =
+				existing.plannedTasks.length > 0 &&
+				existing.plannedTasks.every((t) => t.completed);
+			if (allDone) {
+				lockedDates.add(dateStr);
+				preservedTasksByDate.set(dateStr, existing.plannedTasks);
+				continue;
+			}
+
+			if (mustKeep.length > 0) {
+				preservedTasksByDate.set(dateStr, mustKeep);
+			}
 		}
 	}
+
+	const refreshedReviews = refreshReviewQueueStatuses(
+		record.reviewQueue,
+		todayDhaka,
+	);
+	const fullScoring = computeFullScoringEvaluation({
+		enrollment,
+		sprintDays: record.sprintDays,
+		missionAttempts: record.missionAttempts,
+		scoreLedger: record.scoreLedger,
+		reviewQueue: refreshedReviews,
+		xpEvents: record.xpEvents,
+		persistedAchievements: record.persistedAchievements,
+		dailyHistory: record.dailyScoreHistory,
+		scoringConfigMode: record.scoringConfigMode,
+		asOfDate,
+	});
+	const mockGate = fullScoring.readiness.gates.mockInterviewGate;
+	const proInterviewEligible =
+		hasActivePaidPass(enrollment, asOfDate) &&
+		mockGate.scoreThresholdMet &&
+		mockGate.checkpointsMet &&
+		mockGate.hasActivePaidPass;
 
 	const track = findTrack(enrollment.careerTrackSlug);
 	const draft = buildDeterministicWeeklyPlan({
@@ -365,7 +729,19 @@ function applyWeeklyGenerationToRecord(params: {
 		weekBounds,
 		preferredStudyDays,
 		preferredPace,
+		dailyMinutes,
+		dailyMinuteOverrides,
+		preparationGoal,
+		upcomingInterviewDate,
 		lockedDates,
+		todayDate: todayDhaka,
+		reviewQueue: refreshedReviews,
+		missionAttempts: record.missionAttempts,
+		interviewFeedback: record.interviewFeedback ?? [],
+		proInterviewEligible,
+		proInterviewAlreadyInWeek,
+		carryoverTasks,
+		preservedTasksByDate,
 	});
 
 	let createdDaysCount = 0;
@@ -392,18 +768,27 @@ function applyWeeklyGenerationToRecord(params: {
 			continue;
 		}
 
+		if (existing && lockedDates.has(calendarDate)) {
+			preservedDaysCount += 1;
+			continue;
+		}
+
 		if (existing) {
-			if (!regenerate || isSprintDayLockedForRegeneration(existing)) {
-				preservedDaysCount += 1;
-				continue;
-			}
+			// Preserve pending_approval pause status while rebalancing regular work
+			const keepPendingPause =
+				existing.dayType === "extended_pause" &&
+				existing.pauseStatus === "pending_approval";
 
 			updatedMap.set(calendarDate, {
 				...existing,
 				sprintWeekNumber: draftDay.sprintWeekNumber,
-				dayType: draftDay.dayType,
-				pauseStatus: "none",
-				pauseReviewRequestId: null,
+				dayType: keepPendingPause ? existing.dayType : draftDay.dayType,
+				pauseStatus: keepPendingPause ? existing.pauseStatus : "none",
+				pauseReviewRequestId: keepPendingPause
+					? existing.pauseReviewRequestId
+					: null,
+				plannedBudgetMinutes: draftDay.plannedBudgetMinutes,
+				daySummary: draftDay.daySummary,
 				plannedTasks: draftDay.plannedTasks,
 			});
 			updatedDaysCount += 1;
@@ -417,6 +802,8 @@ function applyWeeklyGenerationToRecord(params: {
 				dayType: draftDay.dayType,
 				pauseStatus: "none",
 				pauseReviewRequestId: null,
+				plannedBudgetMinutes: draftDay.plannedBudgetMinutes,
+				daySummary: draftDay.daySummary,
 				plannedTasks: draftDay.plannedTasks,
 				focusedMinutes: 0,
 				isActiveDay: false,
@@ -439,7 +826,140 @@ function applyWeeklyGenerationToRecord(params: {
 			skippedPostExpiryDaysCount,
 			regenerated: regenerate,
 		},
+		conflicts: draft.conflicts,
 	};
+}
+
+/**
+ * Automatic weekly rollover & pending next-week schedule promotion:
+ * - If a pending next-week schedule has become effective, apply it to `intakeProfile`.
+ * - If the learner already completed Sprint Setup, has an active pass, and the current
+ *   Asia/Dhaka week has no persisted days yet, automatically generate the week without
+ *   requiring Sprint Setup again!
+ */
+function ensureWeeklyRollover(
+	userId: string,
+	record: LearnerRecord,
+	asOfDate: Date,
+): LearnerRecord {
+	const enrollment = record.enrollment;
+	if (!enrollment || !hasActivePaidPass(enrollment, asOfDate)) {
+		return record;
+	}
+
+	const todayDhaka = toDhakaDateString(asOfDate);
+	const currentWeekBounds = getDhakaWeekBoundsForDate(enrollment, todayDhaka);
+	const passExpiryDate = enrollment.passExpiresAt
+		? toDhakaDateString(enrollment.passExpiresAt)
+		: null;
+
+	let working = record;
+	let dirty = false;
+
+	// 1. Promote pending next-week schedule once its effective week arrives
+	const pending = working.pendingNextWeekSchedule;
+	if (
+		pending &&
+		pending.effectiveWeekStartDate <= currentWeekBounds.weekStartDate
+	) {
+		const promotedProfile = mergeScheduleIntoIntake(
+			working.enrollment!.intakeProfile,
+			{
+				preferredStudyDays: pending.preferredStudyDays,
+				dailyMinutes: pending.dailyMinutes,
+				dailyMinuteOverrides: pending.dailyMinuteOverrides,
+				preferredPace: pending.preferredPace,
+				preparationGoal: pending.preparationGoal,
+				upcomingInterviewDate: pending.upcomingInterviewDate,
+			},
+		);
+		working = {
+			...working,
+			enrollment: {
+				...working.enrollment!,
+				intakeProfile: promotedProfile,
+			},
+			pendingNextWeekSchedule: null,
+		};
+		dirty = true;
+	}
+
+	// 2. Automatically generate current week if setup is already completed and current week is empty
+	const setupDone = Boolean(
+		working.sprintSetupCompleted || working.sprintDays.length > 0,
+	);
+	const hasCurrentWeekDays = working.sprintDays.some((d) =>
+		currentWeekBounds.calendarDates.includes(d.calendarDate),
+	);
+
+	if (
+		setupDone &&
+		!hasCurrentWeekDays &&
+		(!passExpiryDate || currentWeekBounds.weekStartDate <= passExpiryDate)
+	) {
+		const activeEnrollment = working.enrollment!;
+		const preferredStudyDays = resolvePreferredStudyDays(
+			activeEnrollment.intakeProfile,
+		);
+		const dailyMinutes = resolveDailyMinutes(activeEnrollment.intakeProfile);
+		const dailyMinuteOverrides = sanitizeDailyMinuteOverrides(
+			preferredStudyDays,
+			activeEnrollment.intakeProfile?.dailyMinuteOverrides,
+		);
+		const preferredPace = resolvePreferredPace(activeEnrollment.intakeProfile);
+		const preparationGoal = resolvePreparationGoal(
+			activeEnrollment.intakeProfile,
+		);
+		const upcomingInterviewDate =
+			activeEnrollment.intakeProfile?.upcomingInterviewDate ?? null;
+
+		// Carry over high-priority incomplete non-Daily-Quest tasks from the immediately preceding week
+		const prevWeekStart = addCalendarDays(currentWeekBounds.weekStartDate, -7);
+		const prevWeekEnd = addCalendarDays(currentWeekBounds.weekStartDate, -1);
+		const carryoverTasks = working.sprintDays
+			.filter(
+				(d) =>
+					d.calendarDate >= prevWeekStart &&
+					d.calendarDate <= prevWeekEnd &&
+					d.dayType === "planned",
+			)
+			.flatMap((d) => d.plannedTasks)
+			.filter(
+				(t) =>
+					!t.completed &&
+					t.taskType !== "daily_quest" &&
+					t.taskType !== "peer_interview" &&
+					t.taskType !== "peer_interviewer" &&
+					t.taskType !== "mentor_interview",
+			)
+			.slice(0, 2);
+
+		const generated = applyWeeklyGenerationToRecord({
+			record: working,
+			enrollment: activeEnrollment,
+			weekBounds: currentWeekBounds,
+			preferredStudyDays,
+			dailyMinutes,
+			dailyMinuteOverrides,
+			preferredPace,
+			preparationGoal,
+			upcomingInterviewDate,
+			regenerate: false,
+			asOfDate,
+			carryoverTasks,
+		});
+
+		working = {
+			...working,
+			sprintDays: generated.nextSprintDays,
+		};
+		dirty = true;
+	}
+
+	if (dirty) {
+		learnerStore.write(userId, working);
+	}
+	return working;
 }
 
 function assertActivePaidPass(
@@ -466,24 +986,36 @@ export const sprintService = {
 		return mockApi(
 			() => {
 				const user = requireLearnerSession();
-				const record = learnerStore.read(user.id);
-				const enrollment = requireEnrollment(record);
-				const now = new Date();
+				let record = learnerStore.read(user.id);
+				requireEnrollment(record);
+				const now = getEffectiveSprintNow(record);
 				const todayDhaka = toDhakaDateString(now);
 
+				record = ensureWeeklyRollover(user.id, record, now);
+				const activeEnrollment = requireEnrollment(record);
+
 				// For expired learners, default to the latest week that has Sprint history (or current week if none)
-				let weekBounds = getDhakaWeekBoundsForDate(enrollment, todayDhaka);
-				if (isPassExpired(enrollment, now) && record.sprintDays.length > 0) {
+				let weekBounds = getDhakaWeekBoundsForDate(
+					activeEnrollment,
+					todayDhaka,
+				);
+				if (
+					isPassExpired(activeEnrollment, now) &&
+					record.sprintDays.length > 0
+				) {
 					const latestWeek = Math.max(
 						...record.sprintDays.map((day) => day.sprintWeekNumber),
 					);
-					weekBounds = getDhakaWeekBoundsForWeekNumber(enrollment, latestWeek);
+					weekBounds = getDhakaWeekBoundsForWeekNumber(
+						activeEnrollment,
+						latestWeek,
+					);
 				}
 
 				return assembleSprintWeek({ record, weekBounds, asOfDate: now });
 			},
 			"Current weekly Sprint fetched successfully.",
-			240,
+			200,
 		);
 	},
 
@@ -491,17 +1023,19 @@ export const sprintService = {
 		return mockApi(
 			() => {
 				const user = requireLearnerSession();
-				const record = learnerStore.read(user.id);
+				let record = learnerStore.read(user.id);
+				const now = getEffectiveSprintNow(record);
+				record = ensureWeeklyRollover(user.id, record, now);
 				const enrollment = requireEnrollment(record);
 				const safeWeek = Math.max(1, Math.min(104, Math.floor(weekNumber)));
 				const weekBounds = getDhakaWeekBoundsForWeekNumber(
 					enrollment,
 					safeWeek,
 				);
-				return assembleSprintWeek({ record, weekBounds });
+				return assembleSprintWeek({ record, weekBounds, asOfDate: now });
 			},
 			`Sprint week ${weekNumber} fetched successfully.`,
-			200,
+			180,
 		);
 	},
 
@@ -511,21 +1045,57 @@ export const sprintService = {
 				const user = requireLearnerSession();
 				const record = learnerStore.read(user.id);
 				const enrollment = requireEnrollment(record);
-				const now = new Date();
+				const now = getEffectiveSprintNow(record);
+				const todayDhaka = toDhakaDateString(now);
 				assertActivePaidPass(
 					enrollment,
 					now,
 					"generate a personalized weekly Sprint",
 				);
 
+				if (record.attempt?.status !== "submitted" || !record.report) {
+					apiFail(
+						"DIAGNOSTIC_REQUIRED",
+						"Complete your Skill Test first so we can personalize your weekly Sprint.",
+					);
+				}
+
+				validateScheduleInputs({
+					preferredStudyDays: input.preferredStudyDays,
+					dailyMinutes: input.dailyMinutes,
+					dailyMinuteOverrides: input.dailyMinuteOverrides,
+					preparationGoal: input.preparationGoal,
+					upcomingInterviewDate: input.upcomingInterviewDate,
+					todayDhaka,
+				});
+
+				// Single-shot simulated generation failure: preserves draft & existing valid Sprint!
+				if (record.devFlags.failNextSprintGeneration) {
+					learnerStore.write(user.id, {
+						...record,
+						devFlags: {
+							...record.devFlags,
+							failNextSprintGeneration: false,
+						},
+					});
+					apiFail(
+						"SPRINT_GENERATION_FAILED",
+						"We couldn't build your weekly Sprint right now. Your preferences and any saved progress are preserved — please try again.",
+					);
+				}
+
 				const updatedProfile = mergeScheduleIntoIntake(
 					enrollment.intakeProfile,
 					{
 						preferredStudyDays: input.preferredStudyDays,
+						dailyMinutes: input.dailyMinutes,
+						dailyMinuteOverrides: input.dailyMinuteOverrides,
 						preferredPace: input.preferredPace,
 						weeklyHours: input.weeklyHours,
 						preferredSchedule: input.preferredSchedule,
 						preparationPreferences: input.preparationPreferences,
+						preparationGoal: input.preparationGoal,
+						upcomingInterviewDate: input.upcomingInterviewDate,
 						goals: input.goals,
 					},
 				);
@@ -535,7 +1105,6 @@ export const sprintService = {
 					intakeProfile: updatedProfile,
 				};
 
-				const todayDhaka = toDhakaDateString(now);
 				const weekBounds =
 					input.weekNumber !== undefined
 						? getDhakaWeekBoundsForWeekNumber(
@@ -549,11 +1118,37 @@ export const sprintService = {
 								)
 							: getDhakaWeekBoundsForDate(updatedEnrollment, todayDhaka);
 
+				// Duplicate generation protection via idempotency key
+				if (
+					input.idempotencyKey &&
+					record.lastSprintGenerationKey === input.idempotencyKey &&
+					record.sprintDays.some((d) =>
+						weekBounds.calendarDates.includes(d.calendarDate),
+					)
+				) {
+					return assembleSprintWeek({
+						record,
+						weekBounds,
+						asOfDate: now,
+					});
+				}
+
 				const preferredStudyDays = resolvePreferredStudyDays(
 					updatedProfile,
 					input.preferredStudyDays,
 				);
 				const preferredPace = resolvePreferredPace(updatedProfile);
+				const dailyMinutes = resolveDailyMinutes(
+					updatedProfile,
+					input.dailyMinutes,
+				);
+				const dailyMinuteOverrides = sanitizeDailyMinuteOverrides(
+					preferredStudyDays,
+					updatedProfile.dailyMinuteOverrides,
+				);
+				const preparationGoal = resolvePreparationGoal(updatedProfile);
+				const upcomingInterviewDate =
+					updatedProfile.upcomingInterviewDate ?? null;
 
 				const { nextSprintDays, generationMeta } =
 					applyWeeklyGenerationToRecord({
@@ -561,7 +1156,11 @@ export const sprintService = {
 						enrollment: updatedEnrollment,
 						weekBounds,
 						preferredStudyDays,
+						dailyMinutes,
+						dailyMinuteOverrides,
 						preferredPace,
+						preparationGoal,
+						upcomingInterviewDate,
 						regenerate: Boolean(input.regenerate),
 						asOfDate: now,
 					});
@@ -570,6 +1169,12 @@ export const sprintService = {
 					...record,
 					enrollment: updatedEnrollment,
 					sprintDays: nextSprintDays,
+					sprintSetupCompleted: true,
+					lastSprintGenerationKey: input.idempotencyKey ?? null,
+					devFlags: {
+						...record.devFlags,
+						sprintViewHint: null,
+					},
 				};
 				learnerStore.write(user.id, nextRecord);
 
@@ -581,7 +1186,7 @@ export const sprintService = {
 				});
 			},
 			"Personalized weekly Sprint generated successfully.",
-			420,
+			350,
 		);
 	},
 
@@ -591,71 +1196,95 @@ export const sprintService = {
 				const user = requireLearnerSession();
 				const record = learnerStore.read(user.id);
 				const enrollment = requireEnrollment(record);
-				const now = new Date();
+				const now = getEffectiveSprintNow(record);
+				const todayDhaka = toDhakaDateString(now);
 				assertActivePaidPass(
 					enrollment,
 					now,
 					"update your preparation schedule",
 				);
 
-				if (
-					input.preferredStudyDays &&
-					(input.preferredStudyDays.length < 1 ||
-						input.preferredStudyDays.length > 7)
-				) {
-					apiFail(
-						"VALIDATION_ERROR",
-						"Select between 1 and 7 preparation days per week.",
-					);
-				}
+				validateScheduleInputs({
+					preferredStudyDays: input.preferredStudyDays,
+					dailyMinutes: input.dailyMinutes,
+					dailyMinuteOverrides: input.dailyMinuteOverrides,
+					preparationGoal: input.preparationGoal,
+					upcomingInterviewDate: input.upcomingInterviewDate,
+					todayDhaka,
+				});
 
 				const nextProfile = mergeScheduleIntoIntake(
 					enrollment.intakeProfile,
 					input,
 				);
-				const updatedEnrollment: Enrollment = {
-					...enrollment,
-					intakeProfile: nextProfile,
-				};
 
-				const todayDhaka = toDhakaDateString(now);
-				const passExpiryDate = updatedEnrollment.passExpiresAt
-					? toDhakaDateString(updatedEnrollment.passExpiresAt)
+				const passExpiryDate = enrollment.passExpiresAt
+					? toDhakaDateString(enrollment.passExpiresAt)
 					: null;
 				const currentWeekBounds = getDhakaWeekBoundsForDate(
-					updatedEnrollment,
+					enrollment,
 					todayDhaka,
 				);
-
-				let workingRecord: LearnerRecord = {
-					...record,
-					enrollment: updatedEnrollment,
-				};
-				let currentWeekUpdated = false;
-				let nextWeekUpdated = false;
-				let currentWeekMeta: SprintWeekResponse["generationMeta"] | undefined;
 
 				const preferredStudyDays = resolvePreferredStudyDays(
 					nextProfile,
 					input.preferredStudyDays,
 				);
 				const preferredPace = resolvePreferredPace(nextProfile);
+				const dailyMinutes = resolveDailyMinutes(
+					nextProfile,
+					input.dailyMinutes,
+				);
+				const dailyMinuteOverrides = sanitizeDailyMinuteOverrides(
+					preferredStudyDays,
+					nextProfile.dailyMinuteOverrides,
+				);
+				const preparationGoal = resolvePreparationGoal(nextProfile);
+				const upcomingInterviewDate = nextProfile.upcomingInterviewDate ?? null;
+				const totalWeeklyMinutes = computeTotalWeeklyMinutes(
+					preferredStudyDays,
+					dailyMinutes,
+					dailyMinuteOverrides,
+				);
 
-				if (input.applyToCurrentWeek !== false) {
-					const hasCurrentWeek = workingRecord.sprintDays.some((day) =>
-						currentWeekBounds.calendarDates.includes(day.calendarDate),
-					);
+				const applyToCurrentWeek = input.applyToCurrentWeek ?? false;
+				const applyToNextWeek = input.applyToNextWeek ?? !applyToCurrentWeek;
+
+				let workingRecord: LearnerRecord = { ...record };
+				let currentWeekUpdated = false;
+				let nextWeekUpdated = false;
+				let currentWeekMeta: SprintWeekResponse["generationMeta"] | undefined;
+				let conflicts: ScheduleConflictNotice[] = [];
+				let pendingNextWeekSchedule: PendingScheduleChange | null =
+					record.pendingNextWeekSchedule ?? null;
+
+				// Case A: Applying to Rest of this week (immediate rebalance of eligible unfinished work)
+				if (applyToCurrentWeek) {
+					const updatedEnrollment: Enrollment = {
+						...enrollment,
+						intakeProfile: nextProfile,
+					};
+					workingRecord = {
+						...workingRecord,
+						enrollment: updatedEnrollment,
+						pendingNextWeekSchedule: null,
+					};
+					pendingNextWeekSchedule = null;
+
 					if (
-						hasCurrentWeek &&
-						(!passExpiryDate ||
-							currentWeekBounds.weekStartDate <= passExpiryDate)
+						!passExpiryDate ||
+						currentWeekBounds.weekStartDate <= passExpiryDate
 					) {
 						const applied = applyWeeklyGenerationToRecord({
 							record: workingRecord,
 							enrollment: updatedEnrollment,
 							weekBounds: currentWeekBounds,
 							preferredStudyDays,
+							dailyMinutes,
+							dailyMinuteOverrides,
 							preferredPace,
+							preparationGoal,
+							upcomingInterviewDate,
 							regenerate: true,
 							asOfDate: now,
 						});
@@ -664,6 +1293,7 @@ export const sprintService = {
 							sprintDays: applied.nextSprintDays,
 						};
 						currentWeekMeta = applied.generationMeta;
+						conflicts = applied.conflicts;
 						currentWeekUpdated =
 							applied.generationMeta.createdDaysCount +
 								applied.generationMeta.updatedDaysCount >
@@ -671,22 +1301,49 @@ export const sprintService = {
 					}
 				}
 
-				if (input.applyToNextWeek) {
+				// Case B: Applying to Next week (leaves current week untouched when applyToCurrentWeek is false!)
+				if (applyToNextWeek) {
 					const nextWeekStart = addCalendarDays(
 						currentWeekBounds.weekStartDate,
 						7,
 					);
+
+					if (!applyToCurrentWeek) {
+						pendingNextWeekSchedule = {
+							effectiveWeekStartDate: nextWeekStart,
+							preferredStudyDays,
+							dailyMinutes,
+							dailyMinuteOverrides,
+							preferredPace,
+							preparationGoal,
+							upcomingInterviewDate,
+							totalWeeklyMinutes,
+							updatedAt: now.toISOString(),
+						};
+						workingRecord = {
+							...workingRecord,
+							pendingNextWeekSchedule,
+						};
+					}
+
 					if (!passExpiryDate || nextWeekStart <= passExpiryDate) {
 						const nextWeekBounds = getDhakaWeekBoundsForDate(
-							updatedEnrollment,
+							workingRecord.enrollment!,
 							nextWeekStart,
 						);
 						const applied = applyWeeklyGenerationToRecord({
 							record: workingRecord,
-							enrollment: updatedEnrollment,
+							enrollment: {
+								...workingRecord.enrollment!,
+								intakeProfile: nextProfile,
+							},
 							weekBounds: nextWeekBounds,
 							preferredStudyDays,
+							dailyMinutes,
+							dailyMinuteOverrides,
 							preferredPace,
+							preparationGoal,
+							upcomingInterviewDate,
 							regenerate: true,
 							asOfDate: now,
 						});
@@ -698,18 +1355,23 @@ export const sprintService = {
 							applied.generationMeta.createdDaysCount +
 								applied.generationMeta.updatedDaysCount >
 							0;
+						if (!applyToCurrentWeek && applied.conflicts.length > 0) {
+							conflicts = applied.conflicts;
+						}
 					}
 				}
 
 				learnerStore.write(user.id, workingRecord);
 
 				return {
-					enrollmentId: updatedEnrollment.id,
-					intakeProfile: nextProfile,
+					enrollmentId: workingRecord.enrollment!.id,
+					intakeProfile: workingRecord.enrollment!.intakeProfile ?? nextProfile,
 					mandatoryAssessmentsPreserved: true,
 					passExpiresAtUnchanged: true,
 					currentWeekUpdated,
 					nextWeekUpdated,
+					pendingNextWeekSchedule,
+					conflicts,
 					currentWeekSprint: assembleSprintWeek({
 						record: workingRecord,
 						weekBounds: currentWeekBounds,
@@ -719,15 +1381,13 @@ export const sprintService = {
 				};
 			},
 			"Preparation schedule updated while preserving completed activity and approved pauses.",
-			380,
+			320,
 		);
 	},
 
 	/**
 	 * Reusable mock preparation activity service compatible with backend
 	 * `POST /sprints/enrollments/:enrollmentId/activity` (`recordPreparationActivity`).
-	 * Supports focused duration, task completion (when eligible), active-day qualification,
-	 * Streak calculation, and duplicate prevention via idempotency keys.
 	 * Never awards Mastery, XP, or Readiness points for arbitrary clicks.
 	 */
 	recordPreparationActivity(input: RecordPreparationActivityInput) {
@@ -736,7 +1396,7 @@ export const sprintService = {
 				const user = requireLearnerSession();
 				const record = learnerStore.read(user.id);
 				const enrollment = requireEnrollment(record);
-				const now = new Date();
+				const now = getEffectiveSprintNow(record);
 				assertActivePaidPass(
 					enrollment,
 					now,
@@ -772,7 +1432,6 @@ export const sprintService = {
 					input.idempotencyKey ??
 					`act_${enrollment.id}_${targetDate}_${input.source}_${input.completedTaskId ?? addedMinutes}`;
 
-				// Duplicate activity prevention
 				const existingActivity = record.activityRecords.find(
 					(act) => act.idempotencyKey === idempotencyKey,
 				);
@@ -786,7 +1445,7 @@ export const sprintService = {
 						asOfDate: now,
 					});
 					const dayView = existingDay
-						? formatSprintDayView(existingDay)
+						? formatSprintDayView(existingDay, todayDhaka)
 						: buildUnpersistedDayPlaceholder(
 								targetDate,
 								computeSprintWeekNumber(enrollment, targetDate),
@@ -860,6 +1519,8 @@ export const sprintService = {
 						);
 					}
 					matched.completed = true;
+					matched.status = "completed";
+					matched.actionHint = "view_results";
 					completedTask = matched;
 				}
 
@@ -999,7 +1660,7 @@ export const sprintService = {
 					calendarDate: targetDate,
 					duplicateIgnored: false,
 					activityRecord,
-					sprintDay: formatSprintDayView(updatedDay),
+					sprintDay: formatSprintDayView(updatedDay, todayDhaka),
 					activeDayMinMinutes: scoringConfig.activeDayMinMinutes,
 					addedFocusedMinutes: addedMinutes,
 					completedTask,
@@ -1010,7 +1671,7 @@ export const sprintService = {
 				};
 			},
 			"Preparation activity recorded.",
-			320,
+			260,
 		);
 	},
 
@@ -1020,13 +1681,15 @@ export const sprintService = {
 				const user = requireLearnerSession();
 				const record = learnerStore.read(user.id);
 				const enrollment = requireEnrollment(record);
+				const now = getEffectiveSprintNow(record);
 				return buildPauseQuotaSummary({
 					enrollment,
 					sprintDaysList: record.sprintDays,
+					asOfDate: now,
 				});
 			},
 			"Pause summary fetched successfully.",
-			220,
+			180,
 		);
 	},
 
@@ -1036,7 +1699,7 @@ export const sprintService = {
 				const user = requireLearnerSession();
 				const record = learnerStore.read(user.id);
 				const enrollment = requireEnrollment(record);
-				const now = new Date();
+				const now = getEffectiveSprintNow(record);
 				assertActivePaidPass(enrollment, now, "declare rest days or pauses");
 
 				const todayDhaka = toDhakaDateString(now);
@@ -1097,6 +1760,16 @@ export const sprintService = {
 						);
 					}
 					if (
+						(existing.dayType === "exam_pause" ||
+							existing.dayType === "holiday_pause") &&
+						existing.pauseStatus === "self_declared"
+					) {
+						apiFail(
+							"PAUSE_CONFLICT",
+							`${dateStr} already overlaps an existing scheduled pause.`,
+						);
+					}
+					if (
 						existing.dayType === "extended_pause" &&
 						(existing.pauseStatus === "pending_approval" ||
 							existing.pauseStatus === "approved")
@@ -1108,7 +1781,6 @@ export const sprintService = {
 					}
 				}
 
-				// Enforce configured pause_limits
 				if (input.dayType === "rest") {
 					const byWeek = new Map<string, string[]>();
 					for (const dateStr of requestedDates) {
@@ -1194,17 +1866,37 @@ export const sprintService = {
 					}
 				}
 
+				const preferredStudyDays = resolvePreferredStudyDays(
+					enrollment.intakeProfile,
+				);
+				const counts = countAffectedPreparationDays({
+					startDate,
+					endDate,
+					preferredStudyDays,
+					sprintDays: record.sprintDays,
+				});
+
 				const updatedMap = new Map<string, StoredSprintDay>(existingByDate);
 				const affectedDays: StoredSprintDay[] = [];
 
 				for (const dateStr of requestedDates) {
 					const existing = updatedMap.get(dateStr);
+					// Preserve any confirmed booked sessions unless explicitly rescheduled in their own workflow!
+					const keptAppointments = (existing?.plannedTasks ?? []).filter((t) =>
+						Boolean(t.appointment?.confirmed),
+					);
 					const nextDay: StoredSprintDay = existing
 						? {
 								...existing,
 								dayType: input.dayType,
 								pauseStatus: "self_declared",
 								pauseReviewRequestId: null,
+								plannedTasks: keptAppointments,
+								daySummary: deriveDaySummary({
+									dayType: input.dayType,
+									pauseStatus: "self_declared",
+									plannedTasks: keptAppointments,
+								}),
 								note: input.note?.trim() || existing.note,
 							}
 						: {
@@ -1219,6 +1911,11 @@ export const sprintService = {
 								plannedTasks: [],
 								focusedMinutes: 0,
 								isActiveDay: false,
+								daySummary: deriveDaySummary({
+									dayType: input.dayType,
+									pauseStatus: "self_declared",
+									plannedTasks: [],
+								}),
 								note: input.note?.trim() || undefined,
 							};
 					updatedMap.set(dateStr, nextDay);
@@ -1241,10 +1938,32 @@ export const sprintService = {
 					longestStreak: streak.longestStreak,
 				};
 
+				const storedPauseRecord: StoredPauseRecord = {
+					id: `pr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+					enrollmentId: enrollment.id,
+					reasonType:
+						input.dayType === "holiday_pause" ? "holiday" : "examination",
+					startDate,
+					endDate,
+					requiresApproval: false,
+					status: "confirmed",
+					reviewRequestId: null,
+					note: input.note?.trim() || null,
+					resolutionNote: null,
+					resumedAt: null,
+					createdAt: now.toISOString(),
+				};
+
+				const nextPauseRecords =
+					input.dayType === "rest"
+						? (record.pauseRecords ?? [])
+						: [storedPauseRecord, ...(record.pauseRecords ?? [])];
+
 				learnerStore.write(user.id, {
 					...record,
 					enrollment: updatedEnrollment,
 					sprintDays: nextSprintDays,
+					pauseRecords: nextPauseRecords,
 				});
 
 				const pauseQuotas = buildPauseQuotaSummary({
@@ -1259,16 +1978,26 @@ export const sprintService = {
 					pauseStatus: "self_declared",
 					startDate,
 					endDate,
+					resumeDate: addCalendarDays(endDate, 1),
+					calendarDays: counts.calendarDays,
+					preparationDays: counts.preparationDays,
 					affectedDates: requestedDates,
 					passExpiresAtUnchanged: true,
 					passExpiresAt: enrollment.passExpiresAt,
 					streak,
 					pauseQuotas,
-					days: affectedDays.map(formatSprintDayView),
+					days: affectedDays.map((d) => formatSprintDayView(d, todayDhaka)),
+					pauseRecord: formatPauseRecordView({
+						record: storedPauseRecord,
+						todayDhaka,
+						preferredStudyDays,
+						sprintDays: nextSprintDays,
+						hasActivePass: true,
+					}),
 				};
 			},
 			"Pause saved. Pass expiry remains unchanged.",
-			320,
+			260,
 		);
 	},
 
@@ -1278,7 +2007,7 @@ export const sprintService = {
 				const user = requireLearnerSession();
 				const record = learnerStore.read(user.id);
 				const enrollment = requireEnrollment(record);
-				const now = new Date();
+				const now = getEffectiveSprintNow(record);
 				assertActivePaidPass(enrollment, now, "cancel a pause");
 
 				const todayDhaka = toDhakaDateString(now);
@@ -1353,13 +2082,206 @@ export const sprintService = {
 					enrollmentId: enrollment.id,
 					calendarDate,
 					previousDayType,
-					day: formatSprintDayView(updatedDay),
+					day: formatSprintDayView(updatedDay, todayDhaka),
 					streak,
 					pauseQuotas,
 				};
 			},
 			"Pause cancelled and day restored to your plan.",
-			300,
+			240,
+		);
+	},
+
+	/**
+	 * Resumes preparation early from an active or scheduled pause.
+	 * Preserves past paused days and completed history, restores today and remaining
+	 * pause dates to the learner's normal schedule, and regenerates tasks within daily limits.
+	 */
+	resumePreparation(pauseId?: string) {
+		return mockApi(
+			(): ResumePreparationResult => {
+				const user = requireLearnerSession();
+				const record = learnerStore.read(user.id);
+				const enrollment = requireEnrollment(record);
+				const now = getEffectiveSprintNow(record);
+				assertActivePaidPass(enrollment, now, "resume preparation");
+
+				const todayDhaka = toDhakaDateString(now);
+				const preferredStudyDays = resolvePreferredStudyDays(
+					enrollment.intakeProfile,
+				);
+				const studySet = new Set(preferredStudyDays);
+				const dailyMinutes = resolveDailyMinutes(enrollment.intakeProfile);
+				const dailyMinuteOverrides = sanitizeDailyMinuteOverrides(
+					preferredStudyDays,
+					enrollment.intakeProfile?.dailyMinuteOverrides,
+				);
+				const preferredPace = resolvePreferredPace(enrollment.intakeProfile);
+				const preparationGoal = resolvePreparationGoal(
+					enrollment.intakeProfile,
+				);
+				const upcomingInterviewDate =
+					enrollment.intakeProfile?.upcomingInterviewDate ?? null;
+
+				const pauseRecords = [...(record.pauseRecords ?? [])];
+				const targetIdx = pauseId
+					? pauseRecords.findIndex((p) => p.id === pauseId)
+					: pauseRecords.findIndex(
+							(p) =>
+								(p.status === "confirmed" || p.status === "approved") &&
+								p.endDate >= todayDhaka,
+						);
+
+				let targetPause: StoredPauseRecord | null =
+					targetIdx !== -1 ? pauseRecords[targetIdx]! : null;
+
+				// Determine dates to restore from today onward
+				let datesToRestore: string[] = [];
+				if (targetPause) {
+					const restoreStart =
+						targetPause.startDate.localeCompare(todayDhaka) > 0
+							? targetPause.startDate
+							: todayDhaka;
+					datesToRestore = enumerateCalendarDates(
+						restoreStart,
+						targetPause.endDate,
+					);
+				} else {
+					// Fallback: restore contiguous effective pause days starting from todayDhaka
+					datesToRestore = record.sprintDays
+						.filter(
+							(d) => d.calendarDate >= todayDhaka && isEffectivePauseDay(d),
+						)
+						.map((d) => d.calendarDate);
+				}
+
+				if (datesToRestore.length === 0) {
+					apiFail(
+						"NO_ACTIVE_PAUSE",
+						"There is no active or scheduled pause to resume from.",
+					);
+				}
+
+				const restoreSet = new Set(datesToRestore);
+				const clearedSprintDays: StoredSprintDay[] = record.sprintDays.map(
+					(day) => {
+						if (!restoreSet.has(day.calendarDate)) return day;
+						const isStudyDay = studySet.has(getIsoDayOfWeek(day.calendarDate));
+						const dayType = isStudyDay ? "planned" : "rest";
+						return {
+							...day,
+							dayType,
+							pauseStatus: "none",
+							pauseReviewRequestId: null,
+							resumedEarly: day.calendarDate === todayDhaka,
+							plannedBudgetMinutes: isStudyDay
+								? getEffectiveMinutesForWeekday(
+										getIsoDayOfWeek(day.calendarDate),
+										dailyMinutes,
+										dailyMinuteOverrides,
+									)
+								: 0,
+							daySummary: isStudyDay ? "Preparation" : "Rest day",
+							note: undefined,
+						};
+					},
+				);
+
+				if (targetPause && targetIdx !== -1) {
+					targetPause = {
+						...targetPause,
+						status: "resumed_early",
+						resumedAt: now.toISOString(),
+					};
+					pauseRecords[targetIdx] = targetPause;
+				}
+
+				let workingRecord: LearnerRecord = {
+					...record,
+					sprintDays: clearedSprintDays,
+					pauseRecords,
+				};
+
+				// Re-populate tasks for restored study days in each affected week
+				const affectedMondays = Array.from(
+					new Set(datesToRestore.map((d) => getMondayOfWeek(d))),
+				).sort();
+
+				for (const monday of affectedMondays) {
+					const weekBounds = getDhakaWeekBoundsForDate(enrollment, monday);
+					const passExpiryDate = enrollment.passExpiresAt
+						? toDhakaDateString(enrollment.passExpiresAt)
+						: null;
+					if (passExpiryDate && weekBounds.weekStartDate > passExpiryDate) {
+						continue;
+					}
+					const regenerated = applyWeeklyGenerationToRecord({
+						record: workingRecord,
+						enrollment,
+						weekBounds,
+						preferredStudyDays,
+						dailyMinutes,
+						dailyMinuteOverrides,
+						preferredPace,
+						preparationGoal,
+						upcomingInterviewDate,
+						regenerate: true,
+						asOfDate: now,
+					});
+					workingRecord = {
+						...workingRecord,
+						sprintDays: regenerated.nextSprintDays.map((day) =>
+							day.calendarDate === todayDhaka
+								? { ...day, resumedEarly: true }
+								: day,
+						),
+					};
+				}
+
+				const streak = computeEnrollmentStreak({
+					enrollment,
+					sprintDaysList: workingRecord.sprintDays,
+					asOfDate: now,
+				});
+				const updatedEnrollment: Enrollment = {
+					...enrollment,
+					currentStreak: streak.currentStreak,
+					longestStreak: streak.longestStreak,
+				};
+				workingRecord = {
+					...workingRecord,
+					enrollment: updatedEnrollment,
+				};
+
+				learnerStore.write(user.id, workingRecord);
+
+				const currentWeekBounds = getDhakaWeekBoundsForDate(
+					updatedEnrollment,
+					todayDhaka,
+				);
+
+				return {
+					enrollmentId: updatedEnrollment.id,
+					resumedOnDate: todayDhaka,
+					restoredDates: datesToRestore,
+					pauseRecord: targetPause
+						? formatPauseRecordView({
+								record: targetPause,
+								todayDhaka,
+								preferredStudyDays,
+								sprintDays: workingRecord.sprintDays,
+								hasActivePass: true,
+							})
+						: null,
+					currentWeekSprint: assembleSprintWeek({
+						record: workingRecord,
+						weekBounds: currentWeekBounds,
+						asOfDate: now,
+					}),
+				};
+			},
+			"Preparation resumed. Your schedule is ready.",
+			260,
 		);
 	},
 
@@ -1369,7 +2291,8 @@ export const sprintService = {
 				const user = requireLearnerSession();
 				const record = learnerStore.read(user.id);
 				const enrollment = requireEnrollment(record);
-				const now = new Date();
+				const now = getEffectiveSprintNow(record);
+				const todayDhaka = toDhakaDateString(now);
 				assertActivePaidPass(
 					enrollment,
 					now,
@@ -1394,6 +2317,13 @@ export const sprintService = {
 					apiFail(
 						"EXTENDED_PAUSE_TOO_LONG",
 						"A single extended pause request cannot exceed 61 calendar days.",
+					);
+				}
+
+				if (input.startDate < todayDhaka) {
+					apiFail(
+						"CANNOT_PAUSE_PAST_DATE",
+						"Pause start date cannot be in the past.",
 					);
 				}
 
@@ -1446,8 +2376,18 @@ export const sprintService = {
 				);
 				for (const dateStr of calendarDates) {
 					const existing = existingByDate.get(dateStr);
+					if (!existing) continue;
 					if (
-						existing &&
+						(existing.dayType === "exam_pause" ||
+							existing.dayType === "holiday_pause") &&
+						existing.pauseStatus === "self_declared"
+					) {
+						apiFail(
+							"OVERLAPPING_EXTENDED_PAUSE",
+							`${dateStr} already overlaps an existing scheduled pause.`,
+						);
+					}
+					if (
 						existing.dayType === "extended_pause" &&
 						(existing.pauseStatus === "pending_approval" ||
 							existing.pauseStatus === "approved")
@@ -1479,6 +2419,23 @@ export const sprintService = {
 					updatedAt: nowIso,
 				};
 
+				const storedPauseRecord: StoredPauseRecord = {
+					id: `pr_${reviewRequest.id}`,
+					enrollmentId: enrollment.id,
+					reasonType:
+						input.pauseCategory === "exam" ? "examination" : "extended",
+					startDate: input.startDate,
+					endDate: input.endDate,
+					requiresApproval: true,
+					status: "pending_approval",
+					reviewRequestId: reviewRequest.id,
+					note: reason,
+					resolutionNote: null,
+					resumedAt: null,
+					createdAt: nowIso,
+				};
+
+				// Pending approval MUST NOT suspend work or scoring: preserve plannedTasks on existing days!
 				const updatedMap = new Map<string, StoredSprintDay>(existingByDate);
 				const affectedDays: StoredSprintDay[] = [];
 
@@ -1519,18 +2476,32 @@ export const sprintService = {
 						reviewRequest,
 						...record.extendedPauseRequests,
 					],
+					pauseRecords: [storedPauseRecord, ...(record.pauseRecords ?? [])],
 				});
+
+				const preferredStudyDays = resolvePreferredStudyDays(
+					enrollment.intakeProfile,
+				);
 
 				return {
 					reviewRequest,
-					affectedDays: affectedDays.map(formatSprintDayView),
+					affectedDays: affectedDays.map((d) =>
+						formatSprintDayView(d, todayDhaka),
+					),
+					pauseRecord: formatPauseRecordView({
+						record: storedPauseRecord,
+						todayDhaka,
+						preferredStudyDays,
+						sprintDays: nextSprintDays,
+						hasActivePass: true,
+					}),
 					passExpiresAtUnchanged: true,
 					passExpiresAt: enrollment.passExpiresAt,
 					policyNotice: EXTENDED_PAUSE_POLICY_NOTICE,
 				};
 			},
 			"Extended pause request submitted for Platform Admin review.",
-			380,
+			320,
 		);
 	},
 
@@ -1544,7 +2515,7 @@ export const sprintService = {
 				);
 			},
 			"Extended pause requests fetched successfully.",
-			200,
+			180,
 		);
 	},
 };

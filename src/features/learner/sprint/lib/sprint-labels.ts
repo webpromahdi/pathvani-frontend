@@ -1,7 +1,9 @@
 import type { PreparationPace } from "@/api/contracts/learner/enrollment";
 import type {
 	ExtendedPauseCategory,
+	PauseLifecycleState,
 	PauseStatus,
+	PlannedTaskItem,
 	PlannedTaskType,
 	ReviewRequestStatus,
 	SelfDeclaredPauseDayType,
@@ -29,20 +31,19 @@ export const PACE_OPTIONS: Array<{
 }> = [
 	{
 		value: "relaxed",
-		label: "Relaxed",
-		detail: "1 focused activity per study day with lighter review load.",
+		label: "Light",
+		detail: "More guided review and steadier pacing within your daily time.",
 	},
 	{
 		value: "standard",
 		label: "Standard",
-		detail:
-			"2 activities per study day combining Daily Quest, missions, and targeted reviews.",
+		detail: "A balance of guided practice and independent challenges.",
 	},
 	{
 		value: "intensive",
 		label: "Intensive",
 		detail:
-			"3 activities per study day for faster coverage across weak skills and checkpoints.",
+			"More independent challenges and deeper practice within your daily time.",
 	},
 ];
 
@@ -84,18 +85,76 @@ export const EXTENDED_PAUSE_CATEGORY_OPTIONS: Array<{
 
 export function getTaskTypeLabel(taskType: PlannedTaskType): string {
 	switch (taskType) {
-		case "quest_mission":
-			return "Quest Mission";
 		case "daily_quest":
 			return "Daily Quest";
+		case "quest_mission":
+			return "Quest Mission";
+		case "independent_challenge":
+			return "Independent challenge";
 		case "targeted_review":
-			return "Targeted Review";
+			return "Targeted review";
 		case "chapter_checkpoint":
-			return "Chapter Checkpoint";
+			return "Chapter checkpoint";
 		case "peer_interview":
-			return "Peer Mock Interview";
+			return "Peer mock interview";
+		case "peer_interviewer":
+			return "Interviewer activity";
 		case "mentor_interview":
-			return "Professional Mock Interview";
+			return "Professional mock interview";
+	}
+}
+
+export function getActivityActionLabel(task: PlannedTaskItem): string {
+	if (task.completed) return "View Results";
+	switch (task.actionHint) {
+		case "resume":
+			return "Resume";
+		case "review":
+			return "Review";
+		case "take_checkpoint":
+			return "Take Checkpoint";
+		case "find_partner":
+			return "Find Partner";
+		case "book_slot":
+			return "Book Slot";
+		case "join_interview":
+			return "Join Interview";
+		case "view_results":
+			return "View Results";
+		default:
+			break;
+	}
+	if (task.status === "in_progress") return "Resume";
+	if (task.taskType === "targeted_review") return "Review";
+	if (task.taskType === "chapter_checkpoint") return "Take Checkpoint";
+	if (
+		task.taskType === "peer_interview" ||
+		task.taskType === "peer_interviewer"
+	) {
+		return task.appointment?.confirmed ? "Join Interview" : "Find Partner";
+	}
+	if (task.taskType === "mentor_interview") {
+		return task.appointment?.confirmed ? "Join Interview" : "Book Slot";
+	}
+	return "Start";
+}
+
+export function getPauseLifecycleLabel(state: PauseLifecycleState): string {
+	switch (state) {
+		case "scheduled":
+			return "Scheduled";
+		case "approval_pending":
+			return "Approval pending";
+		case "approved":
+			return "Approved";
+		case "active":
+			return "Active";
+		case "declined":
+			return "Declined";
+		case "completed":
+			return "Completed";
+		case "resumed_early":
+			return "Resumed early";
 	}
 }
 
@@ -103,19 +162,18 @@ export function getDayTypeLabel(
 	dayType: SprintDayType,
 	pauseStatus: PauseStatus,
 ): string {
-	if (dayType === "planned") return "Planned study day";
+	if (dayType === "planned") return "Planned preparation day";
 	if (dayType === "rest") {
 		return pauseStatus === "self_declared"
 			? "Self-declared rest day"
-			: "Scheduled rest day";
+			: "Rest day";
 	}
 	if (dayType === "exam_pause") return "Examination pause";
 	if (dayType === "holiday_pause") return "Holiday pause";
 	if (dayType === "extended_pause") {
 		if (pauseStatus === "approved") return "Approved extended pause";
-		if (pauseStatus === "pending_approval")
-			return "Extended pause (pending review)";
-		if (pauseStatus === "rejected") return "Extended pause (rejected)";
+		if (pauseStatus === "pending_approval") return "Pause approval pending";
+		if (pauseStatus === "rejected") return "Extended pause declined";
 		return "Extended pause";
 	}
 	return "Rest day";
@@ -127,11 +185,11 @@ export function getPauseRequestStatusLabel(
 	switch (status) {
 		case "open":
 		case "in_review":
-			return "Pending";
+			return "Approval pending";
 		case "approved":
 			return "Approved";
 		case "rejected":
-			return "Rejected";
+			return "Declined";
 		case "changes_requested":
 			return "Changes requested";
 		case "resolved":

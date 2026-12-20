@@ -26,6 +26,7 @@ import {
 	useApplyScenario,
 	useResetScenario,
 	useSetFailNextPaymentHistory,
+	useSetFailNextSprintGeneration,
 	useSetFailNextSubmission,
 	useSetPaymentSimulationOptions,
 } from "@/features/learner/shared/hooks/use-learner-mutations";
@@ -47,10 +48,21 @@ const DESTINATION_BY_SCENARIO: Partial<Record<LearnerScenario, string>> = {
 	payment_failed: LEARNER_ROUTES.subscription,
 	payment_cancelled: LEARNER_ROUTES.subscription,
 	payment_verified_success: LEARNER_ROUTES.subscription,
-	paid_new: LEARNER_ROUTES.subscription,
+	paid_new: LEARNER_ROUTES.sprint,
 	paid: LEARNER_ROUTES.subscription,
-	paid_pauses: LEARNER_ROUTES.sprintPauses,
+	paid_pauses: LEARNER_ROUTES.sprint,
 	paid_expired: LEARNER_ROUTES.subscription,
+	sprint_generating: LEARNER_ROUTES.sprint,
+	sprint_generation_failed: LEARNER_ROUTES.sprint,
+	sprint_active_demo: LEARNER_ROUTES.sprint,
+	sprint_partial: LEARNER_ROUTES.sprint,
+	sprint_rest_day: LEARNER_ROUTES.sprint,
+	sprint_all_done_today: LEARNER_ROUTES.sprint,
+	sprint_week_completed: LEARNER_ROUTES.sprint,
+	sprint_next_week_updated: LEARNER_ROUTES.sprint,
+	sprint_pause_pending: LEARNER_ROUTES.sprint,
+	sprint_pause_active_exam: LEARNER_ROUTES.sprint,
+	sprint_pause_resumed: LEARNER_ROUTES.sprint,
 	quest_in_progress: LEARNER_ROUTES.careerQuest,
 	quest_draft: LEARNER_ROUTES.careerQuest,
 	quest_assisted: LEARNER_ROUTES.careerQuest,
@@ -101,6 +113,7 @@ export default function DevScenariosView() {
 	const setPaymentSim = useSetPaymentSimulationOptions();
 	const setFailSubmission = useSetFailNextSubmission();
 	const setFailPaymentHistory = useSetFailNextPaymentHistory();
+	const setFailSprintGeneration = useSetFailNextSprintGeneration();
 	const journey = useLearnerJourney();
 	const setScoringMode = useSetScoringConfigMode();
 	const readiness = useReadinessSummary(5, Boolean(journey.data?.enrollment));
@@ -112,6 +125,7 @@ export default function DevScenariosView() {
 	const [track, setTrack] = useState(defaultTrackSlug);
 	const [failNextSubmission, setFailNextSubmissionState] = useState(false);
 	const [failNextPayments, setFailNextPaymentsState] = useState(false);
+	const [failNextSprintGen, setFailNextSprintGenState] = useState(false);
 	const [failNextStatusCheck, setFailNextStatusCheckState] = useState(false);
 	const [nextOutcome, setNextOutcome] =
 		useState<MockCheckoutOutcome>("completed");
@@ -125,6 +139,9 @@ export default function DevScenariosView() {
 	const allScenarios = Object.keys(scenarioDescriptions) as LearnerScenario[];
 	const foundationScenarios = allScenarios.filter(
 		(s) => scenarioDescriptions[s].group === "foundation",
+	);
+	const sprintScenarios = allScenarios.filter(
+		(s) => scenarioDescriptions[s].group === "sprint",
 	);
 	const phase3Scenarios = allScenarios.filter(
 		(s) => scenarioDescriptions[s].group === "phase3",
@@ -160,8 +177,9 @@ export default function DevScenariosView() {
 				setFailNextStatusCheckState(false);
 				setFailNextSubmissionState(false);
 				setFailNextPaymentsState(false);
+				setFailNextSprintGenState(false);
 				toast.success(
-					"Mock subscription and payment state reset to diagnosed free learner.",
+					"Mock subscription, payment, and Sprint state reset to diagnosed free learner.",
 				);
 			},
 			onError: (error) => toast.error(getErrorMessage(error)),
@@ -230,6 +248,81 @@ export default function DevScenariosView() {
 							</div>
 						))}
 					</RadioGroup>
+				</section>
+
+				<section
+					aria-labelledby="sprint-scenario-title"
+					className="flex flex-col gap-3"
+				>
+					<h2 id="sprint-scenario-title" className="text-base font-semibold">
+						Personalized Weekly Sprint Scenarios
+					</h2>
+					<ul className="divide-y border bg-background">
+						<li className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+							<div>
+								<p className="text-sm font-medium text-foreground">
+									Active pass · Incomplete Sprint setup
+								</p>
+								<p className="text-[13px] text-muted-foreground">
+									Active 3-Month Pass ready for first-time Sprint Setup
+									(01-Sprint-Setup).
+								</p>
+							</div>
+							<Button
+								variant="outline"
+								size="lg"
+								className="h-9 shrink-0 text-[13px]"
+								disabled={apply.isPending}
+								onClick={() => onApply("paid_new", LEARNER_ROUTES.sprint)}
+							>
+								Open Sprint
+							</Button>
+						</li>
+						{sprintScenarios.map((scenario) => (
+							<li
+								key={scenario}
+								className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+							>
+								<div>
+									<p className="text-sm font-medium text-foreground">
+										{scenarioDescriptions[scenario].label}
+									</p>
+									<p className="text-[13px] text-muted-foreground">
+										{scenarioDescriptions[scenario].description}
+									</p>
+								</div>
+								<Button
+									variant="outline"
+									size="lg"
+									className="h-9 shrink-0 text-[13px]"
+									disabled={apply.isPending}
+									onClick={() => onApply(scenario, LEARNER_ROUTES.sprint)}
+								>
+									Open Sprint
+								</Button>
+							</li>
+						))}
+						<li className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+							<div>
+								<p className="text-sm font-medium text-foreground">
+									Expired subscription (Sprint read-only view)
+								</p>
+								<p className="text-[13px] text-muted-foreground">
+									Expired 3-Month Pass opening directly on /learner/sprint with
+									preserved history and renewal CTA.
+								</p>
+							</div>
+							<Button
+								variant="outline"
+								size="lg"
+								className="h-9 shrink-0 text-[13px]"
+								disabled={apply.isPending}
+								onClick={() => onApply("paid_expired", LEARNER_ROUTES.sprint)}
+							>
+								Open Sprint
+							</Button>
+						</li>
+					</ul>
 				</section>
 
 				<section
@@ -637,6 +730,33 @@ export default function DevScenariosView() {
 							>
 								Fail the next payment history request once, to preview the
 								Payment History error and retry state.
+							</Label>
+						</div>
+
+						<div className="flex items-start gap-3 p-4">
+							<Checkbox
+								id="dev-fail-sprint-gen"
+								checked={failNextSprintGen}
+								onCheckedChange={(checked) => {
+									const value = checked === true;
+									setFailNextSprintGenState(value);
+									setFailSprintGeneration.mutate(value, {
+										onSuccess: () =>
+											toast.success(
+												value
+													? "Next Sprint generation request will fail once."
+													: "Sprint generation failure simulation off.",
+											),
+									});
+								}}
+								className="mt-0.5"
+							/>
+							<Label
+								htmlFor="dev-fail-sprint-gen"
+								className="block text-sm/relaxed font-normal"
+							>
+								Fail the next Sprint generation request once, to verify
+								preference preservation and Try Again recovery.
 							</Label>
 						</div>
 					</div>
