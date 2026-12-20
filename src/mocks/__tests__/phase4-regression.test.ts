@@ -7,6 +7,7 @@ import type {
 	QuestMission,
 } from "@/api/contracts/learner/career-quest";
 import type { ScoreLedgerEntry } from "@/api/contracts/learner/scoring";
+import { buildSkillTestResultRows } from "@/features/career-tracks/lib/completed-results";
 import { addCalendarDays, toDhakaDateString } from "@/lib/dhaka-date";
 import { xpCapsConfig } from "@/mocks/config/policy-defaults";
 import {
@@ -1215,6 +1216,75 @@ describe("Free Skill Test — End-to-End Flow, Persistence & Report Integrity", 
 		assert.equal(assessedNodes.length, 1);
 		assert.equal(unassessedNodes.length, 5);
 		assert.ok(report.unassessedReportNote);
+
+		mockPersistence.remove(key);
+	});
+
+	it("builds completed My Career Track results for a diagnosed free Backend Developer learner and guards processing attempts", async () => {
+		await loginAs("completed-track-be@pathvani.test", "Learner@123");
+		const learnerId = "usr_completed-track-be";
+		const key = `pathvani.mock.v1.learner.${learnerId}`;
+		mockPersistence.remove(key);
+
+		await unwrap(
+			devScenarioService.applyScenario("diagnosed_free", "backend-developer"),
+		);
+
+		const journey = await unwrap(learnerService.getJourney());
+		assert.equal(journey.stage, "diagnosed");
+		assert.equal(journey.careerTrack?.title, "Backend Developer");
+		assert.equal(journey.careerTrack?.category, "Software Engineering");
+		assert.equal(journey.enrollment?.accessTier, "free");
+		assert.ok(journey.enrollment?.onboarding.profileCompletedAt);
+		assert.ok(journey.enrollment?.onboarding.cvUploadedAt);
+		assert.equal(journey.diagnostic.status, "submitted");
+		assert.equal(journey.diagnostic.analysisStatus, "completed");
+		assert.equal(journey.diagnostic.answeredCount, 8);
+		assert.equal(journey.diagnostic.totalQuestions, 9);
+		assert.equal(journey.subscription?.hasActivePaidPass, false);
+
+		const track = await careerTrackService.getBySlug("backend-developer");
+		const report = await unwrap(diagnosticService.getReport());
+		const rows = buildSkillTestResultRows(report, track);
+
+		assert.deepEqual(rows, [
+			{
+				id: "report",
+				title: "Skill-Gap Report",
+				description: "Your strongest area is HTTP and API design.",
+				href: "/learner/diagnose/report?tab=report",
+			},
+			{
+				id: "skill-map",
+				title: "Initial Skill Map",
+				description: "See your skill levels across six backend areas.",
+				href: "/learner/diagnose/report?tab=skill-map",
+			},
+			{
+				id: "priorities",
+				title: "Preparation Priorities",
+				description:
+					"Start with database transactions, then review access control.",
+				href: "/learner/diagnose/report?tab=priorities",
+			},
+		]);
+
+		// Selected Career Track stays locked after diagnostic submission
+		await assert.rejects(
+			() => unwrap(enrollmentService.selectCareerTrack("frontend-developer")),
+			(err: unknown) =>
+				typeof err === "object" &&
+				err !== null &&
+				"code" in err &&
+				(err as { code: string }).code === "CAREER_TRACK_LOCKED",
+		);
+
+		// Submitted attempt whose report is not yet generated must report analysisStatus: "processing"
+		const stored = learnerStore.read(learnerId);
+		learnerStore.write(learnerId, { ...stored, report: null });
+		const processingJourney = await unwrap(learnerService.getJourney());
+		assert.equal(processingJourney.diagnostic.status, "submitted");
+		assert.equal(processingJourney.diagnostic.analysisStatus, "processing");
 
 		mockPersistence.remove(key);
 	});

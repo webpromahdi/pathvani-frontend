@@ -44,8 +44,14 @@ export interface DiagnosticAttempt {
 
 export type DiagnosticStatus = "not_started" | "draft" | "submitted";
 
+export type DiagnosticAnalysisStatus =
+	| "not_started"
+	| "processing"
+	| "completed";
+
 export interface DiagnosticStatusSummary {
 	status: DiagnosticStatus;
+	analysisStatus: DiagnosticAnalysisStatus;
 	attemptId: string | null;
 	answeredCount: number;
 	flaggedCount: number;

@@ -8,6 +8,8 @@ export const LEARNER_ROUTES = {
 	diagnose: "/learner/diagnose",
 	assessment: "/learner/diagnose/assessment",
 	report: "/learner/diagnose/report",
+	reportTab: (tab: "report" | "skill-map" | "priorities") =>
+		`/learner/diagnose/report?tab=${tab}`,
 	careerTrack: "/learner/career-track",
 	sprint: "/learner/sprint",
 	sprintSchedule: "/learner/sprint/schedule",

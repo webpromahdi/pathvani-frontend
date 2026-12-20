@@ -32,6 +32,7 @@ import { careerTracks } from "@/mocks/data/career-tracks";
 import { scenarioDescriptions } from "@/mocks/data/learner-scenarios";
 
 const DESTINATION_BY_SCENARIO: Partial<Record<LearnerScenario, string>> = {
+	diagnosed_free: LEARNER_ROUTES.careerTrack,
 	payment_pending: LEARNER_ROUTES.accountPayments,
 	payment_failed: LEARNER_ROUTES.accountPayments,
 	payment_cancelled: LEARNER_ROUTES.accountPayments,

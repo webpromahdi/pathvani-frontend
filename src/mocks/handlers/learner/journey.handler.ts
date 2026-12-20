@@ -254,6 +254,10 @@ function buildJourney(): LearnerJourney {
 		enrollment && record.attempt?.enrollmentId === enrollment.id
 			? record.attempt
 			: null;
+	const report =
+		enrollment && record.report?.enrollmentId === enrollment.id
+			? record.report
+			: null;
 	const track = enrollment ? findTrack(enrollment.careerTrackSlug) : null;
 	const assessment = enrollment
 		? findAssessment(enrollment.careerTrackSlug)
@@ -273,6 +277,12 @@ function buildJourney(): LearnerJourney {
 
 	const diagnostic: DiagnosticStatusSummary = {
 		status: attempt ? attempt.status : "not_started",
+		analysisStatus:
+			attempt?.status === "submitted"
+				? report
+					? "completed"
+					: "processing"
+				: "not_started",
 		attemptId: attempt?.id ?? null,
 		answeredCount,
 		flaggedCount,

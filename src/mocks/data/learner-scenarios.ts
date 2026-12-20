@@ -27,7 +27,7 @@ export const scenarioDescriptions: Record<
 	diagnosed_free: {
 		label: "Diagnosed · Free plan",
 		description:
-			"Skill Test submitted; Skill-Gap Report ready for 3-Month Pass checkout.",
+			"Skill Test completed and analyzed; My Career Track shows results and 3-Month Pass upgrade.",
 		group: "phase3",
 	},
 	payment_pending: {
