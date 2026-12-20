@@ -24,7 +24,12 @@ import type {
 	PreparationActivityRecord,
 	StoredSprintDay,
 } from "@/api/contracts/learner/sprint";
-import type { SanitizedPaymentRecord } from "@/api/contracts/learner/subscription";
+import type {
+	MockCheckoutOutcome,
+	PaymentVerificationOutcome,
+	SanitizedPaymentRecord,
+	SubscriptionDevViewHint,
+} from "@/api/contracts/learner/subscription";
 import { scoringConfig } from "@/mocks/config/policy-defaults";
 import { apiFail } from "@/mocks/runtime";
 import { mockPersistence } from "@/mocks/stores/persistence";
@@ -35,6 +40,21 @@ import { mockPersistence } from "@/mocks/stores/persistence";
  */
 
 export const LEARNER_MOCK_SCHEMA_VERSION = 2;
+
+export interface LearnerDevFlags {
+	failNextSubmission: boolean;
+	failNextPaymentHistory?: boolean;
+	/** Mock-only SSLCommerz checkout simulation outcome for the next attempt (resets after firing). */
+	nextPaymentOutcome?: MockCheckoutOutcome;
+	/** Mock-only channel returned by SSLCommerz on verified settlement (null tests provider-only fallback). */
+	mockPaymentChannel?: string | null;
+	/** Mock-only outcome when checking status on a persisted pending payment. */
+	pendingResolutionOutcome?: PaymentVerificationOutcome;
+	/** Mock-only single-shot network error on pending payment status check. */
+	failNextStatusCheck?: boolean;
+	/** Mock-only view hint activated exclusively from /dev/scenarios. */
+	subscriptionViewHint?: SubscriptionDevViewHint | null;
+}
 
 export interface LearnerRecord {
 	mockSchemaVersion?: number;
@@ -55,10 +75,7 @@ export interface LearnerRecord {
 	persistedAchievements: PersistedAchievementRecord[];
 	dailyScoreHistory: DailyScoreSnapshot[];
 	scoringConfigMode: ScoringWeightMode;
-	devFlags: {
-		failNextSubmission: boolean;
-		failNextPaymentHistory?: boolean;
-	};
+	devFlags: LearnerDevFlags;
 }
 
 const keyFor = (learnerId: string) => `pathvani.mock.v1.learner.${learnerId}`;
@@ -82,11 +99,51 @@ export function emptyLearnerRecord(): LearnerRecord {
 		persistedAchievements: [],
 		dailyScoreHistory: [],
 		scoringConfigMode: scoringConfig.mode,
-		devFlags: { failNextSubmission: false, failNextPaymentHistory: false },
+		devFlags: {
+			failNextSubmission: false,
+			failNextPaymentHistory: false,
+			nextPaymentOutcome: "completed",
+			mockPaymentChannel: "bKash",
+			pendingResolutionOutcome: "pending",
+			failNextStatusCheck: false,
+			subscriptionViewHint: null,
+		},
 	};
 }
 
-/** Normalizes older Phase 02/03 persisted records so Phase 04 & diagnostic fields are always defined. */
+function inferLegacyPaymentMethod(
+	payment: Partial<SanitizedPaymentRecord>,
+): string | null {
+	if (payment.paymentMethod !== undefined) {
+		return payment.paymentMethod;
+	}
+	if (payment.status !== "completed") return null;
+	switch (payment.provider) {
+		case "bkash":
+			return "bKash";
+		case "nagad":
+			return "Nagad";
+		case "card":
+			return "Card";
+		default:
+			return null;
+	}
+}
+
+function normalizePaymentRecord(
+	raw: SanitizedPaymentRecord,
+): SanitizedPaymentRecord {
+	return {
+		...raw,
+		paymentGateway: raw.paymentGateway ?? "SSLCommerz",
+		paymentMethod: inferLegacyPaymentMethod(raw),
+		activatedAt:
+			raw.activatedAt ?? (raw.status === "completed" ? raw.settledAt : null),
+		expiresAt: raw.expiresAt ?? null,
+	};
+}
+
+/** Normalizes older Phase 02/03 persisted records so Phase 04 & SSLCommerz fields are always defined. */
 function normalizeRecord(raw: Partial<LearnerRecord>): LearnerRecord {
 	const normalizedAttempt: DiagnosticAttempt | null = raw.attempt
 		? {
@@ -104,7 +161,9 @@ function normalizeRecord(raw: Partial<LearnerRecord>): LearnerRecord {
 		attempt: normalizedAttempt,
 		report: raw.report ?? null,
 		progress: raw.progress ?? null,
-		payments: Array.isArray(raw.payments) ? raw.payments : [],
+		payments: Array.isArray(raw.payments)
+			? raw.payments.map(normalizePaymentRecord)
+			: [],
 		sprintDays: Array.isArray(raw.sprintDays) ? raw.sprintDays : [],
 		activityRecords: Array.isArray(raw.activityRecords)
 			? raw.activityRecords
@@ -132,6 +191,15 @@ function normalizeRecord(raw: Partial<LearnerRecord>): LearnerRecord {
 		devFlags: {
 			failNextSubmission: Boolean(raw.devFlags?.failNextSubmission),
 			failNextPaymentHistory: Boolean(raw.devFlags?.failNextPaymentHistory),
+			nextPaymentOutcome: raw.devFlags?.nextPaymentOutcome ?? "completed",
+			mockPaymentChannel:
+				raw.devFlags && "mockPaymentChannel" in raw.devFlags
+					? raw.devFlags.mockPaymentChannel
+					: "bKash",
+			pendingResolutionOutcome:
+				raw.devFlags?.pendingResolutionOutcome ?? "pending",
+			failNextStatusCheck: Boolean(raw.devFlags?.failNextStatusCheck),
+			subscriptionViewHint: raw.devFlags?.subscriptionViewHint ?? null,
 		},
 	};
 }
@@ -159,6 +227,7 @@ export const learnerStore = {
 					...emptyLearnerRecord(),
 					personal: stored.personal ?? {},
 					devFlags: {
+						...emptyLearnerRecord().devFlags,
 						failNextSubmission: Boolean(stored.devFlags?.failNextSubmission),
 						failNextPaymentHistory: Boolean(
 							stored.devFlags?.failNextPaymentHistory,

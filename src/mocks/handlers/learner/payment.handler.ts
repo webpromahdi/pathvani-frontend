@@ -2,19 +2,26 @@ import type { Enrollment } from "@/api/contracts/learner/enrollment";
 import type {
 	CheckoutInitiationResult,
 	EnrollmentSubscriptionStatus,
+	GatewayHandoffResult,
 	InitiatePassCheckoutInput,
 	PassPlanDisclosure,
 	PassPlanSnapshot,
 	PaymentProviderName,
 	PaymentSettlementResult,
 	PaymentStatus,
+	PaymentVerificationOutcome,
 	RefundEligibilityEvaluation,
 	RefundRequestMetadata,
 	RequestRefundInput,
 	SanitizedPaymentRecord,
 	VerifyPaymentInput,
 } from "@/api/contracts/learner/subscription";
-import { formatBdtFromPoisha } from "@/lib/dhaka-date";
+import {
+	addCalendarMonthsInDhaka,
+	computeRemainingDaysInDhaka,
+	formatBdtFromPoisha,
+	toDhakaDateString,
+} from "@/lib/dhaka-date";
 import { hasActivePaidPass, isPassExpired } from "@/lib/learner-stage";
 import { subscriptionPlanConfig } from "@/mocks/config/policy-defaults";
 import { findTrack, requireEnrollment } from "@/mocks/engines/shared";
@@ -26,12 +33,11 @@ import {
 	requireLearnerSession,
 } from "@/mocks/stores/learner-store";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 export function buildPassPlanSnapshot(): PassPlanSnapshot {
 	return {
 		configId: subscriptionPlanConfig.configId,
 		configVersion: subscriptionPlanConfig.configVersion,
+		durationMonths: subscriptionPlanConfig.durationMonths,
 		durationDays: subscriptionPlanConfig.durationDays,
 		pricePoisha: subscriptionPlanConfig.pricePoisha,
 		currency: subscriptionPlanConfig.currency,
@@ -47,8 +53,8 @@ export function buildPassPlanSnapshot(): PassPlanSnapshot {
 
 export function buildServiceConditions(): string[] {
 	return [
-		`One-time payment of ৳${subscriptionPlanConfig.priceBdt.toLocaleString("en-US")} BDT (illustrative price) for ${subscriptionPlanConfig.durationDays} days of structured Career Track preparation access.`,
-		"No automatic renewal or recurring monthly billing. Purchasing a new pass is optional after expiry.",
+		`One-time payment of ৳${subscriptionPlanConfig.priceBdt.toLocaleString("en-US")} BDT for ${subscriptionPlanConfig.durationMonths} months of structured Career Track preparation access.`,
+		"No automatic renewal or recurring monthly billing. Purchasing another pass is optional after expiry.",
 		"Successful payment verification automatically assigns you to an eligible open Batch for your selected Career Track.",
 		`Includes up to ${subscriptionPlanConfig.maxProInterviewsTotal} Professional Mock Interviews (${subscriptionPlanConfig.maxProInterviewsPerWeek} per eligible week, ${subscriptionPlanConfig.interviewDurationMinutes} minutes each). Unused weeks do not carry forward.`,
 		"Purchasing a pass does not automatically unlock Professional Mock Interviews, Readiness Passport, or Verified Jobs — those require meeting independent assessment and eligibility thresholds.",
@@ -57,21 +63,39 @@ export function buildServiceConditions(): string[] {
 }
 
 export function buildRefundPolicyDisclosure(): string {
-	return `Standard refund requests are eligible before completing ${subscriptionPlanConfig.refundCutoffCompletedProInterviews} Professional Mock Interviews under the active 3-Month Pass. Once ${subscriptionPlanConfig.refundCutoffCompletedProInterviews} or more Professional Mock Interviews are completed, standard refunds are unavailable except for verified Pathvani service-delivery failure cases reviewed by Platform Admin.`;
+	return `Refund eligibility and service conditions follow Pathvani's current policy: standard refund requests are reviewed prior to completing ${subscriptionPlanConfig.refundCutoffCompletedProInterviews} Professional Mock Interviews under the active 3-Month Pass, and verified Pathvani service-delivery failures remain eligible for review. Final commercial refund conditions will be confirmed prior to public launch.`;
 }
 
-function generateProviderRef(): string {
-	const ts = Date.now().toString(36).toUpperCase();
-	const rand = Math.random()
-		.toString(16)
-		.slice(2, 8)
-		.toUpperCase()
-		.padEnd(6, "0");
-	return `PVN-${ts}-${rand}`;
+/** Generates a dynamic Pathvani transaction reference in Asia/Dhaka format `PV-YYMMDD-XXXX`. */
+export function generateTransactionId(now: Date = new Date()): string {
+	const dhakaDate = toDhakaDateString(now);
+	const compactDate = `${dhakaDate.slice(2, 4)}${dhakaDate.slice(5, 7)}${dhakaDate.slice(8, 10)}`;
+	const randomDigits = String(1000 + Math.floor(Math.random() * 9000));
+	return `PV-${compactDate}-${randomDigits}`;
 }
 
-function generateSandboxToken(): string {
-	return `sbx_tok_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+function generateGatewaySessionKey(): string {
+	return `sslc_sess_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function generateVerificationToken(): string {
+	return `sslc_val_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function mapChannelToProvider(channel: string | null): PaymentProviderName {
+	if (!channel) return "sslcommerz";
+	const normalized = channel.trim().toLowerCase();
+	if (normalized.includes("bkash")) return "bkash";
+	if (normalized.includes("nagad")) return "nagad";
+	if (
+		normalized.includes("visa") ||
+		normalized.includes("master") ||
+		normalized.includes("amex") ||
+		normalized.includes("card")
+	) {
+		return "card";
+	}
+	return "sslcommerz";
 }
 
 export function evaluateRefundEligibility(
@@ -186,17 +210,9 @@ export function buildEnrollmentSubscriptionStatus(
 				? "active_paid_pass"
 				: "expired_paid_pass";
 
-	const daysRemaining =
-		activePaidPass && enrollment.passExpiresAt
-			? Math.max(
-					0,
-					Math.ceil(
-						(new Date(enrollment.passExpiresAt).getTime() -
-							asOfDate.getTime()) /
-							DAY_MS,
-					),
-				)
-			: 0;
+	const daysRemaining = activePaidPass
+		? computeRemainingDaysInDhaka(enrollment.passExpiresAt, asOfDate)
+		: 0;
 
 	const passPayments = [...record.payments]
 		.filter(
@@ -227,7 +243,11 @@ export function buildEnrollmentSubscriptionStatus(
 
 	return {
 		enrollmentId: enrollment.id,
-		careerTrack: { slug: track.slug, name: track.title },
+		careerTrack: {
+			slug: track.slug,
+			name: track.title,
+			category: track.category,
+		},
 		batch,
 		accessTier: enrollment.accessTier,
 		enrollmentStatus: passExpired ? "expired" : enrollment.status,
@@ -238,7 +258,7 @@ export function buildEnrollmentSubscriptionStatus(
 		passExpiresAt: enrollment.passExpiresAt,
 		daysRemaining,
 		autoRenewal: false,
-		canPurchaseNewPass: !activePaidPass,
+		canPurchaseNewPass: !activePaidPass && !pendingPayment,
 		pendingPayment,
 		professionalInterviewUsage: {
 			completedInCurrentPass: completedInPass,
@@ -270,18 +290,260 @@ export function buildEnrollmentSubscriptionStatus(
 		activePlanOffer: {
 			configId: subscriptionPlanConfig.configId,
 			configVersion: subscriptionPlanConfig.configVersion,
+			planName: subscriptionPlanConfig.planName,
+			durationMonths: subscriptionPlanConfig.durationMonths,
 			durationDays: subscriptionPlanConfig.durationDays,
 			pricePoisha: subscriptionPlanConfig.pricePoisha,
 			priceBdt: formatBdtFromPoisha(subscriptionPlanConfig.pricePoisha),
 			currency: subscriptionPlanConfig.currency,
+			paymentGateway: subscriptionPlanConfig.paymentGateway,
 			isIllustrative: subscriptionPlanConfig.isIllustrative,
+			isTestMode: subscriptionPlanConfig.isTestMode,
 			refundCutoffCompletedProInterviews:
 				subscriptionPlanConfig.refundCutoffCompletedProInterviews,
 		},
 		refundEligibility,
 		latestPassPayment: latestAny,
+		latestCompletedPayment: latestCompleted,
 		serviceConditions: buildServiceConditions(),
 		refundPolicyDisclosure: buildRefundPolicyDisclosure(),
+		devViewHint: record.devFlags.subscriptionViewHint ?? null,
+	};
+}
+
+/**
+ * Internal verified settlement logic shared by `verifyPayment` and `checkPaymentStatus`.
+ * Strictly requires a matching verification token or authoritative server-side check.
+ */
+function settlePaymentRecord(params: {
+	userId: string;
+	record: LearnerRecord;
+	paymentIndex: number;
+	outcome: PaymentVerificationOutcome;
+	paymentChannel?: string | null;
+	failureReason?: string | null;
+	now?: Date;
+}): PaymentSettlementResult {
+	const {
+		userId,
+		record,
+		paymentIndex,
+		outcome,
+		paymentChannel,
+		failureReason,
+		now = new Date(),
+	} = params;
+
+	const payment = record.payments[paymentIndex];
+	if (!payment) {
+		apiFail("PAYMENT_NOT_FOUND", "Payment transaction not found.");
+	}
+	const enrollment = record.enrollment;
+	const nowIso = now.toISOString();
+
+	// Idempotent replay protection: already completed payment returns existing state without duplicating activation or Batch membership
+	if (payment.status === "completed") {
+		const batchView = batchStore.getLearnerBatchView(
+			enrollment?.batchId ?? payment.batchPlacement?.batchId,
+			enrollment?.batchJoinedAt ?? payment.settledAt,
+		);
+		return {
+			payment,
+			alreadySettled: true,
+			outcome: "completed",
+			passActivated: Boolean(enrollment?.accessTier === "paid_pass"),
+			enrollment: enrollment
+				? {
+						id: enrollment.id,
+						accessTier: enrollment.accessTier,
+						status: enrollment.status,
+						passStartedAt: enrollment.passStartedAt,
+						passExpiresAt: enrollment.passExpiresAt,
+						batchId: enrollment.batchId ?? null,
+						mockInterviewUnlocked: Boolean(enrollment.mockInterviewUnlocked),
+						verifiedJobsUnlocked: Boolean(enrollment.verifiedJobsUnlocked),
+					}
+				: null,
+			batchPlacement: batchView
+				? {
+						batch: batchView,
+						autoCreatedBatch: payment.batchPlacement?.autoCreatedBatch ?? false,
+						alreadyPlaced: true,
+					}
+				: null,
+		};
+	}
+
+	// Pending outcome keeps payment pending without activating paid access
+	if (outcome === "pending") {
+		const updatedPayment: SanitizedPaymentRecord = {
+			...payment,
+			updatedAt: nowIso,
+		};
+		const nextPayments = [...record.payments];
+		nextPayments[paymentIndex] = updatedPayment;
+		learnerStore.write(userId, {
+			...record,
+			payments: nextPayments,
+			devFlags: {
+				...record.devFlags,
+				subscriptionViewHint: null,
+			},
+		});
+
+		return {
+			payment: updatedPayment,
+			alreadySettled: false,
+			outcome: "pending",
+			passActivated: false,
+			enrollment: null,
+			batchPlacement: null,
+		};
+	}
+
+	// Failed or cancelled outcome settles transaction as terminal failed without activating pass
+	if (outcome === "failed" || outcome === "cancelled") {
+		const updatedPayment: SanitizedPaymentRecord = {
+			...payment,
+			status: "failed",
+			paymentMethod: null,
+			updatedAt: nowIso,
+			cancelledByUser: outcome === "cancelled",
+			failureReason:
+				failureReason ??
+				(outcome === "cancelled"
+					? "Payment was cancelled on SSLCommerz before completion. No money was charged."
+					: "SSLCommerz could not authorize this payment. No pass was activated."),
+		};
+		const nextPayments = [...record.payments];
+		nextPayments[paymentIndex] = updatedPayment;
+		learnerStore.write(userId, {
+			...record,
+			payments: nextPayments,
+			devFlags: {
+				...record.devFlags,
+				subscriptionViewHint: null,
+			},
+		});
+
+		return {
+			payment: updatedPayment,
+			alreadySettled: false,
+			outcome,
+			passActivated: false,
+			enrollment: null,
+			batchPlacement: null,
+		};
+	}
+
+	// Verified completion path
+	if (payment.status === "failed") {
+		apiFail(
+			"PAYMENT_ALREADY_FAILED",
+			"This payment attempt already ended without settlement. Please start a new payment attempt.",
+		);
+	}
+
+	if (!enrollment || payment.enrollmentId !== enrollment.id) {
+		apiFail(
+			"ENROLLMENT_NOT_LINKED",
+			"Payment record is not linked to an active enrollment.",
+		);
+	}
+
+	if (hasActivePaidPass(enrollment, now)) {
+		apiFail(
+			"ACTIVE_PASS_ALREADY_EXISTS",
+			"This enrollment already has an active 3-Month Pass.",
+		);
+	}
+
+	const track = findTrack(enrollment.careerTrackSlug);
+	const durationMonths =
+		payment.planSnapshot?.durationMonths ??
+		subscriptionPlanConfig.durationMonths;
+	const activatedAt = nowIso;
+	const expiresAt = addCalendarMonthsInDhaka(now, durationMonths);
+
+	// Automatic open Batch assignment (with auto-Batch creation fallback & duplicate protection)
+	const placement = batchStore.placeEnrollmentInOpenBatch({
+		enrollmentId: enrollment.id,
+		careerTrackSlug: track.slug,
+		careerTrackName: track.title,
+		currentBatchId: enrollment.batchId,
+		joinedAt: activatedAt,
+		now,
+	});
+
+	const resolvedChannel =
+		typeof paymentChannel === "string" && paymentChannel.trim().length > 0
+			? paymentChannel.trim()
+			: null;
+
+	const updatedEnrollment: Enrollment = {
+		...enrollment,
+		accessTier: "paid_pass",
+		status: "active",
+		passStartedAt: activatedAt,
+		passExpiresAt: expiresAt,
+		batchId: placement.batch.id,
+		batchJoinedAt: enrollment.batchJoinedAt ?? activatedAt,
+		// Purchasing a pass NEVER automatically unlocks Professional Mock Interviews or Verified Jobs
+		mockInterviewUnlocked: Boolean(enrollment.mockInterviewUnlocked),
+		verifiedJobsUnlocked: Boolean(enrollment.verifiedJobsUnlocked),
+		completedProInterviewsInPass: 0,
+	};
+
+	const settledPayment: SanitizedPaymentRecord = {
+		...payment,
+		status: "completed",
+		provider: mapChannelToProvider(resolvedChannel),
+		paymentGateway: subscriptionPlanConfig.paymentGateway,
+		paymentMethod: resolvedChannel,
+		settledAt: activatedAt,
+		activatedAt,
+		expiresAt,
+		updatedAt: activatedAt,
+		failureReason: null,
+		cancelledByUser: false,
+		batchPlacement: {
+			batchId: placement.batch.id,
+			batchCode: placement.batch.code,
+			batchName: placement.batch.name,
+			autoCreatedBatch: placement.autoCreatedBatch,
+			alreadyPlaced: placement.alreadyPlaced,
+		},
+	};
+
+	const nextPayments = [...record.payments];
+	nextPayments[paymentIndex] = settledPayment;
+
+	learnerStore.write(userId, {
+		...record,
+		enrollment: updatedEnrollment,
+		payments: nextPayments,
+		devFlags: {
+			...record.devFlags,
+			subscriptionViewHint: null,
+		},
+	});
+
+	return {
+		payment: settledPayment,
+		alreadySettled: false,
+		outcome: "completed",
+		passActivated: true,
+		enrollment: {
+			id: updatedEnrollment.id,
+			accessTier: updatedEnrollment.accessTier,
+			status: updatedEnrollment.status,
+			passStartedAt: updatedEnrollment.passStartedAt,
+			passExpiresAt: updatedEnrollment.passExpiresAt,
+			batchId: updatedEnrollment.batchId ?? null,
+			mockInterviewUnlocked: Boolean(updatedEnrollment.mockInterviewUnlocked),
+			verifiedJobsUnlocked: Boolean(updatedEnrollment.verifiedJobsUnlocked),
+		},
+		batchPlacement: placement,
 	};
 }
 
@@ -300,24 +562,26 @@ export const paymentService = {
 				configVersion: subscriptionPlanConfig.configVersion,
 				careerTrackSlug: careerTrackSlug ?? null,
 				planName: subscriptionPlanConfig.planName,
+				durationMonths: subscriptionPlanConfig.durationMonths,
 				durationDays: subscriptionPlanConfig.durationDays,
 				pricePoisha: subscriptionPlanConfig.pricePoisha,
 				priceBdt: formatBdtFromPoisha(subscriptionPlanConfig.pricePoisha),
 				currency: subscriptionPlanConfig.currency,
+				paymentGateway: subscriptionPlanConfig.paymentGateway,
 				autoRenewal: false,
 				isIllustrative: subscriptionPlanConfig.isIllustrative,
+				isTestMode: subscriptionPlanConfig.isTestMode,
 				maxProInterviewsTotal: subscriptionPlanConfig.maxProInterviewsTotal,
 				maxProInterviewsPerWeek: subscriptionPlanConfig.maxProInterviewsPerWeek,
 				interviewDurationMinutes:
 					subscriptionPlanConfig.interviewDurationMinutes,
 				refundCutoffCompletedProInterviews:
 					subscriptionPlanConfig.refundCutoffCompletedProInterviews,
-				supportedProviders: subscriptionPlanConfig.supportedProviders,
 				serviceConditions: buildServiceConditions(),
 				refundPolicyDisclosure: buildRefundPolicyDisclosure(),
 			}),
 			"Active 3-Month Pass plan and terms fetched successfully.",
-			200,
+			180,
 		);
 	},
 
@@ -336,7 +600,7 @@ export const paymentService = {
 				return status;
 			},
 			"Enrollment subscription status fetched successfully.",
-			220,
+			180,
 		);
 	},
 
@@ -357,7 +621,7 @@ export const paymentService = {
 				if (!input.acknowledgedTerms) {
 					apiFail(
 						"TERMS_NOT_ACKNOWLEDGED",
-						"You must acknowledge the 3-Month Pass service conditions and refund policy before checkout.",
+						"You must accept the Terms & Conditions before continuing to SSLCommerz.",
 					);
 				}
 
@@ -365,42 +629,53 @@ export const paymentService = {
 				if (hasActivePaidPass(enrollment, now)) {
 					apiFail(
 						"ACTIVE_PASS_ALREADY_EXISTS",
-						"This enrollment already has an active 3-Month Pass. Passes do not auto-renew; manage your pass from Account and Pass.",
+						"This enrollment already has an active 3-Month Pass. Additional purchases are disabled while active.",
 					);
 				}
 
 				const track = findTrack(enrollment.careerTrackSlug);
 				const planSnapshot = buildPassPlanSnapshot();
 
-				// Idempotent checkout reuse within reuse window
-				if (input.idempotencyKey) {
-					const reusable = record.payments.find(
-						(row) =>
-							row.enrollmentId === enrollment.id &&
-							row.paymentType === "pass_purchase" &&
-							row.status === "pending" &&
-							row.idempotencyKey === input.idempotencyKey &&
-							row.provider === input.provider &&
-							now.getTime() - new Date(row.createdAt).getTime() <=
-								subscriptionPlanConfig.idempotencyReuseWindowMs,
-					);
-					if (reusable) {
+				// Check for any existing unresolved pending transaction for this enrollment
+				const existingPending = record.payments.find(
+					(row) =>
+						row.enrollmentId === enrollment.id &&
+						row.paymentType === "pass_purchase" &&
+						row.status === "pending",
+				);
+
+				if (existingPending) {
+					const sameIdempotencyKey =
+						Boolean(input.idempotencyKey) &&
+						existingPending.idempotencyKey === input.idempotencyKey &&
+						now.getTime() - new Date(existingPending.createdAt).getTime() <=
+							subscriptionPlanConfig.idempotencyReuseWindowMs;
+
+					if (sameIdempotencyKey) {
+						const sessionKey =
+							existingPending.gatewaySessionKey ?? generateGatewaySessionKey();
+						const verificationToken =
+							existingPending.sandboxVerificationToken ??
+							generateVerificationToken();
 						return {
-							payment: reusable,
+							payment: existingPending,
 							checkout: {
-								gatewayDriver: "sandbox",
+								gatewayDriver: "sslcommerz",
+								paymentGateway: subscriptionPlanConfig.paymentGateway,
 								environment: "sandbox",
-								providerRef: reusable.providerRef,
-								amountPoisha: reusable.amountPoisha,
-								amountBdt: reusable.amountBdt,
+								gatewaySessionKey: sessionKey,
+								gatewayUrl: `/learner/subscription?session=${encodeURIComponent(sessionKey)}`,
+								providerRef: existingPending.providerRef,
+								amountPoisha: existingPending.amountPoisha,
+								amountBdt: existingPending.amountBdt,
 								currency: "BDT",
 								reusedExistingPending: true,
-								sandboxVerificationToken:
-									reusable.sandboxVerificationToken ?? generateSandboxToken(),
+								verificationToken,
 							},
 							planTerms: {
 								configId: planSnapshot.configId,
 								configVersion: planSnapshot.configVersion,
+								durationMonths: planSnapshot.durationMonths,
 								durationDays: planSnapshot.durationDays,
 								autoRenewal: false,
 								isIllustrative: planSnapshot.isIllustrative,
@@ -410,58 +685,81 @@ export const paymentService = {
 							},
 						};
 					}
+
+					apiFail(
+						"PENDING_PAYMENT_EXISTS",
+						`Transaction ${existingPending.providerRef} is still awaiting verification. Check its status before starting another payment attempt.`,
+					);
 				}
 
 				const nowIso = now.toISOString();
-				const providerRef = generateProviderRef();
-				const sandboxVerificationToken = generateSandboxToken();
+				const providerRef = generateTransactionId(now);
+				const gatewaySessionKey = generateGatewaySessionKey();
+				const verificationToken = generateVerificationToken();
 
 				const newPayment: SanitizedPaymentRecord = {
 					id: `pay_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
 					userId: user.id,
 					enrollmentId: enrollment.id,
 					paymentType: "pass_purchase",
-					provider: input.provider,
+					provider: "sslcommerz",
+					paymentGateway: subscriptionPlanConfig.paymentGateway,
+					paymentMethod: null,
 					providerRef,
 					amountPoisha: planSnapshot.pricePoisha,
 					amountBdt: formatBdtFromPoisha(planSnapshot.pricePoisha),
 					currency: "BDT",
 					status: "pending",
 					settledAt: null,
+					activatedAt: null,
+					expiresAt: null,
 					createdAt: nowIso,
 					updatedAt: nowIso,
-					gatewayDriver: "sandbox",
+					gatewayDriver: "sslcommerz",
+					gatewaySessionKey,
 					idempotencyKey: input.idempotencyKey,
 					acknowledgedTermsAt: nowIso,
-					sandboxVerificationToken,
+					sandboxVerificationToken: verificationToken,
 					planSnapshot,
 					batchPlacement: null,
 					refundRequest: null,
 					failureReason: null,
 					cancelledByUser: false,
-					careerTrack: { slug: track.slug, name: track.title },
+					careerTrack: {
+						slug: track.slug,
+						name: track.title,
+						category: track.category,
+					},
 				};
 
 				learnerStore.write(user.id, {
 					...record,
 					payments: [newPayment, ...record.payments],
+					devFlags: {
+						...record.devFlags,
+						subscriptionViewHint: null,
+					},
 				});
 
 				return {
 					payment: newPayment,
 					checkout: {
-						gatewayDriver: "sandbox",
+						gatewayDriver: "sslcommerz",
+						paymentGateway: subscriptionPlanConfig.paymentGateway,
 						environment: "sandbox",
+						gatewaySessionKey,
+						gatewayUrl: `/learner/subscription?session=${encodeURIComponent(gatewaySessionKey)}`,
 						providerRef: newPayment.providerRef,
 						amountPoisha: newPayment.amountPoisha,
 						amountBdt: newPayment.amountBdt,
 						currency: "BDT",
 						reusedExistingPending: false,
-						sandboxVerificationToken,
+						verificationToken,
 					},
 					planTerms: {
 						configId: planSnapshot.configId,
 						configVersion: planSnapshot.configVersion,
+						durationMonths: planSnapshot.durationMonths,
 						durationDays: planSnapshot.durationDays,
 						autoRenewal: false,
 						isIllustrative: planSnapshot.isIllustrative,
@@ -471,8 +769,83 @@ export const paymentService = {
 					},
 				};
 			},
-			"3-Month Pass checkout initiated.",
-			400,
+			"SSLCommerz checkout session initialized.",
+			260,
+		);
+	},
+
+	/**
+	 * Mock-only simulation of the SSLCommerz hosted checkout handoff and gateway return.
+	 * Never activates paid access; only returns a simulated gateway callback payload to verify.
+	 */
+	simulateGatewayHandoff(paymentId: string) {
+		return mockApi(
+			(): GatewayHandoffResult => {
+				const user = requireLearnerSession();
+				const record = learnerStore.read(user.id);
+				const payment = record.payments.find((p) => p.id === paymentId);
+				if (!payment) {
+					apiFail("PAYMENT_NOT_FOUND", "Payment transaction not found.");
+				}
+				if (payment.userId !== user.id) {
+					apiFail(
+						"PAYMENT_ACCESS_DENIED",
+						"You do not have permission to continue this checkout session.",
+					);
+				}
+				if (payment.status !== "pending") {
+					apiFail(
+						"PAYMENT_SESSION_CLOSED",
+						"This payment session has already reached a final status.",
+					);
+				}
+
+				const configuredOutcome =
+					record.devFlags.nextPaymentOutcome ?? "completed";
+				const configuredChannel =
+					"mockPaymentChannel" in record.devFlags
+						? (record.devFlags.mockPaymentChannel ?? null)
+						: "bKash";
+
+				// Single-shot simulation outcomes reset back to default after firing so deliberate retries succeed cleanly
+				if (configuredOutcome !== "completed") {
+					learnerStore.write(user.id, {
+						...record,
+						devFlags: {
+							...record.devFlags,
+							nextPaymentOutcome: "completed",
+						},
+					});
+				}
+
+				if (configuredOutcome === "network_timeout") {
+					apiFail(
+						"GATEWAY_TIMEOUT",
+						"Connection to SSLCommerz timed out before confirmation returned. Your transaction is preserved as pending verification.",
+					);
+				}
+
+				const failureReason =
+					configuredOutcome === "failed"
+						? "Payment authorization was declined by the payment provider. No money was charged."
+						: configuredOutcome === "cancelled"
+							? "You cancelled the checkout session on SSLCommerz before completing payment."
+							: null;
+
+				return {
+					paymentId: payment.id,
+					providerRef: payment.providerRef,
+					gatewaySessionKey:
+						payment.gatewaySessionKey ?? generateGatewaySessionKey(),
+					outcome: configuredOutcome,
+					validationToken: payment.sandboxVerificationToken ?? "",
+					paymentChannel:
+						configuredOutcome === "completed" ? configuredChannel : null,
+					failureReason,
+				};
+			},
+			"Simulated SSLCommerz gateway return received.",
+			550,
 		);
 	},
 
@@ -488,7 +861,10 @@ export const paymentService = {
 					apiFail("PAYMENT_NOT_FOUND", "Payment transaction not found.");
 				}
 
-				const payment = record.payments[paymentIndex]!;
+				const payment = record.payments[paymentIndex];
+				if (!payment) {
+					apiFail("PAYMENT_NOT_FOUND", "Payment transaction not found.");
+				}
 				if (payment.userId !== user.id) {
 					apiFail(
 						"PAYMENT_ACCESS_DENIED",
@@ -510,210 +886,119 @@ export const paymentService = {
 					);
 				}
 
-				const enrollment = record.enrollment;
-
-				// Idempotent replay protection: already completed payment returns existing state without duplicating activation or Batch membership
+				// Idempotent replay protection before checking token on already-completed record
 				if (payment.status === "completed") {
-					const batchView = batchStore.getLearnerBatchView(
-						enrollment?.batchId ?? payment.batchPlacement?.batchId,
-						enrollment?.batchJoinedAt ?? payment.settledAt,
+					return settlePaymentRecord({
+						userId: user.id,
+						record,
+						paymentIndex,
+						outcome: "completed",
+					});
+				}
+
+				// Strict verification gate: unverified return / missing or mismatched token NEVER activates paid access
+				const suppliedToken = input.validationToken ?? input.sandboxToken;
+				if (
+					!payment.sandboxVerificationToken ||
+					!suppliedToken ||
+					suppliedToken !== payment.sandboxVerificationToken
+				) {
+					apiFail(
+						"INVALID_VERIFICATION_TOKEN",
+						"Unverified payment return cannot activate your 3-Month Pass. Please check your transaction status.",
 					);
+				}
+
+				const outcome: PaymentVerificationOutcome = input.outcome ?? "pending";
+				return settlePaymentRecord({
+					userId: user.id,
+					record,
+					paymentIndex,
+					outcome,
+					paymentChannel: input.paymentChannel,
+				});
+			},
+			"Payment verification completed.",
+			420,
+		);
+	},
+
+	/**
+	 * Reconciles the persisted status of an existing transaction without creating a new attempt.
+	 * Safe across browser refreshes and transient network errors.
+	 */
+	checkPaymentStatus(paymentId: string) {
+		return mockApi(
+			(): PaymentSettlementResult => {
+				const user = requireLearnerSession();
+				const record = learnerStore.read(user.id);
+				const paymentIndex = record.payments.findIndex(
+					(p) => p.id === paymentId,
+				);
+				if (paymentIndex === -1) {
+					apiFail("PAYMENT_NOT_FOUND", "Payment transaction not found.");
+				}
+
+				const payment = record.payments[paymentIndex];
+				if (!payment) {
+					apiFail("PAYMENT_NOT_FOUND", "Payment transaction not found.");
+				}
+				if (payment.userId !== user.id) {
+					apiFail(
+						"PAYMENT_ACCESS_DENIED",
+						"You do not have permission to inspect this payment.",
+					);
+				}
+
+				if (record.devFlags.failNextStatusCheck) {
+					learnerStore.write(user.id, {
+						...record,
+						devFlags: { ...record.devFlags, failNextStatusCheck: false },
+					});
+					apiFail(
+						"PAYMENT_STATUS_CHECK_FAILED",
+						"Could not reach SSLCommerz verification right now. Your pending transaction is safely preserved — please try again.",
+					);
+				}
+
+				if (payment.status === "completed") {
+					return settlePaymentRecord({
+						userId: user.id,
+						record,
+						paymentIndex,
+						outcome: "completed",
+					});
+				}
+
+				if (payment.status === "failed") {
 					return {
 						payment,
 						alreadySettled: true,
-						outcome: "completed",
-						passActivated: Boolean(enrollment?.accessTier === "paid_pass"),
-						enrollment: enrollment
-							? {
-									id: enrollment.id,
-									accessTier: enrollment.accessTier,
-									status: enrollment.status,
-									passStartedAt: enrollment.passStartedAt,
-									passExpiresAt: enrollment.passExpiresAt,
-									batchId: enrollment.batchId ?? null,
-									mockInterviewUnlocked: Boolean(
-										enrollment.mockInterviewUnlocked,
-									),
-									verifiedJobsUnlocked: Boolean(
-										enrollment.verifiedJobsUnlocked,
-									),
-								}
-							: null,
-						batchPlacement: batchView
-							? {
-									batch: batchView,
-									autoCreatedBatch:
-										payment.batchPlacement?.autoCreatedBatch ?? false,
-									alreadyPlaced: true,
-								}
-							: null,
-					};
-				}
-
-				if (
-					input.sandboxToken &&
-					payment.sandboxVerificationToken &&
-					input.sandboxToken !== payment.sandboxVerificationToken
-				) {
-					apiFail(
-						"INVALID_SANDBOX_TOKEN",
-						"Sandbox verification token does not match this checkout session.",
-					);
-				}
-
-				const now = new Date();
-				const nowIso = now.toISOString();
-
-				// Pending outcome keeps payment pending without activating paid access
-				if (input.outcome === "pending") {
-					const updatedPayment: SanitizedPaymentRecord = {
-						...payment,
-						updatedAt: nowIso,
-					};
-					const nextPayments = [...record.payments];
-					nextPayments[paymentIndex] = updatedPayment;
-					learnerStore.write(user.id, { ...record, payments: nextPayments });
-
-					return {
-						payment: updatedPayment,
-						alreadySettled: false,
-						outcome: "pending",
+						outcome: payment.cancelledByUser ? "cancelled" : "failed",
 						passActivated: false,
 						enrollment: null,
 						batchPlacement: null,
 					};
 				}
 
-				// Failed or cancelled outcome settles transaction as failed without activating pass
-				if (input.outcome === "failed" || input.outcome === "cancelled") {
-					const updatedPayment: SanitizedPaymentRecord = {
-						...payment,
-						status: "failed",
-						updatedAt: nowIso,
-						cancelledByUser: input.outcome === "cancelled",
-						failureReason:
-							input.outcome === "cancelled"
-								? "Sandbox payment was cancelled before completion."
-								: "Sandbox payment authorization failed. No pass was activated.",
-					};
-					const nextPayments = [...record.payments];
-					nextPayments[paymentIndex] = updatedPayment;
-					learnerStore.write(user.id, { ...record, payments: nextPayments });
+				const resolutionOutcome =
+					record.devFlags.pendingResolutionOutcome ?? "pending";
+				const resolvedChannel =
+					"mockPaymentChannel" in record.devFlags
+						? (record.devFlags.mockPaymentChannel ?? null)
+						: "bKash";
 
-					return {
-						payment: updatedPayment,
-						alreadySettled: false,
-						outcome: input.outcome,
-						passActivated: false,
-						enrollment: null,
-						batchPlacement: null,
-					};
-				}
-
-				// Verified completion path
-				if (payment.status === "failed") {
-					apiFail(
-						"PAYMENT_ALREADY_FAILED",
-						"This payment attempt already failed. Please start a new checkout.",
-					);
-				}
-
-				if (!enrollment || payment.enrollmentId !== enrollment.id) {
-					apiFail(
-						"ENROLLMENT_NOT_LINKED",
-						"Payment record is not linked to an active enrollment.",
-					);
-				}
-
-				if (hasActivePaidPass(enrollment, now)) {
-					apiFail(
-						"ACTIVE_PASS_ALREADY_EXISTS",
-						"This enrollment already has an active 3-Month Pass.",
-					);
-				}
-
-				const track = findTrack(enrollment.careerTrackSlug);
-				const durationDays =
-					payment.planSnapshot?.durationDays ??
-					subscriptionPlanConfig.durationDays;
-				const passStartedAt = nowIso;
-				const passExpiresAt = new Date(
-					now.getTime() + durationDays * DAY_MS,
-				).toISOString();
-
-				// Automatic open Batch assignment (with auto-Batch creation fallback & duplicate protection)
-				const placement = batchStore.placeEnrollmentInOpenBatch({
-					enrollmentId: enrollment.id,
-					careerTrackSlug: track.slug,
-					careerTrackName: track.title,
-					currentBatchId: enrollment.batchId,
-					joinedAt: nowIso,
-					now,
+				return settlePaymentRecord({
+					userId: user.id,
+					record,
+					paymentIndex,
+					outcome: resolutionOutcome,
+					paymentChannel:
+						resolutionOutcome === "completed" ? resolvedChannel : null,
 				});
-
-				const updatedEnrollment: Enrollment = {
-					...enrollment,
-					accessTier: "paid_pass",
-					status: "active",
-					passStartedAt,
-					passExpiresAt,
-					batchId: placement.batch.id,
-					batchJoinedAt: enrollment.batchJoinedAt ?? nowIso,
-					// Purchasing a pass NEVER automatically unlocks professional interviews or Verified Jobs
-					mockInterviewUnlocked: Boolean(enrollment.mockInterviewUnlocked),
-					verifiedJobsUnlocked: Boolean(enrollment.verifiedJobsUnlocked),
-					completedProInterviewsInPass: 0,
-				};
-
-				const settledPayment: SanitizedPaymentRecord = {
-					...payment,
-					status: "completed",
-					settledAt: nowIso,
-					updatedAt: nowIso,
-					failureReason: null,
-					cancelledByUser: false,
-					batchPlacement: {
-						batchId: placement.batch.id,
-						batchCode: placement.batch.code,
-						batchName: placement.batch.name,
-						autoCreatedBatch: placement.autoCreatedBatch,
-						alreadyPlaced: placement.alreadyPlaced,
-					},
-				};
-
-				const nextPayments = [...record.payments];
-				nextPayments[paymentIndex] = settledPayment;
-
-				learnerStore.write(user.id, {
-					...record,
-					enrollment: updatedEnrollment,
-					payments: nextPayments,
-				});
-
-				return {
-					payment: settledPayment,
-					alreadySettled: false,
-					outcome: "completed",
-					passActivated: true,
-					enrollment: {
-						id: updatedEnrollment.id,
-						accessTier: updatedEnrollment.accessTier,
-						status: updatedEnrollment.status,
-						passStartedAt: updatedEnrollment.passStartedAt,
-						passExpiresAt: updatedEnrollment.passExpiresAt,
-						batchId: updatedEnrollment.batchId ?? null,
-						mockInterviewUnlocked: Boolean(
-							updatedEnrollment.mockInterviewUnlocked,
-						),
-						verifiedJobsUnlocked: Boolean(
-							updatedEnrollment.verifiedJobsUnlocked,
-						),
-					},
-					batchPlacement: placement,
-				};
 			},
-			"Payment verification completed.",
-			500,
+			"Payment status checked.",
+			380,
 		);
 	},
 
@@ -750,7 +1035,7 @@ export const paymentService = {
 				};
 			},
 			"Payment history fetched successfully.",
-			260,
+			220,
 		);
 	},
 
@@ -770,7 +1055,7 @@ export const paymentService = {
 				return { payment, refundEligibility };
 			},
 			"Payment details fetched successfully.",
-			200,
+			180,
 		);
 	},
 
@@ -783,7 +1068,10 @@ export const paymentService = {
 				if (idx === -1) {
 					apiFail("PAYMENT_NOT_FOUND", "Payment transaction not found.");
 				}
-				const payment = record.payments[idx]!;
+				const payment = record.payments[idx];
+				if (!payment) {
+					apiFail("PAYMENT_NOT_FOUND", "Payment transaction not found.");
+				}
 				if (payment.paymentType !== "pass_purchase") {
 					apiFail(
 						"PAYMENT_NOT_REFUNDABLE",
@@ -860,7 +1148,7 @@ export const paymentService = {
 				};
 			},
 			"Refund request submitted for Platform Admin review.",
-			400,
+			320,
 		);
 	},
 
@@ -877,7 +1165,7 @@ export const paymentService = {
 				);
 			},
 			"Batch membership fetched successfully.",
-			200,
+			180,
 		);
 	},
 };

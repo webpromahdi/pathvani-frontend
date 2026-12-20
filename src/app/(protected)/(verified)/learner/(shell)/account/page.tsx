@@ -1,10 +1,6 @@
-import type { Metadata } from "next";
-import AccountSubscriptionView from "@/features/learner/subscription/screens/AccountSubscriptionScreen";
+import { redirect } from "next/navigation";
+import { LEARNER_ROUTES } from "@/config/routes";
 
-export const metadata: Metadata = {
-	title: "Account and Pass",
-};
-
-export default function LearnerAccountPage() {
-	return <AccountSubscriptionView />;
+export default function LearnerAccountRedirectPage() {
+	redirect(LEARNER_ROUTES.subscription);
 }

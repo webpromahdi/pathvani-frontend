@@ -26,12 +26,10 @@ export const LEARNER_ROUTES = {
 	readiness: "/learner/readiness",
 	readinessLedger: "/learner/readiness/ledger",
 	achievements: "/learner/achievements",
+	subscription: "/learner/subscription",
 	account: "/learner/account",
 	accountPayments: "/learner/account/payments",
 	accountBatch: "/learner/account/batch",
-	checkout: "/learner/checkout",
-	checkoutPayment: "/learner/checkout/payment",
-	checkoutStatus: "/learner/checkout/status",
 	settings: "/learner/settings",
 } as const;
 

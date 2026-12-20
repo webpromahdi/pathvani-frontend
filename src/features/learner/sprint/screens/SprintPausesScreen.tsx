@@ -635,8 +635,8 @@ export default function SprintPausesView() {
 								</div>
 							</div>
 							<Button asChild size="lg" className="w-fit">
-								<AppLink href={LEARNER_ROUTES.checkout}>
-									Go to 3-Month Pass Checkout
+								<AppLink href={LEARNER_ROUTES.subscription}>
+									Go to Subscription
 								</AppLink>
 							</Button>
 						</div>

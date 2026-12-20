@@ -33,7 +33,7 @@ Authentication always uses the real Pathvani backend (`NEXT_PUBLIC_API_URL` / `A
 - **Learner Onboarding, Diagnostics & Workspace (Mock-Backed via `NEXT_PUBLIC_API_MODE=mock`)**:
   - Track selection, Intake profile, CV upload (`/learner/onboarding/*`); Skill Test player & AI Skill-Gap Report (`/learner/diagnose`, `/diagnose/assessment`, `/diagnose/report`).
   - Overview (`/learner`), My Career Track (`/learner/career-track`), Settings (`/learner/settings`).
-  - Subscription Checkout, Sandbox Payment, Payment Verification Status (`/learner/checkout/*`); Account & Pass, Payment History & Refund Requests, My Batch (`/learner/account/*`).
+  - Subscription & SSLCommerz Mock Payment Flow (`/learner/subscription` — unified checkout, inline processing/pending/failed/cancelled states, payment success, active & expired subscription), Payment History & Refund Requests (`/learner/account/payments`), My Batch (`/learner/account/batch`). `/learner/account` redirects to `/learner/subscription`.
   - Weekly Sprint Planner, Schedule & Pace, Rest Days & Pauses (`/learner/sprint/*`).
   - Career Quest Overview, Skill/Chapter Pathways, unified 5-stage Mission Player (`/learner/career-quest/missions/[missionId]`), Daily Quest, Targeted Review Queue (`/learner/career-quest/*`).
   - Skill Map (`/learner/skill-map`), Readiness Score & Append-Only Score Ledger (`/learner/readiness/*`), Achievements & Career Road (`/learner/achievements`).
@@ -50,8 +50,8 @@ Authentication always uses the real Pathvani backend (`NEXT_PUBLIC_API_URL` / `A
 ## 2. Non-Negotiable Domain Rules
 
 - **Learner Stages (`src/lib/learner-stage.ts`)**: Always derive stage via `deriveLearnerStage` (`select_track` → `profile` → `cv` → `diagnostic_ready` → `diagnostic_in_progress` → `diagnosed` → `paid_new` → `paid_active` → `paid_expired`).
-- **Free vs 3-Month Pass**: Free tier includes 1 Skill Test, 1 Skill-Gap Report, and read-only Skill Map. The 3-Month Pass is a one-time, non-auto-renewing 90-day pass (`pricePoisha: 299900` / illustrative ৳2,999 BDT in mock config), up to 13 pro interviews (max 1/week, 10 min), with refund eligibility only below 3 completed pro interviews.
-- **Verification-Gated Activation**: Navigating/redirecting from sandbox payment must **never** activate `paid_pass`. Only `paymentClient.verifyPayment` settles payment, activates the pass, and places the learner in a Batch (`defaultCapacity: 60`, auto-creating overflow batches). Repeated verify/submit calls must be idempotent.
+- **Free vs 3-Month Pass**: Free tier includes 1 Skill Test, 1 Skill-Gap Report, and read-only Skill Map. The 3-Month Pass is a one-time, non-auto-renewing 3-month pass (`pricePoisha: 149900` / configurable mock price ৳1,499 BDT in `src/mocks/config/policy-defaults.ts`, SSLCommerz Hosted Checkout), up to 13 pro interviews (max 1/week, 10 min), with refund eligibility only below 3 completed pro interviews.
+- **Verification-Gated Activation**: Simulated SSLCommerz handoff, URL params, or redirects must **never** activate `paid_pass`. Only `paymentClient.verifyPayment` (with matching transaction reference & validation token) or authoritative `paymentClient.checkPaymentStatus` settles payment, activates the pass (`+3 calendar months` in `Asia/Dhaka`), and places the learner in a Batch (`defaultCapacity: 60`, auto-creating overflow batches). Repeated verify/submit calls must be idempotent.
 - **Asia/Dhaka Dates (`src/lib/dhaka-date.ts`)**: All Sprint weeks (Monday–Sunday, anchored to `passStartedAt ?? enrolledAt`), Daily Quests, and daily XP caps MUST use `src/lib/dhaka-date.ts` helpers — never browser-local timezone date math.
 - **Sprint & Pauses**: Limits are configured in `src/mocks/config/policy-defaults.ts` (2 self-rest days/week, 14 exam days/pass, 7 holiday days/pass; >7 consecutive days require admin approval). Extended pause requests start as `open` (Pending) and never exclude Consistency or suspend freshness decay until approved. Pauses never extend pass expiry.
 - **Career Quest & Scoring Integrity**:
@@ -197,7 +197,7 @@ npm run typecheck   # tsc --noEmit
 npm test            # Node v24+ native TS test runner via scripts/ts-alias-loader.mjs
 npm run build       # Full Next.js production build (catches cacheComponents / Suspense errors)
 ```
-- `npm test` runs `src/mocks/__tests__/phase4-regression.test.ts` and `src/api/__tests__/auth-integration.test.ts`. When adding new test files, update the `test` script in `package.json`.
+- `npm test` runs `src/mocks/__tests__/phase4-regression.test.ts`, `src/mocks/__tests__/sslcommerz-subscription.test.ts`, and `src/api/__tests__/auth-integration.test.ts`. When adding new test files, update the `test` script in `package.json`.
 
 ### Common Pitfalls
 - Importing `@/mocks/*` in features/components/pages (blocked by Biome `noRestrictedImports`).

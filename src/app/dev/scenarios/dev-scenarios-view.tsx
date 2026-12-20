@@ -1,11 +1,15 @@
 "use client";
 
-import { FlaskConicalIcon } from "lucide-react";
+import { FlaskConicalIcon, RotateCcwIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import type { LearnerScenario } from "@/api/contracts/learner/learner";
 import type { ScoringWeightMode } from "@/api/contracts/learner/scoring";
+import type {
+	MockCheckoutOutcome,
+	PaymentVerificationOutcome,
+} from "@/api/contracts/learner/subscription";
 import { getErrorMessage } from "@/api/errors";
 import AppLink from "@/components/shared/AppLink";
 import BrandLogo from "@/components/shared/BrandLogo";
@@ -20,23 +24,33 @@ import {
 } from "@/features/learner/scoring/hooks/use-scoring";
 import {
 	useApplyScenario,
+	useResetScenario,
 	useSetFailNextPaymentHistory,
 	useSetFailNextSubmission,
+	useSetPaymentSimulationOptions,
 } from "@/features/learner/shared/hooks/use-learner-mutations";
 import { useLearnerJourney } from "@/features/learner/shared/hooks/use-learner-queries";
 import {
 	SCORING_WEIGHT_PRESETS,
 	scoringConfig,
+	subscriptionPlanConfig,
 } from "@/mocks/config/policy-defaults";
 import { careerTracks } from "@/mocks/data/career-tracks";
 import { scenarioDescriptions } from "@/mocks/data/learner-scenarios";
 
 const DESTINATION_BY_SCENARIO: Partial<Record<LearnerScenario, string>> = {
 	diagnosed_free: LEARNER_ROUTES.careerTrack,
-	payment_pending: LEARNER_ROUTES.accountPayments,
-	payment_failed: LEARNER_ROUTES.accountPayments,
-	payment_cancelled: LEARNER_ROUTES.accountPayments,
+	subscription_checkout: LEARNER_ROUTES.subscription,
+	payment_processing: LEARNER_ROUTES.subscription,
+	payment_pending: LEARNER_ROUTES.subscription,
+	payment_pending_resolved: LEARNER_ROUTES.subscription,
+	payment_failed: LEARNER_ROUTES.subscription,
+	payment_cancelled: LEARNER_ROUTES.subscription,
+	payment_verified_success: LEARNER_ROUTES.subscription,
+	paid_new: LEARNER_ROUTES.subscription,
+	paid: LEARNER_ROUTES.subscription,
 	paid_pauses: LEARNER_ROUTES.sprintPauses,
+	paid_expired: LEARNER_ROUTES.subscription,
 	quest_in_progress: LEARNER_ROUTES.careerQuest,
 	quest_draft: LEARNER_ROUTES.careerQuest,
 	quest_assisted: LEARNER_ROUTES.careerQuest,
@@ -50,18 +64,60 @@ const DESTINATION_BY_SCENARIO: Partial<Record<LearnerScenario, string>> = {
 	readiness_finalized: LEARNER_ROUTES.readiness,
 };
 
+const NEXT_OUTCOME_OPTIONS: Array<{
+	value: MockCheckoutOutcome;
+	label: string;
+}> = [
+	{ value: "completed", label: "Verified success (default)" },
+	{ value: "pending", label: "Pending verification" },
+	{ value: "failed", label: "Failed payment" },
+	{ value: "cancelled", label: "Cancelled payment" },
+	{ value: "network_timeout", label: "Network timeout (preserves pending)" },
+];
+
+const CHANNEL_OPTIONS: Array<{ value: string; label: string }> = [
+	...subscriptionPlanConfig.mockGatewayChannels.map((channel) => ({
+		value: channel,
+		label: `${channel} via SSLCommerz`,
+	})),
+	{ value: "__none__", label: "Channel unavailable (fallback: SSLCommerz)" },
+];
+
+const PENDING_RESOLUTION_OPTIONS: Array<{
+	value: PaymentVerificationOutcome;
+	label: string;
+}> = [
+	{ value: "pending", label: "Stay pending" },
+	{ value: "completed", label: "Resolve as verified success" },
+	{ value: "failed", label: "Resolve as failed" },
+	{ value: "cancelled", label: "Resolve as cancelled" },
+];
+
 /** DEVELOPMENT ONLY. Not linked from product navigation. */
 export default function DevScenariosView() {
 	const router = useRouter();
 	const apply = useApplyScenario();
+	const reset = useResetScenario();
+	const setPaymentSim = useSetPaymentSimulationOptions();
 	const setFailSubmission = useSetFailNextSubmission();
 	const setFailPaymentHistory = useSetFailNextPaymentHistory();
 	const journey = useLearnerJourney();
 	const setScoringMode = useSetScoringConfigMode();
 	const readiness = useReadinessSummary(5, Boolean(journey.data?.enrollment));
-	const [track, setTrack] = useState(careerTracks[0]?.slug ?? "");
+
+	const defaultTrackSlug =
+		careerTracks.find((item) => item.slug === "backend-developer")?.slug ??
+		careerTracks[0]?.slug ??
+		"";
+	const [track, setTrack] = useState(defaultTrackSlug);
 	const [failNextSubmission, setFailNextSubmissionState] = useState(false);
 	const [failNextPayments, setFailNextPaymentsState] = useState(false);
+	const [failNextStatusCheck, setFailNextStatusCheckState] = useState(false);
+	const [nextOutcome, setNextOutcome] =
+		useState<MockCheckoutOutcome>("completed");
+	const [mockChannel, setMockChannel] = useState<string>("bKash");
+	const [pendingResolution, setPendingResolution] =
+		useState<PaymentVerificationOutcome>("pending");
 
 	const activeScoringMode: ScoringWeightMode =
 		readiness.data?.config.mode ?? "pre_peer_60_0_40";
@@ -95,6 +151,22 @@ export default function DevScenariosView() {
 			},
 		);
 
+	const onReset = () =>
+		reset.mutate(track, {
+			onSuccess: () => {
+				setNextOutcome("completed");
+				setMockChannel("bKash");
+				setPendingResolution("pending");
+				setFailNextStatusCheckState(false);
+				setFailNextSubmissionState(false);
+				setFailNextPaymentsState(false);
+				toast.success(
+					"Mock subscription and payment state reset to diagnosed free learner.",
+				);
+			},
+			onError: (error) => toast.error(getErrorMessage(error)),
+		});
+
 	return (
 		<div className="min-h-svh bg-surface">
 			<header className="border-b bg-background">
@@ -121,12 +193,24 @@ export default function DevScenariosView() {
 					<p>
 						<strong className="font-semibold">Development only.</strong>{" "}
 						Rewrites the signed-in learner&apos;s isolated mock data to a known
-						state for testing. Mock eligibility and payment controls are
-						prototype behavior only, not production security.
+						state for testing. Mock eligibility and SSLCommerz simulation
+						controls stay strictly outside learner-facing screens.
 					</p>
 				</div>
 
-				<h1 className="text-page font-semibold">Learner scenarios</h1>
+				<div className="flex flex-wrap items-center justify-between gap-4">
+					<h1 className="text-page font-semibold">Learner scenarios</h1>
+					<Button
+						type="button"
+						variant="outline"
+						size="lg"
+						disabled={reset.isPending || apply.isPending}
+						onClick={onReset}
+					>
+						<RotateCcwIcon data-icon="inline-start" aria-hidden="true" />
+						{reset.isPending ? "Resetting..." : "Reset Mock State"}
+					</Button>
+				</div>
 
 				<section aria-labelledby="track-title" className="flex flex-col gap-3">
 					<h2 id="track-title" className="text-base font-semibold">
@@ -146,6 +230,210 @@ export default function DevScenariosView() {
 							</div>
 						))}
 					</RadioGroup>
+				</section>
+
+				<section
+					aria-labelledby="phase3-scenario-title"
+					className="flex flex-col gap-3"
+				>
+					<h2 id="phase3-scenario-title" className="text-base font-semibold">
+						Subscription, SSLCommerz Payments, Batches &amp; Sprint
+					</h2>
+					<ul className="divide-y border bg-background">
+						{phase3Scenarios.map((scenario) => (
+							<li
+								key={scenario}
+								className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+							>
+								<div>
+									<p className="text-sm font-medium text-foreground">
+										{scenarioDescriptions[scenario].label}
+									</p>
+									<p className="text-[13px] text-muted-foreground">
+										{scenarioDescriptions[scenario].description}
+									</p>
+								</div>
+								<div className="flex shrink-0 gap-2">
+									<Button
+										variant="outline"
+										size="lg"
+										className="h-9 text-[13px]"
+										disabled={apply.isPending}
+										onClick={() => onApply(scenario)}
+									>
+										Open Screen
+									</Button>
+									<Button
+										variant="ghost"
+										size="lg"
+										className="h-9 text-[13px]"
+										disabled={apply.isPending}
+										onClick={() => onApply(scenario, LEARNER_ROUTES.home)}
+									>
+										Overview
+									</Button>
+								</div>
+							</li>
+						))}
+					</ul>
+				</section>
+
+				<section
+					aria-labelledby="sslcommerz-sim-title"
+					className="flex flex-col gap-3"
+				>
+					<h2 id="sslcommerz-sim-title" className="text-base font-semibold">
+						SSLCommerz Mock Simulation Controls
+					</h2>
+					<div className="flex flex-col divide-y border bg-background">
+						<div className="flex flex-col gap-3 p-4">
+							<p className="text-sm font-medium text-foreground">
+								Next checkout simulation outcome (applies once)
+							</p>
+							<RadioGroup
+								value={nextOutcome}
+								onValueChange={(value) => {
+									const next = value as MockCheckoutOutcome;
+									setNextOutcome(next);
+									setPaymentSim.mutate(
+										{ nextPaymentOutcome: next },
+										{
+											onSuccess: () =>
+												toast.success(`Next SSLCommerz outcome: ${next}`),
+											onError: (error) => toast.error(getErrorMessage(error)),
+										},
+									);
+								}}
+								className="grid gap-2.5 sm:grid-cols-2"
+							>
+								{NEXT_OUTCOME_OPTIONS.map((opt) => (
+									<div key={opt.value} className="flex items-center gap-2">
+										<RadioGroupItem
+											id={`dev-outcome-${opt.value}`}
+											value={opt.value}
+										/>
+										<Label
+											htmlFor={`dev-outcome-${opt.value}`}
+											className="text-xs font-normal"
+										>
+											{opt.label}
+										</Label>
+									</div>
+								))}
+							</RadioGroup>
+						</div>
+
+						<div className="flex flex-col gap-3 p-4">
+							<p className="text-sm font-medium text-foreground">
+								Verified payment channel returned by SSLCommerz
+							</p>
+							<RadioGroup
+								value={mockChannel}
+								onValueChange={(value) => {
+									setMockChannel(value);
+									const resolvedChannel = value === "__none__" ? null : value;
+									setPaymentSim.mutate(
+										{ mockPaymentChannel: resolvedChannel },
+										{
+											onSuccess: () =>
+												toast.success(
+													resolvedChannel
+														? `SSLCommerz channel set to ${resolvedChannel}.`
+														: "SSLCommerz channel set to unavailable (provider fallback).",
+												),
+											onError: (error) => toast.error(getErrorMessage(error)),
+										},
+									);
+								}}
+								className="grid gap-2.5 sm:grid-cols-2"
+							>
+								{CHANNEL_OPTIONS.map((opt) => (
+									<div key={opt.value} className="flex items-center gap-2">
+										<RadioGroupItem
+											id={`dev-channel-${opt.value}`}
+											value={opt.value}
+										/>
+										<Label
+											htmlFor={`dev-channel-${opt.value}`}
+											className="text-xs font-normal"
+										>
+											{opt.label}
+										</Label>
+									</div>
+								))}
+							</RadioGroup>
+						</div>
+
+						<div className="flex flex-col gap-3 p-4">
+							<p className="text-sm font-medium text-foreground">
+								Pending payment status-check resolution
+							</p>
+							<RadioGroup
+								value={pendingResolution}
+								onValueChange={(value) => {
+									const next = value as PaymentVerificationOutcome;
+									setPendingResolution(next);
+									setPaymentSim.mutate(
+										{ pendingResolutionOutcome: next },
+										{
+											onSuccess: () =>
+												toast.success(
+													`Pending status check will return: ${next}`,
+												),
+											onError: (error) => toast.error(getErrorMessage(error)),
+										},
+									);
+								}}
+								className="grid gap-2.5 sm:grid-cols-2"
+							>
+								{PENDING_RESOLUTION_OPTIONS.map((opt) => (
+									<div key={opt.value} className="flex items-center gap-2">
+										<RadioGroupItem
+											id={`dev-pending-res-${opt.value}`}
+											value={opt.value}
+										/>
+										<Label
+											htmlFor={`dev-pending-res-${opt.value}`}
+											className="text-xs font-normal"
+										>
+											{opt.label}
+										</Label>
+									</div>
+								))}
+							</RadioGroup>
+						</div>
+
+						<div className="flex items-start gap-3 p-4">
+							<Checkbox
+								id="dev-fail-status-check"
+								checked={failNextStatusCheck}
+								onCheckedChange={(checked) => {
+									const value = checked === true;
+									setFailNextStatusCheckState(value);
+									setPaymentSim.mutate(
+										{ failNextStatusCheck: value },
+										{
+											onSuccess: () =>
+												toast.success(
+													value
+														? "Next Check Payment Status request will fail once."
+														: "Status check failure simulation off.",
+												),
+										},
+									);
+								}}
+								className="mt-0.5"
+							/>
+							<Label
+								htmlFor="dev-fail-status-check"
+								className="block text-sm/relaxed font-normal"
+							>
+								Fail the next Check Payment Status request once, to verify safe
+								network-timeout recovery while preserving the pending
+								transaction.
+							</Label>
+						</div>
+					</div>
 				</section>
 
 				<section
@@ -256,54 +544,6 @@ export default function DevScenariosView() {
 				</section>
 
 				<section
-					aria-labelledby="phase3-scenario-title"
-					className="flex flex-col gap-3"
-				>
-					<h2 id="phase3-scenario-title" className="text-base font-semibold">
-						Phase 03 · Subscription, Payments, Batches &amp; Sprint
-					</h2>
-					<ul className="divide-y border bg-background">
-						{phase3Scenarios.map((scenario) => (
-							<li
-								key={scenario}
-								className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
-							>
-								<div>
-									<p className="text-sm font-medium text-foreground">
-										{scenarioDescriptions[scenario].label}
-									</p>
-									<p className="text-[13px] text-muted-foreground">
-										{scenarioDescriptions[scenario].description}
-									</p>
-								</div>
-								<div className="flex shrink-0 gap-2">
-									<Button
-										variant="outline"
-										size="lg"
-										className="h-9 text-[13px]"
-										disabled={apply.isPending}
-										onClick={() => onApply(scenario, LEARNER_ROUTES.home)}
-									>
-										Apply
-									</Button>
-									{DESTINATION_BY_SCENARIO[scenario] ? (
-										<Button
-											variant="ghost"
-											size="lg"
-											className="h-9 text-[13px]"
-											disabled={apply.isPending}
-											onClick={() => onApply(scenario)}
-										>
-											Open Screen
-										</Button>
-									) : null}
-								</div>
-							</li>
-						))}
-					</ul>
-				</section>
-
-				<section
 					aria-labelledby="foundation-scenario-title"
 					className="flex flex-col gap-3"
 				>
@@ -343,7 +583,7 @@ export default function DevScenariosView() {
 
 				<section aria-labelledby="flags-title" className="flex flex-col gap-3">
 					<h2 id="flags-title" className="text-base font-semibold">
-						Failure simulation
+						Other failure simulation
 					</h2>
 					<div className="flex flex-col divide-y border bg-background">
 						<div className="flex items-start gap-3 p-4">

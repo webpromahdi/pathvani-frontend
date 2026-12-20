@@ -49,7 +49,7 @@ export default function PricingView() {
 			return;
 		}
 		if (activePaid) {
-			router.push(LEARNER_ROUTES.account);
+			router.push(LEARNER_ROUTES.subscription);
 			return;
 		}
 		if (!enrollment) {
@@ -59,7 +59,7 @@ export default function PricingView() {
 			router.push(LEARNER_ROUTES.onboardingTrack);
 			return;
 		}
-		router.push(LEARNER_ROUTES.checkout);
+		router.push(LEARNER_ROUTES.subscription);
 	};
 
 	const resolvePlanForLearner = (plan: PricingPlan): PricingPlan => {

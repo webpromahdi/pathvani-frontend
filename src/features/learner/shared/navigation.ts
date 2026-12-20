@@ -4,6 +4,7 @@ import {
 	BriefcaseIcon,
 	CalendarRangeIcon,
 	CompassIcon,
+	CreditCardIcon,
 	FileTextIcon,
 	GaugeIcon,
 	IdCardIcon,
@@ -13,7 +14,6 @@ import {
 	NetworkIcon,
 	SettingsIcon,
 	UserRoundCheckIcon,
-	WalletCardsIcon,
 } from "lucide-react";
 import { LEARNER_ROUTES } from "@/config/routes";
 import type { WorkspaceNavGroup } from "@/types/navigation";
@@ -153,11 +153,12 @@ export const learnerNavigation: WorkspaceNavGroup[] = [
 		label: "Account",
 		items: [
 			{
-				id: "account-pass",
-				label: "Account and Pass",
-				icon: WalletCardsIcon,
-				href: LEARNER_ROUTES.account,
+				id: "subscription",
+				label: "Subscription",
+				icon: CreditCardIcon,
+				href: LEARNER_ROUTES.subscription,
 				status: "available",
+				match: [LEARNER_ROUTES.account],
 			},
 			{
 				id: "settings",

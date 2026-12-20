@@ -51,17 +51,15 @@ export function FreeQuestGate({
 				<div className="flex flex-wrap gap-3">
 					{pendingPaymentId ? (
 						<Button asChild size="xl">
-							<AppLink
-								href={`${LEARNER_ROUTES.checkoutStatus}?paymentId=${encodeURIComponent(pendingPaymentId)}`}
-							>
+							<AppLink href={LEARNER_ROUTES.subscription}>
 								Check Payment Status
 								<ArrowRightIcon data-icon="inline-end" />
 							</AppLink>
 						</Button>
 					) : (
 						<Button asChild size="xl">
-							<AppLink href={LEARNER_ROUTES.checkout}>
-								Select 3-Month Pass
+							<AppLink href={LEARNER_ROUTES.subscription}>
+								Unlock 3-Month Pass
 								<ArrowRightIcon data-icon="inline-end" />
 							</AppLink>
 						</Button>
@@ -105,9 +103,7 @@ export function ExpiredPassBanner({
 				</div>
 			</div>
 			<Button asChild size="lg" className="shrink-0">
-				<AppLink href={LEARNER_ROUTES.checkout}>
-					Renew Preparation Access
-				</AppLink>
+				<AppLink href={LEARNER_ROUTES.subscription}>Purchase Again</AppLink>
 			</Button>
 		</div>
 	);

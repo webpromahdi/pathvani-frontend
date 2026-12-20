@@ -546,10 +546,10 @@ export default function SprintScheduleView() {
 						</div>
 					</div>
 					<Button asChild size="xl" className="w-fit">
-						<AppLink href={LEARNER_ROUTES.checkout}>
+						<AppLink href={LEARNER_ROUTES.subscription}>
 							{sprint.data.accessState.isPassExpired
-								? "Renew Preparation Access"
-								: "Select 3-Month Pass"}
+								? "Purchase Again"
+								: "Unlock 3-Month Pass"}
 						</AppLink>
 					</Button>
 				</div>

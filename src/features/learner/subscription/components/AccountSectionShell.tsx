@@ -8,7 +8,7 @@ import { LEARNER_ROUTES } from "@/config/routes";
 import { cn } from "@/lib/utils";
 
 const ACCOUNT_TABS = [
-	{ label: "Subscription", href: LEARNER_ROUTES.account, exact: true },
+	{ label: "Subscription", href: LEARNER_ROUTES.subscription, exact: true },
 	{
 		label: "Payment History",
 		href: LEARNER_ROUTES.accountPayments,

@@ -53,7 +53,7 @@ export default function PreDiagnosticOverview({
 			label: "Current Plan",
 			value: "Free",
 			icon: SparklesIcon,
-			href: LEARNER_ROUTES.account,
+			href: LEARNER_ROUTES.subscription,
 			accent: "primary",
 		},
 		{

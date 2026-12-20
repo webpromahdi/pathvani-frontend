@@ -83,24 +83,22 @@ export default function MyBatchView() {
 					<div className="flex flex-wrap gap-3">
 						{pendingPayment ? (
 							<Button asChild size="xl">
-								<AppLink
-									href={`${LEARNER_ROUTES.checkoutStatus}?paymentId=${encodeURIComponent(pendingPayment.id)}`}
-								>
+								<AppLink href={LEARNER_ROUTES.subscription}>
 									Check Payment Status
 									<ArrowRightIcon data-icon="inline-end" />
 								</AppLink>
 							</Button>
 						) : (
 							<Button asChild size="xl">
-								<AppLink href={LEARNER_ROUTES.checkout}>
-									Explore 3-Month Pass
+								<AppLink href={LEARNER_ROUTES.subscription}>
+									Unlock 3-Month Pass
 									<ArrowRightIcon data-icon="inline-end" />
 								</AppLink>
 							</Button>
 						)}
 						<Button asChild variant="outline" size="xl">
-							<AppLink href={LEARNER_ROUTES.account}>
-								Subscription Overview
+							<AppLink href={LEARNER_ROUTES.subscription}>
+								My Subscription
 							</AppLink>
 						</Button>
 					</div>

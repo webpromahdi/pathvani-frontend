@@ -15,7 +15,7 @@ import { LEARNER_ROUTES } from "@/config/routes";
 import PaymentStatusBadge from "@/features/learner/subscription/components/PaymentStatusBadge";
 import RefundRequestSection from "@/features/learner/subscription/components/RefundRequestSection";
 import { usePaymentDetail } from "@/features/learner/subscription/hooks/use-subscription";
-import { getPaymentProviderLabel } from "@/features/learner/subscription/lib/payment-labels";
+import { formatPaymentMethodDisplay } from "@/features/learner/subscription/lib/payment-labels";
 import { formatIsoTimestampInDhaka } from "@/lib/dhaka-date";
 import { formatCurrency } from "@/lib/format";
 
@@ -101,7 +101,7 @@ export default function TransactionDetailDrawer({
 										<div className="flex items-center justify-between gap-4 py-3">
 											<dt className="text-muted-foreground">Payment method</dt>
 											<dd className="font-medium text-foreground">
-												{getPaymentProviderLabel(payment.provider)}
+												{formatPaymentMethodDisplay(payment)}
 											</dd>
 										</div>
 										<div className="flex items-center justify-between gap-4 py-3">
@@ -156,19 +156,11 @@ export default function TransactionDetailDrawer({
 										<div className="flex flex-col gap-2 sm:flex-row">
 											<Button asChild size="lg">
 												<AppLink
-													href={`${LEARNER_ROUTES.checkoutPayment}?paymentId=${encodeURIComponent(payment.id)}`}
+													href={LEARNER_ROUTES.subscription}
 													onClick={() => onOpenChange(false)}
 												>
-													Continue Sandbox Payment
+													Check Payment Status
 													<ArrowRightIcon data-icon="inline-end" />
-												</AppLink>
-											</Button>
-											<Button asChild variant="outline" size="lg">
-												<AppLink
-													href={`${LEARNER_ROUTES.checkoutStatus}?paymentId=${encodeURIComponent(payment.id)}`}
-													onClick={() => onOpenChange(false)}
-												>
-													Check Status
 												</AppLink>
 											</Button>
 										</div>

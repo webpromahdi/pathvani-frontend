@@ -25,39 +25,63 @@ export const scenarioDescriptions: Record<
 		group: "foundation",
 	},
 	diagnosed_free: {
-		label: "Diagnosed · Free plan",
+		label: "Free learner with completed diagnosis",
 		description:
-			"Skill Test completed and analyzed; My Career Track shows results and 3-Month Pass upgrade.",
+			"Skill Test completed and analyzed; My Career Track shows results and the Unlock 3-Month Pass entry point.",
+		group: "phase3",
+	},
+	subscription_checkout: {
+		label: "Subscription checkout",
+		description:
+			"Free diagnosed learner ready on the SSLCommerz 3-Month Pass checkout view with unchecked Terms & Conditions.",
+		group: "phase3",
+	},
+	payment_processing: {
+		label: "Payment processing",
+		description:
+			"Diagnosed learner mid-handoff with an active SSLCommerz checkout session in processing state.",
 		group: "phase3",
 	},
 	payment_pending: {
 		label: "Payment pending",
 		description:
-			"Diagnosed learner with an unverified pending 3-Month Pass transaction (pass not yet active).",
+			"Diagnosed learner with a persisted pending SSLCommerz transaction awaiting verification (paid access not active).",
+		group: "phase3",
+	},
+	payment_pending_resolved: {
+		label: "Pending payment resolved successfully",
+		description:
+			"Persisted pending SSLCommerz transaction configured to resolve as verified success when Check Payment Status is clicked.",
 		group: "phase3",
 	},
 	payment_failed: {
 		label: "Payment failed",
 		description:
-			"Diagnosed learner with a failed checkout attempt in payment history (free access retained).",
+			"Diagnosed learner with a confirmed failed SSLCommerz attempt shown inline on checkout with Try Again.",
 		group: "phase3",
 	},
 	payment_cancelled: {
 		label: "Payment cancelled",
 		description:
-			"Diagnosed learner who cancelled a sandbox checkout (free access retained).",
+			"Diagnosed learner who cancelled on SSLCommerz; inline notice shown on checkout with free access retained.",
+		group: "phase3",
+	},
+	payment_verified_success: {
+		label: "Verified payment success",
+		description:
+			"Newly verified SSLCommerz payment with active 3-Month Pass, receipt details, and Set Up Your Sprint CTA.",
 		group: "phase3",
 	},
 	paid_new: {
-		label: "Newly activated 3-Month Pass",
+		label: "Active subscription · Sprint not yet set up",
 		description:
-			"Verified payment and automatic Batch assignment complete; no Sprint or missions completed yet.",
+			"Active 3-Month Pass with automatic Batch assignment and no Sprint generated yet (shows Set Up Your Sprint CTA).",
 		group: "phase3",
 	},
 	paid: {
-		label: "Active 3-Month Pass · Sprint & Quest progress",
+		label: "Active subscription",
 		description:
-			"Active pass with Batch membership, Week 1–2 Sprint history, completed missions, Skill Map, ledger entries, and active streak.",
+			"Active 3-Month Pass with verified SSLCommerz receipt, Batch membership, Sprint progress, and Continue Preparation CTA.",
 		group: "phase3",
 	},
 	paid_pauses: {
@@ -67,9 +91,9 @@ export const scenarioDescriptions: Record<
 		group: "phase3",
 	},
 	paid_expired: {
-		label: "Expired 3-Month Pass · History preserved",
+		label: "Expired subscription",
 		description:
-			"Pass expired; new paid activities disabled while historical Sprints, reports, scores, ledger, and achievements remain readable.",
+			"Expired 3-Month Pass with 0 remaining days, preserved diagnostic/score/passport history, previous receipt, and Purchase Again.",
 		group: "phase3",
 	},
 	quest_in_progress: {

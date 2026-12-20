@@ -1,7 +1,10 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { devScenarioClient } from "@/api/clients/dev-scenario.client";
+import {
+	devScenarioClient,
+	type PaymentSimulationOptionsInput,
+} from "@/api/clients/dev-scenario.client";
 import {
 	type DiagnosticSession,
 	diagnosticClient,
@@ -146,6 +149,26 @@ export function useApplyScenario() {
 		}) => devScenarioClient.applyScenario(scenario, careerTrackSlug),
 		onSuccess: () =>
 			queryClient.removeQueries({ queryKey: learnerKeys.all(learnerId) }),
+	});
+}
+
+export function useResetScenario() {
+	const queryClient = useQueryClient();
+	const learnerId = useLearnerId();
+	return useMutation({
+		mutationFn: (careerTrackSlug?: string) =>
+			devScenarioClient.resetScenario(careerTrackSlug),
+		onSuccess: () =>
+			queryClient.removeQueries({ queryKey: learnerKeys.all(learnerId) }),
+	});
+}
+
+export function useSetPaymentSimulationOptions() {
+	const invalidate = useInvalidateLearner();
+	return useMutation({
+		mutationFn: (input: PaymentSimulationOptionsInput) =>
+			devScenarioClient.setPaymentSimulationOptions(input),
+		onSuccess: invalidate,
 	});
 }
 

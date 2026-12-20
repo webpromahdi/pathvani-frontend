@@ -51,7 +51,7 @@ export default function NewLearnerOverview({
 			label: "Current Plan",
 			value: "Free",
 			icon: SparklesIcon,
-			href: LEARNER_ROUTES.account,
+			href: LEARNER_ROUTES.subscription,
 			accent: "primary",
 		},
 		{

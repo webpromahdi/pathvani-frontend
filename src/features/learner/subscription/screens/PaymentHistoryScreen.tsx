@@ -11,7 +11,7 @@ import PaymentStatusBadge from "@/features/learner/subscription/components/Payme
 import TransactionDetailDrawer from "@/features/learner/subscription/components/TransactionDetailDrawer";
 import { useMyPayments } from "@/features/learner/subscription/hooks/use-subscription";
 import {
-	getPaymentProviderLabel,
+	formatPaymentMethodDisplay,
 	getRefundStatusLabel,
 } from "@/features/learner/subscription/lib/payment-labels";
 import { formatIsoTimestampInDhaka } from "@/lib/dhaka-date";
@@ -52,8 +52,8 @@ export default function PaymentHistoryView() {
 						</p>
 					</div>
 					<Button asChild size="xl" className="w-fit">
-						<AppLink href={LEARNER_ROUTES.checkout}>
-							Explore 3-Month Pass
+						<AppLink href={LEARNER_ROUTES.subscription}>
+							Unlock 3-Month Pass
 							<ArrowRightIcon data-icon="inline-end" />
 						</AppLink>
 					</Button>
@@ -103,7 +103,7 @@ export default function PaymentHistoryView() {
 												{formatIsoTimestampInDhaka(tx.createdAt)}
 											</td>
 											<td className="px-4 py-3.5 text-foreground">
-												{getPaymentProviderLabel(tx.provider)}
+												{formatPaymentMethodDisplay(tx)}
 											</td>
 											<td className="px-4 py-3.5">
 												<div className="font-medium text-foreground">
@@ -173,7 +173,7 @@ export default function PaymentHistoryView() {
 
 									<div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
 										<span>
-											{getPaymentProviderLabel(tx.provider)} ·{" "}
+											{formatPaymentMethodDisplay(tx)} ·{" "}
 											{formatIsoTimestampInDhaka(tx.createdAt)}
 										</span>
 										<span className="font-mono font-medium text-foreground">

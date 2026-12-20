@@ -22,6 +22,7 @@ import type {
 import { cvUploadConfig } from "@/config/learner";
 import {
 	addCalendarDays,
+	addCalendarMonthsInDhaka,
 	computeSprintWeekNumber,
 	enumerateCalendarDates,
 	formatBdtFromPoisha,
@@ -39,7 +40,6 @@ import {
 	sampleResponses,
 } from "@/mocks/data/diagnostics/sample-responses";
 import { getAssessmentForTrack } from "@/mocks/data/diagnostics/track-assessment-builder";
-import { PASS_DURATION_DAYS } from "@/mocks/data/learner-scenarios";
 import { generateSkillGapReport } from "@/mocks/engines/report-generator";
 import {
 	buildDeterministicWeeklyPlan,
@@ -47,6 +47,7 @@ import {
 	resolvePreferredPace,
 	resolvePreferredStudyDays,
 } from "@/mocks/engines/sprint-engine";
+import { generateTransactionId } from "@/mocks/handlers/learner/payment.handler";
 import { hydratePhase4ScenarioState } from "@/mocks/seeders/phase4-scenario-seeder";
 import { batchStore } from "@/mocks/stores/batch-store";
 import type { LearnerRecord } from "@/mocks/stores/learner-store";
@@ -54,8 +55,6 @@ import type { LearnerRecord } from "@/mocks/stores/learner-store";
 const DAY = 24 * 60 * 60 * 1000;
 const daysAgo = (days: number) =>
 	new Date(Date.now() - days * DAY).toISOString();
-const daysFromNow = (days: number) =>
-	new Date(Date.now() + days * DAY).toISOString();
 
 const sampleIntake: IntakeProfile = {
 	educationLevel: "bachelors",
@@ -155,6 +154,7 @@ function makePlanSnapshot(): PassPlanSnapshot {
 	return {
 		configId: subscriptionPlanConfig.configId,
 		configVersion: subscriptionPlanConfig.configVersion,
+		durationMonths: subscriptionPlanConfig.durationMonths,
 		durationDays: subscriptionPlanConfig.durationDays,
 		pricePoisha: subscriptionPlanConfig.pricePoisha,
 		currency: subscriptionPlanConfig.currency,
@@ -173,42 +173,68 @@ function createSeedPayment(params: {
 	userId: string;
 	enrollmentId: string;
 	track: CareerTrack;
-	provider: "bkash" | "nagad" | "card";
+	paymentMethod: string | null;
 	status: "pending" | "completed" | "failed";
 	createdAt: string;
 	settledAt?: string | null;
+	activatedAt?: string | null;
+	expiresAt?: string | null;
 	cancelledByUser?: boolean;
 	failureReason?: string | null;
 	batchPlacement?: SanitizedPaymentRecord["batchPlacement"];
 }): SanitizedPaymentRecord {
+	const createdDate = new Date(params.createdAt);
 	const refSuffix = params.id
 		.replace(/[^a-z0-9]/gi, "")
 		.slice(-6)
 		.toUpperCase();
+	const provider: SanitizedPaymentRecord["provider"] =
+		params.status === "completed" && params.paymentMethod
+			? params.paymentMethod.toLowerCase().includes("bkash")
+				? "bkash"
+				: params.paymentMethod.toLowerCase().includes("nagad")
+					? "nagad"
+					: params.paymentMethod.toLowerCase().includes("card") ||
+							params.paymentMethod.toLowerCase().includes("visa") ||
+							params.paymentMethod.toLowerCase().includes("master")
+						? "card"
+						: "sslcommerz"
+			: "sslcommerz";
 	return {
 		id: params.id,
 		userId: params.userId,
 		enrollmentId: params.enrollmentId,
 		paymentType: "pass_purchase",
-		provider: params.provider,
-		providerRef: `PVN-26-${refSuffix}`,
+		provider,
+		paymentGateway: subscriptionPlanConfig.paymentGateway,
+		paymentMethod: params.status === "completed" ? params.paymentMethod : null,
+		providerRef: generateTransactionId(createdDate),
 		amountPoisha: subscriptionPlanConfig.pricePoisha,
 		amountBdt: formatBdtFromPoisha(subscriptionPlanConfig.pricePoisha),
 		currency: "BDT",
 		status: params.status,
 		settledAt: params.settledAt ?? null,
+		activatedAt:
+			params.activatedAt ??
+			(params.status === "completed" ? (params.settledAt ?? null) : null),
+		expiresAt: params.expiresAt ?? null,
 		createdAt: params.createdAt,
 		updatedAt: params.settledAt ?? params.createdAt,
-		gatewayDriver: "sandbox",
+		gatewayDriver: "sslcommerz",
+		gatewaySessionKey: `sslc_sess_seed_${refSuffix}`,
 		acknowledgedTermsAt: params.createdAt,
 		sandboxVerificationToken:
-			params.status === "pending" ? `sbx_tok_seed_${refSuffix}` : undefined,
+			params.status === "pending" ? `sslc_val_seed_${refSuffix}` : undefined,
 		planSnapshot: makePlanSnapshot(),
 		batchPlacement: params.batchPlacement ?? null,
 		refundRequest: null,
 		failureReason: params.failureReason ?? null,
 		cancelledByUser: params.cancelledByUser ?? false,
-		careerTrack: { slug: params.track.slug, name: params.track.title },
+		careerTrack: {
+			slug: params.track.slug,
+			name: params.track.title,
+			category: params.track.category,
+		},
 	};
 }
 
@@ -346,7 +372,15 @@ export function buildScenarioRecord(
 		persistedAchievements: [],
 		dailyScoreHistory: [],
 		scoringConfigMode: scoringConfig.mode,
-		devFlags: { failNextSubmission: false, failNextPaymentHistory: false },
+		devFlags: {
+			failNextSubmission: false,
+			failNextPaymentHistory: false,
+			nextPaymentOutcome: "completed",
+			mockPaymentChannel: "bKash",
+			pendingResolutionOutcome: "pending",
+			failNextStatusCheck: false,
+			subscriptionViewHint: null,
+		},
 	};
 	if (scenario === "new") return record;
 
@@ -414,8 +448,25 @@ export function buildScenarioRecord(
 		completedAt,
 	);
 
-	if (scenario === "diagnosed_free") {
-		return hydratePhase4ScenarioState(record, scenario);
+	if (scenario === "diagnosed_free" || scenario === "subscription_checkout") {
+		return hydratePhase4ScenarioState(record, "diagnosed_free");
+	}
+
+	if (scenario === "payment_processing") {
+		record.payments = [
+			createSeedPayment({
+				id: `pay_processing_${learnerId}`,
+				userId: learnerId,
+				enrollmentId: enrollment.id,
+				track,
+				paymentMethod: null,
+				status: "pending",
+				createdAt: new Date(Date.now() - 20 * 1000).toISOString(),
+			}),
+		];
+		record.devFlags.subscriptionViewHint = "payment_processing";
+		record.devFlags.pendingResolutionOutcome = "completed";
+		return hydratePhase4ScenarioState(record, "payment_pending");
 	}
 
 	if (scenario === "payment_pending") {
@@ -425,12 +476,30 @@ export function buildScenarioRecord(
 				userId: learnerId,
 				enrollmentId: enrollment.id,
 				track,
-				provider: "bkash",
+				paymentMethod: null,
 				status: "pending",
 				createdAt: new Date(Date.now() - 8 * 60 * 1000).toISOString(),
 			}),
 		];
-		return hydratePhase4ScenarioState(record, scenario);
+		record.devFlags.pendingResolutionOutcome = "pending";
+		return hydratePhase4ScenarioState(record, "payment_pending");
+	}
+
+	if (scenario === "payment_pending_resolved") {
+		record.payments = [
+			createSeedPayment({
+				id: `pay_pending_res_${learnerId}`,
+				userId: learnerId,
+				enrollmentId: enrollment.id,
+				track,
+				paymentMethod: null,
+				status: "pending",
+				createdAt: new Date(Date.now() - 6 * 60 * 1000).toISOString(),
+			}),
+		];
+		record.devFlags.pendingResolutionOutcome = "completed";
+		record.devFlags.mockPaymentChannel = "bKash";
+		return hydratePhase4ScenarioState(record, "payment_pending");
 	}
 
 	if (scenario === "payment_failed") {
@@ -440,14 +509,14 @@ export function buildScenarioRecord(
 				userId: learnerId,
 				enrollmentId: enrollment.id,
 				track,
-				provider: "card",
+				paymentMethod: null,
 				status: "failed",
 				createdAt: daysAgo(1),
 				failureReason:
-					"Sandbox payment authorization failed. No pass was activated.",
+					"SSLCommerz could not authorize this payment. No money was charged and no pass was activated.",
 			}),
 		];
-		return hydratePhase4ScenarioState(record, scenario);
+		return hydratePhase4ScenarioState(record, "payment_failed");
 	}
 
 	if (scenario === "payment_cancelled") {
@@ -457,22 +526,27 @@ export function buildScenarioRecord(
 				userId: learnerId,
 				enrollmentId: enrollment.id,
 				track,
-				provider: "nagad",
+				paymentMethod: null,
 				status: "failed",
 				createdAt: daysAgo(1),
 				cancelledByUser: true,
-				failureReason: "Sandbox payment was cancelled before completion.",
+				failureReason:
+					"You cancelled the checkout session on SSLCommerz before completing payment.",
 			}),
 		];
-		return hydratePhase4ScenarioState(record, scenario);
+		return hydratePhase4ScenarioState(record, "payment_cancelled");
 	}
 
 	const now = new Date();
 	const todayDhaka = toDhakaDateString(now);
 
-	// Newly activated paid pass: verified payment + automatic Batch placement, NO Sprint or fabricated progress
-	if (scenario === "paid_new") {
-		const activatedAt = new Date(now.getTime() - 15 * 60 * 1000).toISOString();
+	// Newly activated paid pass: verified SSLCommerz payment + automatic Batch placement, NO Sprint or fabricated progress
+	if (scenario === "paid_new" || scenario === "payment_verified_success") {
+		const activatedAt = new Date(now.getTime() - 2 * 60 * 1000).toISOString();
+		const expiresAt = addCalendarMonthsInDhaka(
+			activatedAt,
+			subscriptionPlanConfig.durationMonths,
+		);
 		const placement = batchStore.placeEnrollmentInOpenBatch({
 			enrollmentId: enrollment.id,
 			careerTrackSlug: track.slug,
@@ -484,7 +558,7 @@ export function buildScenarioRecord(
 		enrollment.accessTier = "paid_pass";
 		enrollment.status = "active";
 		enrollment.passStartedAt = activatedAt;
-		enrollment.passExpiresAt = daysFromNow(PASS_DURATION_DAYS);
+		enrollment.passExpiresAt = expiresAt;
 		enrollment.batchId = placement.batch.id;
 		enrollment.batchJoinedAt = activatedAt;
 		enrollment.xpTotal = 0;
@@ -499,10 +573,12 @@ export function buildScenarioRecord(
 				userId: learnerId,
 				enrollmentId: enrollment.id,
 				track,
-				provider: "bkash",
+				paymentMethod: "bKash",
 				status: "completed",
 				createdAt: activatedAt,
 				settledAt: activatedAt,
+				activatedAt,
+				expiresAt,
 				batchPlacement: {
 					batchId: placement.batch.id,
 					batchCode: placement.batch.code,
@@ -512,7 +588,10 @@ export function buildScenarioRecord(
 				},
 			}),
 		];
-		return hydratePhase4ScenarioState(record, scenario, now);
+		if (scenario === "payment_verified_success") {
+			record.devFlags.subscriptionViewHint = "verified_payment_success";
+		}
+		return hydratePhase4ScenarioState(record, "paid_new", now);
 	}
 
 	// Active paid pass with Sprint history (also base for all Phase 04 active scenarios)
@@ -532,10 +611,16 @@ export function buildScenarioRecord(
 
 	if (isActivePhase4Scenario) {
 		const activatedDays =
-			scenario === "mock_eligible" || scenario === "readiness_finalized"
+			scenario === "mock_eligible" ||
+			scenario === "readiness_finalized" ||
+			scenario === "paid"
 				? 18
 				: 9;
 		const activatedAt = daysAgo(activatedDays);
+		const expiresAt = addCalendarMonthsInDhaka(
+			activatedAt,
+			subscriptionPlanConfig.durationMonths,
+		);
 		const placement = batchStore.placeEnrollmentInOpenBatch({
 			enrollmentId: enrollment.id,
 			careerTrackSlug: track.slug,
@@ -547,7 +632,7 @@ export function buildScenarioRecord(
 		enrollment.accessTier = "paid_pass";
 		enrollment.status = "active";
 		enrollment.passStartedAt = activatedAt;
-		enrollment.passExpiresAt = daysFromNow(PASS_DURATION_DAYS - activatedDays);
+		enrollment.passExpiresAt = expiresAt;
 		enrollment.batchId = placement.batch.id;
 		enrollment.batchJoinedAt = activatedAt;
 
@@ -583,10 +668,12 @@ export function buildScenarioRecord(
 				userId: learnerId,
 				enrollmentId: enrollment.id,
 				track,
-				provider: "bkash",
+				paymentMethod: "bKash",
 				status: "completed",
 				createdAt: activatedAt,
 				settledAt: activatedAt,
+				activatedAt,
+				expiresAt,
 				batchPlacement: {
 					batchId: placement.batch.id,
 					batchCode: placement.batch.code,
@@ -602,6 +689,10 @@ export function buildScenarioRecord(
 	// Active paid pass with self-declared pauses + approved, pending, and rejected extended pause requests
 	if (scenario === "paid_pauses") {
 		const activatedAt = daysAgo(16);
+		const expiresAt = addCalendarMonthsInDhaka(
+			activatedAt,
+			subscriptionPlanConfig.durationMonths,
+		);
 		const placement = batchStore.placeEnrollmentInOpenBatch({
 			enrollmentId: enrollment.id,
 			careerTrackSlug: track.slug,
@@ -613,7 +704,7 @@ export function buildScenarioRecord(
 		enrollment.accessTier = "paid_pass";
 		enrollment.status = "active";
 		enrollment.passStartedAt = activatedAt;
-		enrollment.passExpiresAt = daysFromNow(PASS_DURATION_DAYS - 16);
+		enrollment.passExpiresAt = expiresAt;
 		enrollment.batchId = placement.batch.id;
 		enrollment.batchJoinedAt = activatedAt;
 		enrollment.xpTotal = 540;
@@ -805,10 +896,12 @@ export function buildScenarioRecord(
 				userId: learnerId,
 				enrollmentId: enrollment.id,
 				track,
-				provider: "nagad",
+				paymentMethod: "Nagad",
 				status: "completed",
 				createdAt: activatedAt,
 				settledAt: activatedAt,
+				activatedAt,
+				expiresAt,
 				batchPlacement: {
 					batchId: placement.batch.id,
 					batchCode: placement.batch.code,
@@ -821,9 +914,12 @@ export function buildScenarioRecord(
 		return hydratePhase4ScenarioState(record, scenario, now);
 	}
 
-	// Expired 3-Month Pass with preserved Sprint history, report, scores & achievements
+	// Expired 3-Month Pass with preserved Sprint history, report, scores, achievements, valid Readiness Passport & Verified Jobs
 	const expiredStartAt = daysAgo(105);
-	const expiredEndAt = daysAgo(15);
+	const expiredEndAt = addCalendarMonthsInDhaka(
+		expiredStartAt,
+		subscriptionPlanConfig.durationMonths,
+	);
 	const placement = batchStore.placeEnrollmentInOpenBatch({
 		enrollmentId: enrollment.id,
 		careerTrackSlug: track.slug,
@@ -842,6 +938,7 @@ export function buildScenarioRecord(
 	enrollment.preMentorScore = 46;
 	enrollment.achievementsCount = 5;
 	enrollment.completedProInterviewsInPass = 1;
+	enrollment.activeReadinessPassportsCount = 1;
 	enrollment.longestStreak = 9;
 
 	const seeded = seedSprintWeeks({
@@ -868,10 +965,12 @@ export function buildScenarioRecord(
 			userId: learnerId,
 			enrollmentId: enrollment.id,
 			track,
-			provider: "bkash",
+			paymentMethod: "bKash",
 			status: "completed",
 			createdAt: expiredStartAt,
 			settledAt: expiredStartAt,
+			activatedAt: expiredStartAt,
+			expiresAt: expiredEndAt,
 			batchPlacement: {
 				batchId: placement.batch.id,
 				batchCode: placement.batch.code,

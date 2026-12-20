@@ -6,20 +6,29 @@ export const subscriptionPlanConfig = {
 	configId: "cfg_subscription_plans_v1",
 	configVersion: 1,
 	planName: "3-Month Pass",
+	durationMonths: 3,
 	durationDays: 90,
-	/** Stored in integer poisha (1 BDT = 100 poisha), aligned with backend DEFAULT_CONFIGURATION_PAYLOADS. */
-	pricePoisha: 299900,
-	priceBdt: 2999,
+	/** Stored in integer poisha (1 BDT = 100 poisha), configurable mock price BDT 1,499. */
+	pricePoisha: 149900,
+	priceBdt: 1499,
 	currency: "BDT" as const,
+	paymentGateway: "SSLCommerz" as const,
 	autoRenewal: false as const,
-	/** Commercial pricing has not yet been formally approved and is marked illustrative. */
+	/** Commercial pricing has not yet been formally approved and is marked illustrative/test mode. */
 	isIllustrative: true,
+	isTestMode: true,
 	maxProInterviewsTotal: 13,
 	maxProInterviewsPerWeek: 1,
 	interviewDurationMinutes: 10,
 	refundCutoffCompletedProInterviews: 3,
 	idempotencyReuseWindowMs: 30 * 60 * 1000,
-	supportedProviders: ["bkash", "nagad", "card"] as const,
+	mockGatewayChannels: [
+		"bKash",
+		"Nagad",
+		"Visa",
+		"Mastercard",
+		"Rocket",
+	] as const,
 } as const;
 
 export const batchConfig = {

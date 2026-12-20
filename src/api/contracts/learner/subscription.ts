@@ -3,8 +3,13 @@ import type {
 	EnrollmentStatus,
 } from "@/api/contracts/learner/enrollment";
 
-export type PaymentProviderName = "bkash" | "nagad" | "card" | "manual_sandbox";
-export type CheckoutPaymentMethod = "bkash" | "nagad" | "card";
+export type PaymentGatewayName = "SSLCommerz";
+export type PaymentProviderName =
+	| "sslcommerz"
+	| "bkash"
+	| "nagad"
+	| "card"
+	| "manual_sandbox";
 export type PaymentStatus = "pending" | "completed" | "failed" | "refunded";
 export type PaymentType =
 	| "pass_purchase"
@@ -18,6 +23,27 @@ export type PaymentVerificationOutcome =
 	| "failed"
 	| "cancelled";
 
+export type PaymentFlowState =
+	| "idle"
+	| "initiating"
+	| "processing"
+	| "verifying"
+	| "pending"
+	| "successful"
+	| "failed"
+	| "cancelled";
+
+export type MockCheckoutOutcome =
+	| "completed"
+	| "pending"
+	| "failed"
+	| "cancelled"
+	| "network_timeout";
+
+export type SubscriptionDevViewHint =
+	| "payment_processing"
+	| "verified_payment_success";
+
 export type SubscriptionState =
 	| "free"
 	| "active_paid_pass"
@@ -30,6 +56,7 @@ export type BatchStatus = "open" | "full" | "active" | "completed" | "archived";
 export interface PassPlanSnapshot {
 	configId: string;
 	configVersion: number;
+	durationMonths: number;
 	durationDays: number;
 	pricePoisha: number;
 	currency: "BDT";
@@ -46,17 +73,19 @@ export interface PassPlanDisclosure {
 	configVersion: number;
 	careerTrackSlug: string | null;
 	planName: string;
+	durationMonths: number;
 	durationDays: number;
 	pricePoisha: number;
 	priceBdt: string;
 	currency: "BDT";
+	paymentGateway: PaymentGatewayName;
 	autoRenewal: false;
 	isIllustrative: boolean;
+	isTestMode: boolean;
 	maxProInterviewsTotal: number;
 	maxProInterviewsPerWeek: number;
 	interviewDurationMinutes: number;
 	refundCutoffCompletedProInterviews: number;
-	supportedProviders: readonly CheckoutPaymentMethod[];
 	serviceConditions: string[];
 	refundPolicyDisclosure: string;
 }
@@ -88,15 +117,25 @@ export interface SanitizedPaymentRecord {
 	enrollmentId: string | null;
 	paymentType: PaymentType;
 	provider: PaymentProviderName;
+	/** Hosted payment gateway name (SSLCommerz). */
+	paymentGateway: PaymentGatewayName;
+	/**
+	 * Specific channel returned by the gateway only after verified settlement
+	 * (e.g., "bKash", "Nagad", "Visa"). Nullable until verified.
+	 */
+	paymentMethod: string | null;
 	providerRef: string;
 	amountPoisha: number;
 	amountBdt: string;
 	currency: "BDT";
 	status: PaymentStatus;
 	settledAt: string | null;
+	activatedAt: string | null;
+	expiresAt: string | null;
 	createdAt: string;
 	updatedAt: string;
 	gatewayDriver: PaymentGatewayDriver | null;
+	gatewaySessionKey?: string | null;
 	idempotencyKey?: string;
 	acknowledgedTermsAt?: string;
 	sandboxVerificationToken?: string;
@@ -108,6 +147,7 @@ export interface SanitizedPaymentRecord {
 	careerTrack: {
 		slug: string;
 		name: string;
+		category?: string;
 	} | null;
 }
 
@@ -159,6 +199,7 @@ export interface EnrollmentSubscriptionStatus {
 	careerTrack: {
 		slug: string;
 		name: string;
+		category: string;
 	} | null;
 	batch: LearnerBatchView | null;
 	accessTier: AccessTier;
@@ -198,22 +239,28 @@ export interface EnrollmentSubscriptionStatus {
 	activePlanOffer: {
 		configId: string;
 		configVersion: number;
+		planName: string;
+		durationMonths: number;
 		durationDays: number;
 		pricePoisha: number;
 		priceBdt: string;
 		currency: "BDT";
+		paymentGateway: PaymentGatewayName;
 		isIllustrative: boolean;
+		isTestMode: boolean;
 		refundCutoffCompletedProInterviews: number;
 	};
 	refundEligibility: RefundEligibilityEvaluation;
 	latestPassPayment: SanitizedPaymentRecord | null;
+	latestCompletedPayment: SanitizedPaymentRecord | null;
 	serviceConditions: string[];
 	refundPolicyDisclosure: string;
+	/** Mock/dev-only view override set exclusively from /dev/scenarios. */
+	devViewHint?: SubscriptionDevViewHint | null;
 }
 
 export interface InitiatePassCheckoutInput {
 	enrollmentId: string;
-	provider: CheckoutPaymentMethod;
 	acknowledgedTerms: true;
 	idempotencyKey?: string;
 }
@@ -222,17 +269,21 @@ export interface CheckoutInitiationResult {
 	payment: SanitizedPaymentRecord;
 	checkout: {
 		gatewayDriver: PaymentGatewayDriver;
-		environment: "sandbox";
+		paymentGateway: PaymentGatewayName;
+		environment: "sandbox" | "live";
+		gatewaySessionKey: string;
+		gatewayUrl: string;
 		providerRef: string;
 		amountPoisha: number;
 		amountBdt: string;
 		currency: "BDT";
 		reusedExistingPending: boolean;
-		sandboxVerificationToken: string;
+		verificationToken: string;
 	};
 	planTerms: {
 		configId: string;
 		configVersion: number;
+		durationMonths: number;
 		durationDays: number;
 		autoRenewal: false;
 		isIllustrative: boolean;
@@ -241,10 +292,22 @@ export interface CheckoutInitiationResult {
 	};
 }
 
+export interface GatewayHandoffResult {
+	paymentId: string;
+	providerRef: string;
+	gatewaySessionKey: string;
+	outcome: PaymentVerificationOutcome;
+	validationToken: string;
+	paymentChannel: string | null;
+	failureReason: string | null;
+}
+
 export interface VerifyPaymentInput {
 	providerRef?: string;
+	validationToken?: string;
 	sandboxToken?: string;
-	outcome: PaymentVerificationOutcome;
+	outcome?: PaymentVerificationOutcome;
+	paymentChannel?: string | null;
 }
 
 export interface PaymentSettlementResult {

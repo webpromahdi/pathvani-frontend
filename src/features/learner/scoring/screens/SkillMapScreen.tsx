@@ -307,8 +307,8 @@ export default function SkillMapView() {
 									Activate the 3-Month Pass to start Career Quest missions and
 									strengthen this skill.
 									<Button asChild size="sm" className="mt-2.5 block w-fit">
-										<AppLink href={LEARNER_ROUTES.checkout}>
-											Select 3-Month Pass
+										<AppLink href={LEARNER_ROUTES.subscription}>
+											Unlock 3-Month Pass
 										</AppLink>
 									</Button>
 								</div>

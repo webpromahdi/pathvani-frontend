@@ -427,7 +427,7 @@ export default function PaidLearnerOverview({
 								Skill-Gap Report
 							</AppLink>
 							<AppLink
-								href={LEARNER_ROUTES.account}
+								href={LEARNER_ROUTES.subscription}
 								className="font-medium text-primary underline-offset-4 hover:underline"
 							>
 								Manage Pass

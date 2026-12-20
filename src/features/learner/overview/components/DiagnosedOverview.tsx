@@ -42,9 +42,7 @@ export default function DiagnosedOverview({
 	const data = report.data;
 	const focus = data.priorities[0];
 	const pendingPayment = journey.subscription?.pendingPayment ?? null;
-	const passCtaHref = pendingPayment
-		? `${LEARNER_ROUTES.checkoutPayment}?paymentId=${encodeURIComponent(pendingPayment.id)}`
-		: LEARNER_ROUTES.checkout;
+	const passCtaHref = LEARNER_ROUTES.subscription;
 
 	const assessedSkills = data.skills.filter((s) => s.estimate !== null);
 	const averageEstimate =

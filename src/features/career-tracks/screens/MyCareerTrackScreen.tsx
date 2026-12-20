@@ -134,10 +134,7 @@ export default function MyCareerTrackView() {
 	const activePass =
 		journey.data.subscription?.hasActivePaidPass ??
 		hasActivePaidPass(enrollment);
-	const pendingPayment = journey.data.subscription?.pendingPayment ?? null;
-	const upgradeHref = pendingPayment
-		? `${LEARNER_ROUTES.checkoutPayment}?paymentId=${encodeURIComponent(pendingPayment.id)}`
-		: LEARNER_ROUTES.checkout;
+	const upgradeHref = LEARNER_ROUTES.subscription;
 
 	return (
 		<div className="mx-auto flex w-full max-w-5xl flex-col gap-8 py-2 sm:py-4">
