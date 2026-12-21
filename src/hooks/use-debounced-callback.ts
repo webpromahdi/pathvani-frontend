@@ -25,6 +25,12 @@ export function useDebouncedCallback<T extends unknown[]>(
 		}
 	}, []);
 
+	const cancel = useCallback(() => {
+		if (timer.current) clearTimeout(timer.current);
+		timer.current = null;
+		pending.current = null;
+	}, []);
+
 	const debounced = useCallback(
 		(...args: T) => {
 			pending.current = args;
@@ -36,5 +42,5 @@ export function useDebouncedCallback<T extends unknown[]>(
 
 	useEffect(() => flush, [flush]);
 
-	return { debounced, flush };
+	return { debounced, flush, cancel };
 }

@@ -6,11 +6,6 @@ export const devScenarioClient = {
 	applyScenario: (scenario: LearnerScenario, careerTrackSlug: string) =>
 		unwrapEnvelope(devScenarioService.applyScenario(scenario, careerTrackSlug)),
 
-	setFailNextSubmission: (value: boolean) =>
-		unwrapEnvelope(devScenarioService.setFailNextSubmission(value)),
-
-	setFailNextPaymentHistory: (value: boolean) =>
-		unwrapEnvelope(devScenarioService.setFailNextPaymentHistory(value)),
-
-	getFlags: () => unwrapEnvelope(devScenarioService.getFlags()),
+	resetScenario: (careerTrackSlug?: string) =>
+		unwrapEnvelope(devScenarioService.resetScenario(careerTrackSlug)),
 };

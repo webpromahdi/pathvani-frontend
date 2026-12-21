@@ -56,15 +56,12 @@ import {
 } from "@/mocks/engines/review-queue-engine";
 import {
 	buildScoringConfiguration,
+	computeEnrollmentStreak,
 	computeFullScoringEvaluation,
+	isSprintDayActive,
 } from "@/mocks/engines/scoring-engine";
 import { requireEnrollment } from "@/mocks/engines/shared";
-import {
-	computeEnrollmentStreak,
-	isSprintDayActive,
-} from "@/mocks/engines/sprint-engine";
 import { apiFail, mockApi } from "@/mocks/runtime";
-import { batchStore } from "@/mocks/stores/batch-store";
 import {
 	type LearnerRecord,
 	learnerStore,
@@ -246,10 +243,10 @@ function buildDailyQuestSummary(
 	asOfDate: Date,
 ): DailyQuestSummary {
 	const todayDhaka = toDhakaDateString(asOfDate);
-	const batchView = batchStore.getLearnerBatchView(
-		enrollment.batchId,
-		enrollment.batchJoinedAt ?? enrollment.passStartedAt,
-	);
+	const batchCode = enrollment.batchId
+		? enrollment.batchId.toUpperCase()
+		: null;
+	const batchName = enrollment.batchId ? `Batch ${batchCode}` : null;
 	const mission = getDailyQuestForBatchAndDate(
 		enrollment.careerTrackSlug,
 		enrollment.batchId,
@@ -270,8 +267,8 @@ function buildDailyQuestSummary(
 
 	return {
 		dateDhaka: todayDhaka,
-		batchCode: batchView?.code ?? null,
-		batchName: batchView?.name ?? null,
+		batchCode,
+		batchName,
 		mission,
 		latestAttempt,
 		completedToday: Boolean(completedAttempt),
@@ -279,7 +276,7 @@ function buildDailyQuestSummary(
 			? buildDailyQuestShareSummary({
 					trackName: pack.careerTrackName,
 					dateDhaka: todayDhaka,
-					batchCode: batchView?.code ?? null,
+					batchCode,
 					attempt: completedAttempt,
 				})
 			: null,
@@ -601,12 +598,23 @@ export function applyAttemptCompletionSync(params: {
 						? "targeted_review"
 						: "quest_mission";
 
-		// Match specific Sprint task first (by sprintTaskId, then referenceId, then first incomplete of matching type)
+		// Match specific Sprint task first (by sprintTaskId on today or any day, then referenceId, then first incomplete of matching type)
 		let matchedTask = evaluatedAttempt.savedState.sprintTaskId
 			? targetDay.plannedTasks.find(
 					(t) => t.id === evaluatedAttempt.savedState.sprintTaskId,
 				)
 			: undefined;
+		if (!matchedTask && evaluatedAttempt.savedState.sprintTaskId) {
+			for (const day of nextSprintDays) {
+				const found = day.plannedTasks.find(
+					(t) => t.id === evaluatedAttempt.savedState.sprintTaskId,
+				);
+				if (found) {
+					matchedTask = found;
+					break;
+				}
+			}
+		}
 		if (!matchedTask) {
 			matchedTask = targetDay.plannedTasks.find(
 				(t) => !t.completed && t.referenceId === mission.id,
@@ -614,7 +622,11 @@ export function applyAttemptCompletionSync(params: {
 		}
 		if (!matchedTask) {
 			matchedTask = targetDay.plannedTasks.find(
-				(t) => !t.completed && t.taskType === taskType,
+				(t) =>
+					!t.completed &&
+					(t.taskType === taskType ||
+						(taskType === "quest_mission" &&
+							t.taskType === "independent_challenge")),
 			);
 		}
 		// Only mark Sprint task completed when learner passed (or completed a Daily Quest)
@@ -622,6 +634,8 @@ export function applyAttemptCompletionSync(params: {
 			evaluatedAttempt.passed || mission.missionType === "daily_quest";
 		if (matchedTask && qualifiesTaskComplete) {
 			matchedTask.completed = true;
+			matchedTask.status = "completed";
+			matchedTask.actionHint = "view_results";
 			matchedTask.referenceId = mission.id;
 		}
 

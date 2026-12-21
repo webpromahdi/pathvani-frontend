@@ -33,7 +33,8 @@ export default function DiagnosedOverview({
 }: {
 	journey: LearnerJourney;
 }) {
-	const report = useSkillGapReport(true);
+	const enrollmentId = journey.enrollment?.id ?? journey.enrollmentId ?? null;
+	const report = useSkillGapReport(enrollmentId, Boolean(enrollmentId));
 	if (report.isPending) return <LoadingState />;
 	if (report.isError || !report.data) {
 		return <ErrorState onRetry={() => report.refetch()} />;
@@ -42,9 +43,7 @@ export default function DiagnosedOverview({
 	const data = report.data;
 	const focus = data.priorities[0];
 	const pendingPayment = journey.subscription?.pendingPayment ?? null;
-	const passCtaHref = pendingPayment
-		? `${LEARNER_ROUTES.checkoutPayment}?paymentId=${encodeURIComponent(pendingPayment.id)}`
-		: LEARNER_ROUTES.checkout;
+	const passCtaHref = LEARNER_ROUTES.subscription;
 
 	const assessedSkills = data.skills.filter((s) => s.estimate !== null);
 	const averageEstimate =

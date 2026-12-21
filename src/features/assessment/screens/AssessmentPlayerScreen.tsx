@@ -1,21 +1,26 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import {
+	AlertTriangleIcon,
 	ArrowLeftIcon,
 	ArrowRightIcon,
 	CloudCheckIcon,
 	ListChecksIcon,
 	Loader2Icon,
 	LogOutIcon,
+	RefreshCwIcon,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import type {
-	DiagnosticAssessment,
-	DiagnosticAttempt,
+import {
+	type DiagnosticAssessment,
+	type DiagnosticAttempt,
+	isDiagnosticAttemptSubmitted,
+	isDiagnosticVersionConflictError,
 } from "@/api/contracts/learner/diagnostic";
-import { getErrorMessage } from "@/api/errors";
+import { getErrorCode, getErrorMessage, getErrorStatus } from "@/api/errors";
 import BrandLogo from "@/components/shared/BrandLogo";
 import ClientRedirect from "@/components/shared/ClientRedirect";
 import FormErrorAlert from "@/components/shared/FormErrorAlert";
@@ -31,38 +36,124 @@ import {
 	SheetTrigger,
 } from "@/components/ui/sheet";
 import { LEARNER_ROUTES } from "@/config/routes";
-import AssessmentAnalysisScreen from "@/features/assessment/components/AssessmentAnalysisScreen";
+import AssessmentAnalysisScreen, {
+	resolveAnalysisStepIndex,
+} from "@/features/assessment/components/AssessmentAnalysisScreen";
 import AssessmentReviewSummary from "@/features/assessment/components/AssessmentReviewSummary";
 import ConfirmSubmissionDialog from "@/features/assessment/components/ConfirmSubmissionDialog";
 import QuestionNavigator from "@/features/assessment/components/QuestionNavigator";
 import QuestionRenderer from "@/features/assessment/components/QuestionRenderer";
-import { useAssessmentPlayer } from "@/features/assessment/hooks/use-assessment-player";
+import {
+	type AssessmentDraftPayload,
+	useAssessmentPlayer,
+} from "@/features/assessment/hooks/use-assessment-player";
 import {
 	countAnswered,
 	getFlaggedQuestionNumbers,
 	getUnansweredQuestionNumbers,
 } from "@/features/assessment/lib";
 import {
+	useRetryDiagnosticAnalysis,
 	useSaveAssessmentDraft,
 	useSubmitAssessment,
 } from "@/features/learner/shared/hooks/use-learner-mutations";
 import {
+	learnerKeys,
+	useDiagnosticAnalysisStatus,
+	useDiagnosticReview,
 	useDiagnosticSession,
+	useLearnerId,
 	useLearnerJourney,
 } from "@/features/learner/shared/hooks/use-learner-queries";
 import { hasCompletedOnboarding } from "@/lib/learner-stage";
 
-function sleep(ms: number) {
-	return new Promise<void>((resolve) => {
-		setTimeout(resolve, ms);
+function DiagnosticAnalysisMonitor({
+	enrollmentId,
+	assessmentTitle,
+	trackTitle,
+	fallbackAnsweredCount,
+	initialFailureMessage,
+}: {
+	enrollmentId: string;
+	assessmentTitle: string;
+	trackTitle: string;
+	fallbackAnsweredCount: number;
+	initialFailureMessage?: string | null;
+}) {
+	const router = useRouter();
+	const queryClient = useQueryClient();
+	const learnerId = useLearnerId();
+	const retryMutation = useRetryDiagnosticAnalysis();
+	const [retryError, setRetryError] = useState<string | null>(
+		initialFailureMessage ?? null,
+	);
+
+	const analysisQuery = useDiagnosticAnalysisStatus(enrollmentId, {
+		enabled: true,
+		poll: !retryMutation.isPending,
+		pollIntervalMs: 2000,
 	});
+
+	const statusData = analysisQuery.data;
+	const analysisStatus = statusData?.analysisStatus ?? "processing";
+	const analysisStage = statusData?.analysisStage ?? "answers_received";
+	const answeredCount = statusData?.answeredCount ?? fallbackAnsweredCount;
+
+	useEffect(() => {
+		if (analysisStatus === "completed") {
+			void queryClient.invalidateQueries({
+				queryKey: learnerKeys.all(learnerId),
+			});
+			router.replace(LEARNER_ROUTES.report);
+		}
+	}, [analysisStatus, learnerId, queryClient, router]);
+
+	const handleRetry = () => {
+		setRetryError(null);
+		retryMutation.mutate(enrollmentId, {
+			onSuccess: (result) => {
+				if (result.analysisStatus === "completed") {
+					router.replace(LEARNER_ROUTES.report);
+				} else {
+					void analysisQuery.refetch();
+				}
+			},
+			onError: (err) => {
+				setRetryError(getErrorMessage(err));
+				void analysisQuery.refetch();
+			},
+		});
+	};
+
+	const isFailed =
+		!retryMutation.isPending &&
+		(analysisStatus === "failed" || Boolean(retryError && !statusData));
+
+	return (
+		<AssessmentAnalysisScreen
+			assessmentTitle={assessmentTitle}
+			trackTitle={trackTitle}
+			answeredCount={answeredCount}
+			activeStep={resolveAnalysisStepIndex(analysisStage, analysisStatus)}
+			status={isFailed ? "failed" : "processing"}
+			errorMessage={retryError ?? statusData?.error?.message ?? null}
+			isRetrying={retryMutation.isPending}
+			onRetry={handleRetry}
+		/>
+	);
 }
 
 export default function AssessmentPlayerView() {
 	const journey = useLearnerJourney();
-	const ready = hasCompletedOnboarding(journey.data?.enrollment ?? null);
-	const session = useDiagnosticSession(ready);
-	const [isAnalyzing, setIsAnalyzing] = useState(false);
+	const enrollment = journey.data?.enrollment ?? null;
+	const enrollmentId = enrollment?.id ?? journey.data?.enrollmentId ?? null;
+	const ready = hasCompletedOnboarding(enrollment, journey.data?.onboarding);
+	const session = useDiagnosticSession(enrollmentId, ready);
+	const [analysisMode, setAnalysisMode] = useState<{
+		active: boolean;
+		answeredCount: number;
+		initialFailureMessage?: string | null;
+	}>({ active: false, answeredCount: 0 });
 
 	if (journey.isPending || (ready && session.isPending)) {
 		return <LoadingState className="min-h-svh" />;
@@ -79,40 +170,86 @@ export default function AssessmentPlayerView() {
 	}
 
 	const attempt = session.data?.attempt;
-	if (!ready || !session.data || !attempt) {
+	if (!ready || !enrollmentId || !session.data || !attempt) {
 		return <ClientRedirect to={LEARNER_ROUTES.diagnose} />;
 	}
-	// Prevent editing or retaking once submitted, while allowing the active AI analysis sequence to finish
-	if (attempt.status === "submitted" && !isAnalyzing) {
+
+	const trackTitle = journey.data.careerTrack?.title ?? "";
+	const isCompleted =
+		attempt.status === "evaluated" ||
+		journey.data.diagnostic.lifecycleStatus === "completed" ||
+		journey.data.diagnostic.analysisStatus === "completed";
+	const isProcessingOrFailed =
+		journey.data.stage === "diagnostic_processing" ||
+		journey.data.stage === "diagnostic_failed" ||
+		journey.data.diagnostic.lifecycleStatus === "processing" ||
+		journey.data.diagnostic.lifecycleStatus === "failed" ||
+		attempt.status === "submitted";
+
+	if (analysisMode.active) {
+		return (
+			<DiagnosticAnalysisMonitor
+				enrollmentId={enrollmentId}
+				assessmentTitle={session.data.assessment.title}
+				trackTitle={trackTitle}
+				fallbackAnsweredCount={
+					analysisMode.answeredCount || journey.data.diagnostic.answeredCount
+				}
+				initialFailureMessage={analysisMode.initialFailureMessage}
+			/>
+		);
+	}
+
+	if (isCompleted) {
 		return <ClientRedirect to={LEARNER_ROUTES.report} />;
+	}
+
+	if (isProcessingOrFailed && isDiagnosticAttemptSubmitted(attempt.status)) {
+		return (
+			<DiagnosticAnalysisMonitor
+				enrollmentId={enrollmentId}
+				assessmentTitle={session.data.assessment.title}
+				trackTitle={trackTitle}
+				fallbackAnsweredCount={journey.data.diagnostic.answeredCount}
+			/>
+		);
 	}
 
 	return (
 		<AssessmentPlayer
+			enrollmentId={enrollmentId}
 			assessment={session.data.assessment}
 			attempt={attempt}
-			trackTitle={journey.data.careerTrack?.title ?? ""}
-			isAnalyzing={isAnalyzing}
-			onStartAnalysis={() => setIsAnalyzing(true)}
-			onCancelAnalysis={() => setIsAnalyzing(false)}
+			onReloadSession={async () => {
+				const refetched = await session.refetch();
+				return refetched.data?.attempt ?? null;
+			}}
+			onEnterAnalysis={(answeredCount, initialFailureMessage) =>
+				setAnalysisMode({
+					active: true,
+					answeredCount,
+					initialFailureMessage,
+				})
+			}
 		/>
 	);
 }
 
 function AssessmentPlayer({
+	enrollmentId,
 	assessment,
 	attempt,
-	trackTitle,
-	isAnalyzing,
-	onStartAnalysis,
-	onCancelAnalysis,
+	onReloadSession,
+	onEnterAnalysis,
 }: {
+	enrollmentId: string;
 	assessment: DiagnosticAssessment;
 	attempt: DiagnosticAttempt;
-	trackTitle: string;
-	isAnalyzing: boolean;
-	onStartAnalysis: () => void;
-	onCancelAnalysis: () => void;
+	onReloadSession: () => Promise<DiagnosticAttempt | null>;
+	onEnterAnalysis: (
+		answeredCount: number,
+		initialFailureMessage?: string | null,
+	) => void;
 }) {
 	const router = useRouter();
 	const saveDraft = useSaveAssessmentDraft();
@@ -120,10 +257,15 @@ function AssessmentPlayer({
 	const [confirmOpen, setConfirmOpen] = useState(false);
 	const [navOpen, setNavOpen] = useState(false);
 	const [submitError, setSubmitError] = useState<string | null>(null);
-	const [analysisStep, setAnalysisStep] = useState(0);
-	const [submittedAnsweredCount, setSubmittedAnsweredCount] = useState(0);
+	const [versionConflict, setVersionConflict] = useState<string | null>(null);
+	const [isReloadingSession, setIsReloadingSession] = useState(false);
+	const [inFlightSaves, setInFlightSaves] = useState(0);
+
 	const mountedRef = useRef(true);
 	const submittingRef = useRef(false);
+	const versionRef = useRef<number>(attempt.version ?? 1);
+	const versionConflictRef = useRef(false);
+	const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
 
 	useEffect(() => {
 		mountedRef.current = true;
@@ -132,31 +274,118 @@ function AssessmentPlayer({
 		};
 	}, []);
 
+	const { mutateAsync: saveDraftAsync } = saveDraft;
+
+	const enqueueDraftSave = useCallback(
+		(draft: AssessmentDraftPayload): Promise<void> => {
+			if (versionConflictRef.current) {
+				return Promise.resolve();
+			}
+			const task = saveQueueRef.current.then(async () => {
+				if (versionConflictRef.current) return;
+				if (mountedRef.current) {
+					setInFlightSaves((count) => count + 1);
+				}
+				try {
+					const saved = await saveDraftAsync({
+						enrollmentId,
+						draft: {
+							responses: draft.responses,
+							clearedQuestionIds: draft.clearedQuestionIds,
+							currentIndex: draft.currentIndex,
+							currentStage: draft.currentStage,
+							flaggedQuestionIds: draft.flaggedQuestionIds,
+							expectedVersion: versionRef.current,
+						},
+					});
+					if (saved.version !== undefined) {
+						versionRef.current = saved.version;
+					}
+				} catch (error) {
+					const code = getErrorCode(error);
+					const status = getErrorStatus(error);
+					if (
+						isDiagnosticVersionConflictError(code ?? undefined) ||
+						(status === 409 && code?.includes("VERSION"))
+					) {
+						versionConflictRef.current = true;
+						if (mountedRef.current) {
+							setVersionConflict(getErrorMessage(error));
+						}
+						return;
+					}
+					if (mountedRef.current) {
+						toast.error(
+							"Your latest answer couldn't be saved. We'll retry on your next change.",
+						);
+					}
+				} finally {
+					if (mountedRef.current) {
+						setInFlightSaves((count) => Math.max(0, count - 1));
+					}
+				}
+			});
+			saveQueueRef.current = task.catch(() => {});
+			return task;
+		},
+		[enrollmentId, saveDraftAsync],
+	);
+
 	const player = useAssessmentPlayer({
 		questions: assessment.questions,
 		initialResponses: attempt.responses,
 		initialFlaggedIds: attempt.flaggedQuestionIds,
 		initialIndex: attempt.currentIndex,
-		onSave: (draft) =>
-			saveDraft.mutate(draft, {
-				onError: () =>
-					toast.error(
-						"Your latest answer couldn't be saved. We'll retry on your next change.",
-					),
-			}),
+		initialReviewing: attempt.currentStage === "review",
+		onSave: (draft) => {
+			void enqueueDraftSave(draft);
+		},
 	});
 
-	const total = assessment.questions.length;
-	const answered = countAnswered(assessment.questions, player.responses);
-	const unansweredNumbers = getUnansweredQuestionNumbers(
-		assessment.questions,
-		player.responses,
+	const reviewQuery = useDiagnosticReview(
+		enrollmentId,
+		player.reviewing && inFlightSaves === 0 && !versionConflict,
 	);
-	const flaggedNumbers = getFlaggedQuestionNumbers(
-		assessment.questions,
-		player.flaggedIds,
-	);
-	const isSaving = saveDraft.isPending || player.hasPendingSave;
+
+	const handleReloadAfterConflict = async () => {
+		setIsReloadingSession(true);
+		try {
+			const latest = await onReloadSession();
+			if (latest) {
+				versionRef.current = latest.version ?? 1;
+				versionConflictRef.current = false;
+				setVersionConflict(null);
+				player.syncFromServer({
+					responses: latest.responses,
+					flaggedQuestionIds: latest.flaggedQuestionIds,
+					currentIndex: latest.currentIndex,
+					currentStage: latest.currentStage,
+				});
+				toast.success("Synced latest Skill Test session.");
+			}
+		} catch (error) {
+			toast.error(getErrorMessage(error));
+		} finally {
+			if (mountedRef.current) {
+				setIsReloadingSession(false);
+			}
+		}
+	};
+
+	const total = reviewQuery.data?.totalQuestions ?? assessment.questions.length;
+	const answered =
+		player.reviewing && reviewQuery.data
+			? reviewQuery.data.answeredCount
+			: countAnswered(assessment.questions, player.responses);
+	const unansweredNumbers =
+		player.reviewing && reviewQuery.data
+			? reviewQuery.data.unansweredQuestionNumbers
+			: getUnansweredQuestionNumbers(assessment.questions, player.responses);
+	const flaggedNumbers =
+		player.reviewing && reviewQuery.data
+			? reviewQuery.data.flaggedQuestionNumbers
+			: getFlaggedQuestionNumbers(assessment.questions, player.flaggedIds);
+	const isSaving = inFlightSaves > 0 || player.hasPendingSave;
 
 	const [isExiting, setIsExiting] = useState(false);
 
@@ -165,7 +394,7 @@ function AssessmentPlayer({
 		setIsExiting(true);
 		player.cancelPending();
 		try {
-			await saveDraft.mutateAsync(player.getSnapshot());
+			await enqueueDraftSave(player.getSnapshot());
 		} catch {
 			// Best-effort persistence before exit; keep navigation responsive.
 		}
@@ -174,59 +403,50 @@ function AssessmentPlayer({
 	};
 
 	const doSubmit = async () => {
-		if (submittingRef.current) return;
+		if (submittingRef.current || versionConflictRef.current) return;
 		submittingRef.current = true;
 		player.cancelPending();
+		await saveQueueRef.current;
+
 		const snapshot = player.getSnapshot();
-		setSubmitError(null);
-		setSubmittedAnsweredCount(
-			countAnswered(assessment.questions, snapshot.responses),
+		const answeredCount = countAnswered(
+			assessment.questions,
+			snapshot.responses,
 		);
+		setSubmitError(null);
 		setConfirmOpen(false);
-		setAnalysisStep(0);
-		onStartAnalysis();
 
 		try {
-			await Promise.all([
-				submit.mutateAsync({
+			const result = await submit.mutateAsync({
+				enrollmentId,
+				input: {
 					responses: snapshot.responses,
+					clearedQuestionIds: snapshot.clearedQuestionIds,
 					flaggedQuestionIds: snapshot.flaggedQuestionIds,
-				}),
-				sleep(650),
-			]);
+					confirmFinalSubmission: true,
+				},
+			});
 			if (!mountedRef.current) return;
 
-			setAnalysisStep(1);
-			await sleep(950);
-			if (!mountedRef.current) return;
-
-			setAnalysisStep(2);
-			await sleep(950);
-			if (!mountedRef.current) return;
-
-			setAnalysisStep(3);
-			await sleep(320);
-			if (!mountedRef.current) return;
-
-			router.replace(LEARNER_ROUTES.report);
+			if (result.analysisStatus === "completed" && result.reportAvailable) {
+				router.replace(LEARNER_ROUTES.report);
+				return;
+			}
+			onEnterAnalysis(result.answeredCount);
 		} catch (error) {
 			submittingRef.current = false;
 			if (!mountedRef.current) return;
-			onCancelAnalysis();
+			const code = getErrorCode(error);
+			if (
+				code === "DIAGNOSTIC_ANALYSIS_FAILED" ||
+				code === "ANALYSIS_FAILED_USE_RETRY"
+			) {
+				onEnterAnalysis(answeredCount, getErrorMessage(error));
+				return;
+			}
 			setSubmitError(getErrorMessage(error));
 		}
 	};
-
-	if (isAnalyzing) {
-		return (
-			<AssessmentAnalysisScreen
-				assessmentTitle={assessment.title}
-				trackTitle={trackTitle}
-				answeredCount={submittedAnsweredCount}
-				activeStep={analysisStep}
-			/>
-		);
-	}
 
 	const progressPercent = total > 0 ? (answered / total) * 100 : 0;
 
@@ -247,7 +467,15 @@ function AssessmentPlayer({
 							aria-live="polite"
 							className="hidden items-center gap-1.5 text-xs font-medium text-muted-foreground sm:inline-flex sm:text-[13px]"
 						>
-							{isSaving ? (
+							{versionConflict ? (
+								<>
+									<AlertTriangleIcon
+										className="size-4 text-warning"
+										aria-hidden="true"
+									/>
+									<span>Sync needed</span>
+								</>
+							) : isSaving ? (
 								<>
 									<Loader2Icon
 										className="size-4 animate-spin text-primary"
@@ -275,7 +503,7 @@ function AssessmentPlayer({
 							size="lg"
 							className="h-9 gap-2 border-border px-3 text-xs font-medium text-foreground sm:px-3.5 sm:text-[13px]"
 							onClick={saveAndExit}
-							disabled={isExiting}
+							disabled={isExiting || submit.isPending}
 						>
 							<LogOutIcon className="size-4" aria-hidden="true" />
 							<span className="hidden sm:inline">Save &amp; exit</span>
@@ -290,6 +518,45 @@ function AssessmentPlayer({
 				/>
 			</header>
 
+			{versionConflict ? (
+				<div
+					role="alert"
+					className="border-b border-warning/45 bg-warning/10 px-4 py-3.5 sm:px-6"
+				>
+					<div className="mx-auto flex w-full max-w-6xl flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+						<div className="flex items-start gap-2.5 text-sm text-foreground">
+							<AlertTriangleIcon
+								className="mt-0.5 size-4.5 shrink-0 text-warning"
+								aria-hidden="true"
+							/>
+							<div>
+								<p className="font-semibold">
+									Session updated in another tab or window
+								</p>
+								<p className="text-xs/relaxed text-muted-foreground">
+									{versionConflict}
+								</p>
+							</div>
+						</div>
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							disabled={isReloadingSession}
+							onClick={() => void handleReloadAfterConflict()}
+							className="shrink-0"
+						>
+							<RefreshCwIcon
+								data-icon="inline-start"
+								className={isReloadingSession ? "animate-spin" : undefined}
+								aria-hidden="true"
+							/>
+							{isReloadingSession ? "Reloading…" : "Reload latest session"}
+						</Button>
+					</div>
+				</div>
+			) : null}
+
 			{player.reviewing ? (
 				<main
 					id="main"
@@ -299,6 +566,8 @@ function AssessmentPlayer({
 						questions={assessment.questions}
 						responses={player.responses}
 						flaggedIds={player.flaggedIds}
+						reviewSummary={reviewQuery.data}
+						isSyncingReview={inFlightSaves > 0 || reviewQuery.isFetching}
 						onEdit={player.goTo}
 					/>
 					<FormErrorAlert title="Submission failed" message={submitError} />
@@ -408,7 +677,7 @@ function AssessmentPlayer({
 									setSubmitError(null);
 									setConfirmOpen(true);
 								}}
-								disabled={submit.isPending}
+								disabled={submit.isPending || Boolean(versionConflict)}
 							>
 								<span>
 									{submitError ? "Retry submission" : "Continue to submission"}
@@ -450,9 +719,10 @@ function AssessmentPlayer({
 				totalQuestions={total}
 				unansweredNumbers={unansweredNumbers}
 				flaggedNumbers={flaggedNumbers}
+				warningMessage={reviewQuery.data?.warningMessage}
 				isSubmitting={submit.isPending}
 				submitError={submitError}
-				onConfirm={doSubmit}
+				onConfirm={() => void doSubmit()}
 			/>
 		</div>
 	);

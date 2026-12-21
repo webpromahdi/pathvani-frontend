@@ -6,25 +6,43 @@ export interface CvUploadInput {
 	mimeType: string;
 }
 
-/** Shared by the upload UI and the mock service. Returns an error message or null. */
-export function validateCvFile(input: CvUploadInput): string | null {
-	const lower = input.fileName.toLowerCase();
+function normalizeCvCandidate(input: CvUploadInput | File): CvUploadInput {
+	if (typeof File !== "undefined" && input instanceof File) {
+		return {
+			fileName: input.name,
+			fileSize: input.size,
+			mimeType: input.type,
+		};
+	}
+	return input as CvUploadInput;
+}
+
+/** Shared by the upload UI and tests. Returns an error message or null. */
+export function validateCvFile(input: CvUploadInput | File): string | null {
+	const candidate = normalizeCvCandidate(input);
+	const mime = candidate.mimeType.trim().toLowerCase();
+	if (mime.startsWith("audio/") || mime.startsWith("video/")) {
+		return "Audio and video recordings cannot be uploaded. Upload a PDF or DOCX CV.";
+	}
+	const lower = candidate.fileName.toLowerCase();
 	const extensionOk = cvUploadConfig.acceptedExtensions.some((extension) =>
 		lower.endsWith(extension),
 	);
-	const mimeOk =
-		!input.mimeType ||
-		cvUploadConfig.acceptedMimeTypes.includes(input.mimeType);
-	if (!extensionOk || !mimeOk)
+	const mimeOk = !mime || cvUploadConfig.acceptedMimeTypes.includes(mime);
+	if (!extensionOk || !mimeOk) {
 		return "This file type isn't supported. Upload a PDF or DOCX file.";
-	if (input.fileSize > cvUploadConfig.maxSizeMb * 1024 * 1024) {
+	}
+	if (candidate.fileSize > cvUploadConfig.maxSizeMb * 1024 * 1024) {
 		return `This file is larger than ${cvUploadConfig.maxSizeMb} MB. Upload a smaller file.`;
 	}
-	if (input.fileSize === 0) return "This file is empty. Choose another file.";
+	if (candidate.fileSize === 0) {
+		return "This file is empty. Choose another file.";
+	}
 	return null;
 }
 
 export function formatFileSize(bytes: number) {
+	if (bytes <= 0) return "";
 	if (bytes < 1024) return `${bytes} B`;
 	if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
 	return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;

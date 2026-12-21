@@ -1,105 +1,206 @@
-import type { ApiResponse } from "@/api/contracts/api";
-import type {
-	CheckoutInitiationResult,
-	EnrollmentSubscriptionStatus,
-	InitiatePassCheckoutInput,
-	LearnerBatchView,
-	PassPlanDisclosure,
-	PaymentSettlementResult,
-	RefundEligibilityEvaluation,
-	RequestRefundInput,
-	SanitizedPaymentRecord,
-	VerifyPaymentInput,
-} from "@/api/contracts/learner/subscription";
-import { httpRequest, unwrapEnvelope } from "@/api/http-client";
-import { isMockMode } from "@/config/env";
 import {
+	type BackendBatchWrapper,
+	type BackendCheckoutInitiationResult,
+	type BackendEnrollmentSubscriptionStatus,
+	type BackendPaymentDetailResult,
+	type BackendPaymentSettlementResult,
+	type BackendRefundRequestResult,
+	type BackendSanitizedPaymentRecord,
+	buildInitiatePassCheckoutPayload,
+	buildRequestRefundPayload,
+	buildVerifyPaymentPayload,
+	type CheckoutInitiationResult,
+	type EnrollmentSubscriptionStatus,
+	type InitiatePassCheckoutInput,
+	type LearnerBatchView,
 	type ListMyPaymentsFilters,
-	paymentService,
-} from "@/mocks/handlers/learner/payment.handler";
+	mapBackendBatchSummary,
+	mapBackendCheckoutInitiationResult,
+	mapBackendPaymentDetail,
+	mapBackendPaymentRecord,
+	mapBackendPaymentSettlementResult,
+	mapBackendRefundRequestResult,
+	mapBackendSubscriptionStatus,
+	type PassPlanDisclosure,
+	type PaymentDetailPayload,
+	type PaymentHistoryPayload,
+	type PaymentSettlementResult,
+	type RefundRequestPayload,
+	type RequestRefundInput,
+	type SanitizedPaymentRecord,
+	type VerifyPaymentInput,
+} from "@/api/contracts/learner/subscription";
+import { httpRequest, httpRequestPaginated } from "@/api/http-client";
 
-export type { ListMyPaymentsFilters };
-
-type Unwrapped<T> = T extends Promise<ApiResponse<infer D>> ? D : never;
-export type PaymentHistoryPayload = Unwrapped<
-	ReturnType<typeof paymentService.listMyPayments>
->;
-export type PaymentDetailPayload = {
-	payment: SanitizedPaymentRecord;
-	refundEligibility: RefundEligibilityEvaluation;
+export type {
+	ListMyPaymentsFilters,
+	PaymentDetailPayload,
+	PaymentHistoryPayload,
+	RefundRequestPayload,
 };
-export type RefundRequestPayload = Unwrapped<
-	ReturnType<typeof paymentService.requestRefund>
->;
+
+export interface PaymentRequestOptions {
+	baseUrl?: string;
+}
 
 export const paymentClient = {
-	getPassPlans: (careerTrackSlug?: string): Promise<PassPlanDisclosure> =>
-		isMockMode
-			? unwrapEnvelope(paymentService.getPassPlans(careerTrackSlug))
-			: httpRequest<PassPlanDisclosure>("/api/v1/payments/plans", {
-					query: { careerTrackSlug },
-				}),
+	getPassPlans: (
+		careerTrackSlug?: string,
+		options?: PaymentRequestOptions,
+	): Promise<PassPlanDisclosure> =>
+		httpRequest<PassPlanDisclosure>("/api/v1/payments/plans", {
+			method: "GET",
+			baseUrl: options?.baseUrl,
+			query: {
+				careerTrackSlug: careerTrackSlug?.trim() || undefined,
+			},
+		}),
 
-	getSubscriptionStatus: (): Promise<EnrollmentSubscriptionStatus | null> =>
-		isMockMode
-			? unwrapEnvelope(paymentService.getSubscriptionStatus())
-			: httpRequest<EnrollmentSubscriptionStatus | null>(
-					"/api/v1/subscriptions/me",
-				),
+	getSubscriptionStatus: async (
+		enrollmentId: string,
+		options?: PaymentRequestOptions,
+	): Promise<EnrollmentSubscriptionStatus> => {
+		const data = await httpRequest<BackendEnrollmentSubscriptionStatus>(
+			`/api/v1/payments/enrollments/${encodeURIComponent(enrollmentId)}/subscription`,
+			{
+				method: "GET",
+				baseUrl: options?.baseUrl,
+			},
+		);
+		return mapBackendSubscriptionStatus(data);
+	},
 
-	initiatePassCheckout: (
+	/**
+	 * Initializes a hosted SSLCommerz checkout session.
+	 * Returns `checkout.gatewayUrl` for full browser redirect.
+	 */
+	initiatePassCheckout: async (
 		input: InitiatePassCheckoutInput,
-	): Promise<CheckoutInitiationResult> =>
-		isMockMode
-			? unwrapEnvelope(paymentService.initiatePassCheckout(input))
-			: httpRequest<CheckoutInitiationResult>(
-					"/api/v1/payments/pass-checkout",
-					{ method: "POST", body: input },
-				),
+		options?: PaymentRequestOptions,
+	): Promise<CheckoutInitiationResult> => {
+		const data = await httpRequest<BackendCheckoutInitiationResult>(
+			"/api/v1/payments/checkout",
+			{
+				method: "POST",
+				body: buildInitiatePassCheckoutPayload(input),
+				baseUrl: options?.baseUrl,
+			},
+		);
+		return mapBackendCheckoutInitiationResult(data);
+	},
 
-	verifyPayment: (
+	/**
+	 * Server-authoritative payment verification & settlement (`POST /api/v1/payments/:id/verify`).
+	 * Strips any non-schema fields so strict backend Zod validation never rejects requests.
+	 */
+	verifyPayment: async (
 		paymentId: string,
-		input: VerifyPaymentInput,
-	): Promise<PaymentSettlementResult> =>
-		isMockMode
-			? unwrapEnvelope(paymentService.verifyPayment(paymentId, input))
-			: httpRequest<PaymentSettlementResult>(
-					`/api/v1/payments/${encodeURIComponent(paymentId)}/verify`,
-					{ method: "POST", body: input },
-				),
+		input: VerifyPaymentInput = {},
+		options?: PaymentRequestOptions,
+	): Promise<PaymentSettlementResult> => {
+		const data = await httpRequest<BackendPaymentSettlementResult>(
+			`/api/v1/payments/${encodeURIComponent(paymentId)}/verify`,
+			{
+				method: "POST",
+				body: buildVerifyPaymentPayload(input),
+				baseUrl: options?.baseUrl,
+			},
+		);
+		return mapBackendPaymentSettlementResult(data);
+	},
 
-	listMyPayments: (
+	/**
+	 * Reconciles status of an existing pending or risk-held transaction without initiating a duplicate payment.
+	 */
+	checkPaymentStatus: async (
+		paymentId: string,
+		options?: PaymentRequestOptions,
+	): Promise<PaymentSettlementResult> => {
+		const data = await httpRequest<BackendPaymentSettlementResult>(
+			`/api/v1/payments/${encodeURIComponent(paymentId)}/verify`,
+			{
+				method: "POST",
+				body: {},
+				baseUrl: options?.baseUrl,
+			},
+		);
+		return mapBackendPaymentSettlementResult(data);
+	},
+
+	listMyPayments: async (
 		filters: ListMyPaymentsFilters = {},
-	): Promise<PaymentHistoryPayload> =>
-		isMockMode
-			? unwrapEnvelope(paymentService.listMyPayments(filters))
-			: httpRequest<PaymentHistoryPayload>("/api/v1/payments/me", {
-					query: {
-						status: filters.status,
-						provider: filters.provider,
-					},
-				}),
+		options?: PaymentRequestOptions,
+	): Promise<PaymentHistoryPayload> => {
+		const result = await httpRequestPaginated<BackendSanitizedPaymentRecord>(
+			"/api/v1/payments/me",
+			{
+				method: "GET",
+				baseUrl: options?.baseUrl,
+				query: {
+					page: filters.page,
+					limit: filters.limit,
+					enrollmentId: filters.enrollmentId,
+					status: filters.status,
+					paymentType: filters.paymentType,
+					provider: filters.provider,
+				},
+			},
+		);
+		const items = result.items
+			.map((row) => mapBackendPaymentRecord(row))
+			.filter((row): row is SanitizedPaymentRecord => row !== null);
+		return {
+			items,
+			meta: result.meta,
+		};
+	},
 
-	getPaymentById: (paymentId: string): Promise<PaymentDetailPayload> =>
-		isMockMode
-			? unwrapEnvelope(paymentService.getPaymentById(paymentId))
-			: httpRequest<PaymentDetailPayload>(
-					`/api/v1/payments/${encodeURIComponent(paymentId)}`,
-				),
+	getPaymentById: async (
+		paymentId: string,
+		options?: PaymentRequestOptions,
+	): Promise<PaymentDetailPayload> => {
+		const data = await httpRequest<BackendPaymentDetailResult>(
+			`/api/v1/payments/${encodeURIComponent(paymentId)}`,
+			{
+				method: "GET",
+				baseUrl: options?.baseUrl,
+			},
+		);
+		return mapBackendPaymentDetail(data);
+	},
 
-	requestRefund: (
+	requestRefund: async (
 		paymentId: string,
 		input: RequestRefundInput,
-	): Promise<RefundRequestPayload> =>
-		isMockMode
-			? unwrapEnvelope(paymentService.requestRefund(paymentId, input))
-			: httpRequest<RefundRequestPayload>(
-					`/api/v1/payments/${encodeURIComponent(paymentId)}/refund-requests`,
-					{ method: "POST", body: input },
-				),
+		options?: PaymentRequestOptions,
+	): Promise<RefundRequestPayload> => {
+		const data = await httpRequest<BackendRefundRequestResult>(
+			`/api/v1/payments/${encodeURIComponent(paymentId)}/refund-request`,
+			{
+				method: "POST",
+				body: buildRequestRefundPayload(input),
+				baseUrl: options?.baseUrl,
+			},
+		);
+		return mapBackendRefundRequestResult(data);
+	},
 
-	getMyBatch: (): Promise<LearnerBatchView | null> =>
-		isMockMode
-			? unwrapEnvelope(paymentService.getMyBatch())
-			: httpRequest<LearnerBatchView | null>("/api/v1/batches/me"),
+	/**
+	 * Fetches the learner's automatically assigned Batch.
+	 * Uses enrollment-scoped `/api/v1/batches/enrollments/:enrollmentId` when enrollmentId is known,
+	 * falling back to `/api/v1/batches/me`, and unwraps the `{ batch }` response wrapper.
+	 */
+	getMyBatch: async (
+		enrollmentId?: string | null,
+		options?: PaymentRequestOptions,
+	): Promise<LearnerBatchView | null> => {
+		const path = enrollmentId?.trim()
+			? `/api/v1/batches/enrollments/${encodeURIComponent(enrollmentId.trim())}`
+			: "/api/v1/batches/me";
+		const data = await httpRequest<BackendBatchWrapper>(path, {
+			method: "GET",
+			baseUrl: options?.baseUrl,
+		});
+		return mapBackendBatchSummary(data?.batch);
+	},
 };

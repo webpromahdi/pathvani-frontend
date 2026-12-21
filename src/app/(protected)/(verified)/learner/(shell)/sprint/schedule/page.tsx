@@ -1,10 +1,6 @@
-import type { Metadata } from "next";
-import SprintScheduleView from "@/features/learner/sprint/screens/SprintScheduleScreen";
+import { redirect } from "next/navigation";
+import { LEARNER_ROUTES } from "@/config/routes";
 
-export const metadata: Metadata = {
-	title: "Schedule and Pace",
-};
-
-export default function LearnerSprintSchedulePage() {
-	return <SprintScheduleView />;
+export default function LearnerSprintScheduleRedirectPage() {
+	redirect(LEARNER_ROUTES.sprint);
 }

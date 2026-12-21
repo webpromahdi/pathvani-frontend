@@ -1,16 +1,13 @@
 import { z } from "zod";
 
-export const checkoutFormSchema = z.object({
-	provider: z.enum(["bkash", "nagad", "card"], {
-		message: "Select a payment method to continue.",
-	}),
+export const checkoutTermsSchema = z.object({
 	acknowledgedTerms: z.boolean().refine((val) => val === true, {
 		message:
-			"You must acknowledge the 3-Month Pass service conditions and refund policy before continuing.",
+			"Please accept the Terms & Conditions before continuing to SSLCommerz.",
 	}),
 });
 
-export type CheckoutFormValues = z.infer<typeof checkoutFormSchema>;
+export type CheckoutTermsValues = z.infer<typeof checkoutTermsSchema>;
 
 export const refundRequestFormSchema = z.object({
 	reason: z

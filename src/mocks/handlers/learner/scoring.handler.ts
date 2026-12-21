@@ -39,6 +39,7 @@ export const scoringService = {
 					persistedAchievements: record.persistedAchievements,
 					dailyHistory: record.dailyScoreHistory,
 					scoringConfigMode: record.scoringConfigMode,
+					asOfDate: new Date(),
 				});
 
 				return {
@@ -67,6 +68,7 @@ export const scoringService = {
 					persistedAchievements: record.persistedAchievements,
 					dailyHistory: record.dailyScoreHistory,
 					scoringConfigMode: record.scoringConfigMode,
+					asOfDate: new Date(),
 				});
 				return evaluation.skillMap;
 			},
@@ -164,6 +166,7 @@ export const scoringService = {
 					persistedAchievements: record.persistedAchievements,
 					dailyHistory: record.dailyScoreHistory,
 					scoringConfigMode: record.scoringConfigMode,
+					asOfDate: new Date(),
 				});
 				return evaluation.achievementsAndRoad;
 			},

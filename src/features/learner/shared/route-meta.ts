@@ -36,16 +36,16 @@ const LEARNER_ROUTE_HANDLES: Record<string, RouteHandle> = {
 		crumbs: [{ label: "My Career Track", href: LEARNER_ROUTES.careerTrack }],
 	},
 	[LEARNER_ROUTES.sprint]: {
-		title: "Weekly Sprint",
+		title: "Sprint",
 		crumbs: [{ label: "Preparation" }],
 	},
 	[LEARNER_ROUTES.sprintSchedule]: {
-		title: "Schedule and Pace",
-		crumbs: [{ label: "Sprint", href: LEARNER_ROUTES.sprint }],
+		title: "Sprint",
+		crumbs: [{ label: "Preparation" }],
 	},
 	[LEARNER_ROUTES.sprintPauses]: {
-		title: "Rest Days and Pauses",
-		crumbs: [{ label: "Sprint", href: LEARNER_ROUTES.sprint }],
+		title: "Sprint",
+		crumbs: [{ label: "Preparation" }],
 	},
 	[LEARNER_ROUTES.careerQuest]: {
 		title: "Career Quest",
@@ -71,17 +71,21 @@ const LEARNER_ROUTE_HANDLES: Record<string, RouteHandle> = {
 		title: "Achievements & Career Road",
 		crumbs: [{ label: "My Progress" }],
 	},
+	[LEARNER_ROUTES.subscription]: {
+		title: "Subscription",
+		crumbs: [{ label: "Account" }],
+	},
 	[LEARNER_ROUTES.account]: {
-		title: "Account and Pass",
+		title: "Subscription",
 		crumbs: [{ label: "Account" }],
 	},
 	[LEARNER_ROUTES.accountPayments]: {
 		title: "Payment History",
-		crumbs: [{ label: "Account and Pass", href: LEARNER_ROUTES.account }],
+		crumbs: [{ label: "Subscription", href: LEARNER_ROUTES.subscription }],
 	},
 	[LEARNER_ROUTES.accountBatch]: {
 		title: "My Batch",
-		crumbs: [{ label: "Account and Pass", href: LEARNER_ROUTES.account }],
+		crumbs: [{ label: "Subscription", href: LEARNER_ROUTES.subscription }],
 	},
 	[LEARNER_ROUTES.settings]: {
 		title: "Settings",

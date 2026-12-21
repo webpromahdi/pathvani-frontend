@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { httpSessionStore } from "@/api/auth-session-store";
 import { devScenarioClient } from "@/api/clients/dev-scenario.client";
 import {
 	type DiagnosticSession,
@@ -12,13 +13,21 @@ import {
 	type PreferencesInput,
 	type ProfileUpdateInput,
 } from "@/api/clients/learner/journey.client";
-import type { ResponseMap } from "@/api/contracts/assessment";
-import type { IntakeProfile } from "@/api/contracts/learner/enrollment";
+import type { PaginatedResult } from "@/api/contracts/api";
+import { createSessionFromBackendUser } from "@/api/contracts/auth";
+import type {
+	SaveDiagnosticDraftInput,
+	SubmitDiagnosticInput,
+} from "@/api/contracts/learner/diagnostic";
+import type {
+	Enrollment,
+	IntakeProfile,
+} from "@/api/contracts/learner/enrollment";
 import type {
 	LearnerJourney,
 	LearnerScenario,
 } from "@/api/contracts/learner/learner";
-import type { CvUploadInput } from "@/lib/cv-validation";
+import { setAuthenticatedSessionCache } from "@/features/auth/lib/session-cache";
 import { learnerKeys, useLearnerId } from "./use-learner-queries";
 
 function useInvalidateLearner() {
@@ -28,11 +37,67 @@ function useInvalidateLearner() {
 		queryClient.invalidateQueries({ queryKey: learnerKeys.all(learnerId) });
 }
 
+function upsertEnrollmentInCache(
+	queryClient: ReturnType<typeof useQueryClient>,
+	learnerId: string,
+	updatedEnrollment: Enrollment,
+) {
+	queryClient.setQueryData<PaginatedResult<Enrollment>>(
+		learnerKeys.enrollments(learnerId),
+		(existing) => {
+			if (!existing) {
+				return {
+					items: [updatedEnrollment],
+					meta: { page: 1, limit: 20, total: 1 },
+				};
+			}
+			const exists = existing.items.some(
+				(item) => item.id === updatedEnrollment.id,
+			);
+			const nextItems = exists
+				? existing.items.map((item) =>
+						item.id === updatedEnrollment.id ? updatedEnrollment : item,
+					)
+				: [updatedEnrollment, ...existing.items];
+			return {
+				items: nextItems,
+				meta: {
+					...existing.meta,
+					total: exists ? existing.meta.total : existing.meta.total + 1,
+				},
+			};
+		},
+	);
+	queryClient.setQueryData<Enrollment>(
+		learnerKeys.enrollment(learnerId, updatedEnrollment.id),
+		updatedEnrollment,
+	);
+}
+
+export type SelectCareerTrackInput =
+	| string
+	| {
+			careerTrackSlug: string;
+			enrollmentId?: string | null;
+	  };
+
 export function useSelectCareerTrack() {
-	const invalidate = useInvalidateLearner();
+	const queryClient = useQueryClient();
+	const learnerId = useLearnerId();
 	return useMutation({
-		mutationFn: (slug: string) => enrollmentClient.selectCareerTrack(slug),
-		onSuccess: invalidate,
+		mutationFn: (input: SelectCareerTrackInput) =>
+			typeof input === "string"
+				? enrollmentClient.selectCareerTrack(input)
+				: enrollmentClient.selectCareerTrack(
+						input.careerTrackSlug,
+						input.enrollmentId,
+					),
+		onSuccess: (updatedEnrollment) => {
+			upsertEnrollmentInCache(queryClient, learnerId, updatedEnrollment);
+			void queryClient.invalidateQueries({
+				queryKey: learnerKeys.all(learnerId),
+			});
+		},
 	});
 }
 
@@ -40,46 +105,106 @@ export function useSaveIntakeDraft() {
 	const queryClient = useQueryClient();
 	const learnerId = useLearnerId();
 	return useMutation({
-		mutationFn: (draft: Partial<IntakeProfile>) =>
-			enrollmentClient.saveIntakeDraft(draft),
-		onSuccess: (enrollment) =>
+		mutationFn: ({
+			enrollmentId,
+			draft,
+		}: {
+			enrollmentId: string;
+			draft: Partial<IntakeProfile>;
+		}) => enrollmentClient.saveIntakeDraft(enrollmentId, draft),
+		onSuccess: (enrollment) => {
+			upsertEnrollmentInCache(queryClient, learnerId, enrollment);
 			queryClient.setQueryData<LearnerJourney>(
 				learnerKeys.journey(learnerId),
 				(journey) => (journey ? { ...journey, enrollment } : journey),
-			),
+			);
+		},
 	});
 }
 
 export function useSaveIntakeProfile() {
-	const invalidate = useInvalidateLearner();
+	const queryClient = useQueryClient();
+	const learnerId = useLearnerId();
 	return useMutation({
-		mutationFn: (profile: IntakeProfile) =>
-			enrollmentClient.saveIntakeProfile(profile),
-		onSuccess: invalidate,
+		mutationFn: ({
+			enrollmentId,
+			profile,
+		}: {
+			enrollmentId: string;
+			profile: IntakeProfile;
+		}) => enrollmentClient.saveIntakeProfile(enrollmentId, profile),
+		onSuccess: (enrollment) => {
+			upsertEnrollmentInCache(queryClient, learnerId, enrollment);
+			void queryClient.invalidateQueries({
+				queryKey: learnerKeys.all(learnerId),
+			});
+		},
 	});
 }
 
 export function useUploadCv() {
-	const invalidate = useInvalidateLearner();
+	const queryClient = useQueryClient();
+	const learnerId = useLearnerId();
 	return useMutation({
-		mutationFn: (input: CvUploadInput) => enrollmentClient.uploadCv(input),
-		onSuccess: invalidate,
+		mutationFn: ({
+			enrollmentId,
+			file,
+		}: {
+			enrollmentId: string;
+			file: File;
+		}) => diagnosticClient.uploadCv(enrollmentId, file),
+		onSuccess: (result) => {
+			queryClient.setQueryData(learnerKeys.cv(learnerId, result.enrollmentId), {
+				enrollmentId: result.enrollmentId,
+				cv: { ...result.cv, isExpired: false },
+				onboardingState: result.onboardingState,
+			});
+			void queryClient.invalidateQueries({
+				queryKey: learnerKeys.all(learnerId),
+			});
+		},
 	});
 }
 
 export function useRemoveCv() {
-	const invalidate = useInvalidateLearner();
+	const queryClient = useQueryClient();
+	const learnerId = useLearnerId();
 	return useMutation({
-		mutationFn: () => enrollmentClient.removeCv(),
-		onSuccess: invalidate,
+		mutationFn: (enrollmentId: string) =>
+			diagnosticClient.deleteCv(enrollmentId),
+		onSuccess: (result) => {
+			queryClient.setQueryData(learnerKeys.cv(learnerId, result.enrollmentId), {
+				enrollmentId: result.enrollmentId,
+				cv: null,
+				onboardingState: result.onboardingState,
+			});
+			void queryClient.invalidateQueries({
+				queryKey: learnerKeys.all(learnerId),
+			});
+		},
 	});
 }
 
 export function useStartAttempt() {
-	const invalidate = useInvalidateLearner();
+	const queryClient = useQueryClient();
+	const learnerId = useLearnerId();
 	return useMutation({
-		mutationFn: () => diagnosticClient.startAttempt(),
-		onSuccess: invalidate,
+		mutationFn: (enrollmentId: string) =>
+			diagnosticClient.startAttempt(enrollmentId),
+		onSuccess: (result, enrollmentId) => {
+			queryClient.setQueryData<DiagnosticSession>(
+				learnerKeys.diagnostic(learnerId, enrollmentId),
+				(prev) => ({
+					assessment: result.assessment,
+					attempt: result.attempt,
+					onboardingCompleted: true,
+					entitlement: prev?.entitlement,
+				}),
+			);
+			void queryClient.invalidateQueries({
+				queryKey: learnerKeys.all(learnerId),
+			});
+		},
 	});
 }
 
@@ -87,18 +212,39 @@ export function useSaveAssessmentDraft() {
 	const queryClient = useQueryClient();
 	const learnerId = useLearnerId();
 	return useMutation({
-		mutationFn: (input: {
-			responses: ResponseMap;
-			currentIndex: number;
-			flaggedQuestionIds?: string[];
-		}) => diagnosticClient.saveDraft(input),
-		onSuccess: (attempt) => {
+		mutationFn: ({
+			enrollmentId,
+			draft,
+		}: {
+			enrollmentId: string;
+			draft: SaveDiagnosticDraftInput;
+		}) => diagnosticClient.saveDraft(enrollmentId, draft),
+		onSuccess: (savedAttempt, { enrollmentId }) => {
 			queryClient.setQueryData<DiagnosticSession>(
-				learnerKeys.diagnostic(learnerId),
-				(session) => (session ? { ...session, attempt } : session),
+				learnerKeys.diagnostic(learnerId, enrollmentId),
+				(session) =>
+					session
+						? {
+								...session,
+								attempt: {
+									...(session.attempt ?? savedAttempt),
+									...savedAttempt,
+									assessmentId:
+										session.attempt?.assessmentId ?? session.assessment.id,
+									assessmentVersion:
+										session.attempt?.assessmentVersion ??
+										session.assessment.version,
+									startedAt:
+										session.attempt?.startedAt ?? savedAttempt.startedAt,
+								},
+							}
+						: session,
 			);
-			queryClient.invalidateQueries({
+			void queryClient.invalidateQueries({
 				queryKey: learnerKeys.journey(learnerId),
+			});
+			void queryClient.invalidateQueries({
+				queryKey: learnerKeys.careerTrackOverview(learnerId, enrollmentId),
 			});
 		},
 	});
@@ -107,29 +253,60 @@ export function useSaveAssessmentDraft() {
 export function useSubmitAssessment() {
 	const invalidate = useInvalidateLearner();
 	return useMutation({
-		mutationFn: (input: {
-			responses: ResponseMap;
-			flaggedQuestionIds?: string[];
-		}) => diagnosticClient.submit(input),
+		mutationFn: ({
+			enrollmentId,
+			input,
+		}: {
+			enrollmentId: string;
+			input: SubmitDiagnosticInput;
+		}) => diagnosticClient.submit(enrollmentId, input),
+		onSuccess: invalidate,
+	});
+}
+
+export function useRetryDiagnosticAnalysis() {
+	const invalidate = useInvalidateLearner();
+	return useMutation({
+		mutationFn: (enrollmentId: string) =>
+			diagnosticClient.retryAnalysis(enrollmentId),
 		onSuccess: invalidate,
 	});
 }
 
 export function useUpdateLearnerProfile() {
-	const invalidate = useInvalidateLearner();
+	const queryClient = useQueryClient();
+	const learnerId = useLearnerId();
 	return useMutation({
 		mutationFn: (input: ProfileUpdateInput) =>
 			learnerJourneyClient.updateProfile(input),
-		onSuccess: invalidate,
+		onSuccess: (result) => {
+			const nextSession = createSessionFromBackendUser(result.rawUser);
+			httpSessionStore.setSession(nextSession, { broadcast: true });
+			setAuthenticatedSessionCache(queryClient, nextSession);
+			void queryClient.invalidateQueries({
+				queryKey: learnerKeys.all(learnerId),
+			});
+		},
 	});
 }
 
 export function useUpdatePreferences() {
-	const invalidate = useInvalidateLearner();
+	const queryClient = useQueryClient();
+	const learnerId = useLearnerId();
 	return useMutation({
-		mutationFn: (input: PreferencesInput) =>
-			learnerJourneyClient.updatePreferences(input),
-		onSuccess: invalidate,
+		mutationFn: ({
+			enrollmentId,
+			preferences,
+		}: {
+			enrollmentId: string;
+			preferences: PreferencesInput;
+		}) => learnerJourneyClient.updatePreferences(enrollmentId, preferences),
+		onSuccess: (enrollment) => {
+			upsertEnrollmentInCache(queryClient, learnerId, enrollment);
+			void queryClient.invalidateQueries({
+				queryKey: learnerKeys.all(learnerId),
+			});
+		},
 	});
 }
 
@@ -149,16 +326,13 @@ export function useApplyScenario() {
 	});
 }
 
-export function useSetFailNextSubmission() {
+export function useResetScenario() {
+	const queryClient = useQueryClient();
+	const learnerId = useLearnerId();
 	return useMutation({
-		mutationFn: (value: boolean) =>
-			devScenarioClient.setFailNextSubmission(value),
-	});
-}
-
-export function useSetFailNextPaymentHistory() {
-	return useMutation({
-		mutationFn: (value: boolean) =>
-			devScenarioClient.setFailNextPaymentHistory(value),
+		mutationFn: (careerTrackSlug?: string) =>
+			devScenarioClient.resetScenario(careerTrackSlug),
+		onSuccess: () =>
+			queryClient.removeQueries({ queryKey: learnerKeys.all(learnerId) }),
 	});
 }

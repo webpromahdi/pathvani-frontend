@@ -234,7 +234,9 @@ export default function DashboardRightRail({
 						</div>
 						<p className="mt-0.5 truncate text-xs text-muted-foreground">
 							{track
-								? track.skills.slice(0, 3).join(" · ")
+								? Array.isArray(track.skills) && track.skills.length > 0
+									? track.skills.slice(0, 3).join(" · ")
+									: track.category
 								: "Pick your target technology role"}
 						</p>
 					</div>

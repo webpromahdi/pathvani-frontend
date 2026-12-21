@@ -1,60 +1,52 @@
 import type {
 	BatchStatus,
-	CheckoutPaymentMethod,
 	PaymentProviderName,
 	PaymentStatus,
 	RefundRequestStatus,
+	SanitizedPaymentRecord,
 	SubscriptionState,
 } from "@/api/contracts/learner/subscription";
 
-export const PAYMENT_METHOD_OPTIONS: Array<{
-	value: CheckoutPaymentMethod;
-	label: string;
-	category: string;
-	description: string;
-	monogram: string;
-}> = [
-	{
-		value: "bkash",
-		label: "bKash",
-		category: "Mobile wallet",
-		description: "Simulated mobile wallet checkout in BDT (sandbox only).",
-		monogram: "BK",
-	},
-	{
-		value: "nagad",
-		label: "Nagad",
-		category: "Mobile wallet",
-		description: "Simulated mobile wallet checkout in BDT (sandbox only).",
-		monogram: "NG",
-	},
-	{
-		value: "card",
-		label: "Debit or credit card",
-		category: "Bank card",
-		description:
-			"Simulated local or international bank card checkout (sandbox only).",
-		monogram: "CD",
-	},
-];
+/**
+ * Formats the verified payment method from the transaction result.
+ * Displays "<Channel> via SSLCommerz" when the gateway returned a specific channel,
+ * or falls back to "SSLCommerz" when the channel is unavailable. Never hardcodes bKash.
+ */
+export function formatPaymentMethodDisplay(
+	payment: Pick<
+		SanitizedPaymentRecord,
+		"paymentMethod" | "paymentGateway" | "provider"
+	>,
+): string {
+	const gateway = payment.paymentGateway || "SSLCommerz";
+	const channel = payment.paymentMethod?.trim();
+	if (channel) {
+		return `${channel} via ${gateway}`;
+	}
+	return gateway;
+}
 
 export function getPaymentProviderLabel(provider: PaymentProviderName): string {
 	switch (provider) {
+		case "sslcommerz":
+			return "SSLCommerz";
 		case "bkash":
-			return "bKash";
+			return "bKash via SSLCommerz";
 		case "nagad":
-			return "Nagad";
+			return "Nagad via SSLCommerz";
 		case "card":
-			return "Debit or credit card";
+			return "Card via SSLCommerz";
 		case "manual_sandbox":
-			return "Sandbox";
+			return "SSLCommerz";
 	}
 }
 
 export function getPaymentStatusLabel(
 	status: PaymentStatus,
 	cancelledByUser?: boolean,
+	riskReviewRequired?: boolean,
 ): string {
+	if (status === "pending" && riskReviewRequired) return "Under review";
 	if (status === "failed" && cancelledByUser) return "Cancelled";
 	switch (status) {
 		case "completed":
@@ -71,7 +63,7 @@ export function getPaymentStatusLabel(
 export function getSubscriptionStateLabel(state: SubscriptionState): string {
 	switch (state) {
 		case "free":
-			return "Free · Skill Check";
+			return "Free plan";
 		case "active_paid_pass":
 			return "Active";
 		case "expired_paid_pass":

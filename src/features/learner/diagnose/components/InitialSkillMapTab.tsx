@@ -8,6 +8,7 @@ import {
 	StarIcon,
 } from "lucide-react";
 import type {
+	DiagnosticSkillMapView,
 	InitialSkillMapNode,
 	ProficiencyLevel,
 	SkillGapReport,
@@ -110,20 +111,30 @@ function SkillNodeCard({ node }: { node: InitialSkillMapNode }) {
 
 type InitialSkillMapTabProps = {
 	report: SkillGapReport;
+	skillMap?: DiagnosticSkillMapView | null;
 	onNavigateTab: (tab: SkillTestResultsTab) => void;
 };
 
 export default function InitialSkillMapTab({
 	report,
+	skillMap,
 	onNavigateTab,
 }: InitialSkillMapTabProps) {
-	const RootIcon = TRACK_ICONS[report.careerTrackIcon] ?? CodeXmlIcon;
+	const trackIcon = skillMap?.careerTrack.icon ?? report.careerTrackIcon;
+	const trackTitle = skillMap?.careerTrack.title ?? report.careerTrackTitle;
+	const nodes = skillMap?.skillMapNodes ?? report.skillMapNodes;
+	const disclaimer =
+		skillMap?.disclaimer ??
+		report.disclaimer ??
+		"This map is an initial estimate based on your Skill Test.";
 
-	// Group the 6 role skill areas into 3 vertical branches of 2 nodes each (matching reference layout)
+	const RootIcon = TRACK_ICONS[trackIcon] ?? CodeXmlIcon;
+
+	// Group the role skill areas into 3 vertical branches of 2 nodes each (matching reference layout)
 	const columns: InitialSkillMapNode[][] = [];
 	for (let col = 0; col < 3; col += 1) {
-		const top = report.skillMapNodes[col * 2];
-		const bottom = report.skillMapNodes[col * 2 + 1];
+		const top = nodes[col * 2];
+		const bottom = nodes[col * 2 + 1];
 		const pair = [top, bottom].filter(Boolean) as InitialSkillMapNode[];
 		if (pair.length > 0) columns.push(pair);
 	}
@@ -131,14 +142,14 @@ export default function InitialSkillMapTab({
 	return (
 		<div className="flex flex-col gap-7">
 			<section
-				aria-label={`Initial Skill Map for ${report.careerTrackTitle}`}
+				aria-label={`Initial Skill Map for ${trackTitle}`}
 				className="border border-border bg-card bg-dot-grid px-5 py-7 sm:px-8 sm:py-9 lg:px-10 lg:py-10"
 			>
 				{/* Root Track Node */}
 				<div className="flex justify-center">
 					<div className="inline-flex items-center gap-3 bg-brand-purple px-7 py-3.5 text-base font-bold text-brand-white sm:text-lg dark:border dark:border-primary/40">
 						<RootIcon className="size-5 shrink-0" aria-hidden="true" />
-						<span>{report.careerTrackTitle}</span>
+						<span>{trackTitle}</span>
 					</div>
 				</div>
 
@@ -195,7 +206,7 @@ export default function InitialSkillMapTab({
 				{/* Mobile Branching Skill Tree */}
 				<div className="mt-5 md:hidden">
 					<ul className="ml-4 flex flex-col gap-3 border-l border-primary/40 pl-5">
-						{report.skillMapNodes.map((node) => (
+						{nodes.map((node) => (
 							<li key={node.areaId} className="relative">
 								<span
 									aria-hidden="true"
@@ -208,7 +219,7 @@ export default function InitialSkillMapTab({
 				</div>
 
 				<p className="mt-8 text-xs text-muted-foreground sm:text-[13px]">
-					This map is an initial estimate based on your Skill Test.
+					{disclaimer}
 				</p>
 			</section>
 

@@ -7,6 +7,7 @@ import type {
 } from "@/api/contracts/assessment";
 import CodeBlock from "@/components/shared/CodeBlock";
 import { Textarea } from "@/components/ui/textarea";
+import ChoiceResponse from "@/features/assessment/components/ChoiceResponse";
 import { questionFormatLabels } from "@/features/assessment/lib";
 import { cn } from "@/lib/utils";
 
@@ -21,7 +22,7 @@ type QuestionRendererProps = {
 };
 
 /**
- * Single-question written assessment view.
+ * Single-question assessment view supporting both single-choice and written responses.
  * Intentionally reveals no hints, answers, or correctness feedback during the test.
  */
 export default function QuestionRenderer({
@@ -36,6 +37,8 @@ export default function QuestionRenderer({
 	const promptId = `${question.id}-prompt`;
 	const answerId = `${question.id}-answer`;
 	const textValue = response?.type === "text" ? response.text : "";
+	const choiceValue =
+		response?.type === "single_choice" ? response.optionId : undefined;
 	const formatLabel = questionFormatLabels[question.format] ?? "Short answer";
 	const placeholder =
 		question.response.type === "text"
@@ -79,29 +82,54 @@ export default function QuestionRenderer({
 			) : null}
 
 			<div className="mt-7 flex flex-col gap-2.5">
-				<label
-					htmlFor={answerId}
-					className="text-sm font-semibold text-foreground"
-				>
-					Your answer
-				</label>
-				<Textarea
-					id={answerId}
-					aria-labelledby={promptId}
-					value={textValue}
-					onChange={(event) =>
-						onChange({
-							questionId: question.id,
-							type: "text",
-							text: event.target.value,
-							updatedAt: new Date().toISOString(),
-						})
-					}
-					placeholder={placeholder}
-					maxLength={maxLength}
-					rows={8}
-					className="min-h-56 resize-y border-input bg-background px-4 py-3.5 text-[15px]/relaxed text-foreground placeholder:text-muted-foreground/75 focus-visible:border-primary focus-visible:ring-1 focus-visible:ring-primary/30 dark:bg-card"
-				/>
+				{question.response.type === "single_choice" &&
+				question.response.options.length > 0 ? (
+					<>
+						<p className="text-sm font-semibold text-foreground">
+							Choose the best answer
+						</p>
+						<ChoiceResponse
+							questionId={question.id}
+							options={question.response.options}
+							value={choiceValue}
+							labelledBy={promptId}
+							onChange={(optionId) =>
+								onChange({
+									questionId: question.id,
+									type: "single_choice",
+									optionId,
+									updatedAt: new Date().toISOString(),
+								})
+							}
+						/>
+					</>
+				) : (
+					<>
+						<label
+							htmlFor={answerId}
+							className="text-sm font-semibold text-foreground"
+						>
+							Your answer
+						</label>
+						<Textarea
+							id={answerId}
+							aria-labelledby={promptId}
+							value={textValue}
+							onChange={(event) =>
+								onChange({
+									questionId: question.id,
+									type: "text",
+									text: event.target.value,
+									updatedAt: new Date().toISOString(),
+								})
+							}
+							placeholder={placeholder}
+							maxLength={maxLength}
+							rows={8}
+							className="min-h-56 resize-y border-input bg-background px-4 py-3.5 text-[15px]/relaxed text-foreground placeholder:text-muted-foreground/75 focus-visible:border-primary focus-visible:ring-1 focus-visible:ring-primary/30 dark:bg-card"
+						/>
+					</>
+				)}
 			</div>
 
 			<div className="mt-4">

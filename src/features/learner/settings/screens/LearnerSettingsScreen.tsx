@@ -68,8 +68,11 @@ export default function LearnerSettingsView() {
 					<ProfileSettingsForm learner={journey.data.learner} />
 				</TabsContent>
 				<TabsContent value="preferences">
-					{profile ? (
-						<PreferencesSettingsForm profile={profile} />
+					{profile && journey.data.enrollment ? (
+						<PreferencesSettingsForm
+							enrollmentId={journey.data.enrollment.id}
+							profile={profile}
+						/>
 					) : (
 						<div className="flex max-w-xl flex-col gap-4">
 							<p className="text-sm/relaxed text-muted-foreground">

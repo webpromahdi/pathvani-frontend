@@ -31,8 +31,10 @@ import {
 import { useUpdatePreferences } from "@/features/learner/shared/hooks/use-learner-mutations";
 
 export default function PreferencesSettingsForm({
+	enrollmentId,
 	profile,
 }: {
+	enrollmentId: string;
 	profile: IntakeProfile;
 }) {
 	const update = useUpdatePreferences();
@@ -49,9 +51,12 @@ export default function PreferencesSettingsForm({
 	const onSubmit = form.handleSubmit((values) =>
 		update.mutate(
 			{
-				weeklyHours: values.weeklyHours as WeeklyHours,
-				preferredSchedule: values.preferredSchedule as StudySchedule,
-				preparationPreferences: values.preparationPreferences,
+				enrollmentId,
+				preferences: {
+					weeklyHours: values.weeklyHours as WeeklyHours,
+					preferredSchedule: values.preferredSchedule as StudySchedule,
+					preparationPreferences: values.preparationPreferences,
+				},
 			},
 			{
 				onSuccess: () => {

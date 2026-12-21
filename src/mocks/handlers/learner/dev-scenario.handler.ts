@@ -2,57 +2,43 @@ import type { LearnerScenario } from "@/api/contracts/learner/learner";
 import { mockApi } from "@/mocks/runtime";
 import { buildScenarioRecord } from "@/mocks/seeders/scenario-builder";
 import {
+	emptyLearnerRecord,
 	learnerStore,
 	requireLearnerSession,
 } from "@/mocks/stores/learner-store";
 
-/** DEVELOPMENT ONLY. Rewrites the signed-in learner's mock record to a known scenario. */
+/**
+ * DEVELOPMENT ONLY (Deferred Phase 04 — Career Quest & Scoring mock scenarios).
+ * Integrated modules (Auth, Tracks, Pricing, Enrollment, Profile, CV, Diagnostics,
+ * Subscription/Payments, Batches, Sprint) use live backend APIs exclusively.
+ */
 export const devScenarioService = {
 	applyScenario: (scenario: LearnerScenario, careerTrackSlug: string) =>
 		mockApi(
 			() => {
 				const user = requireLearnerSession();
-				const previous = learnerStore.read(user.id);
 				const record = buildScenarioRecord(scenario, user.id, careerTrackSlug);
-				learnerStore.write(user.id, { ...record, personal: previous.personal });
+				learnerStore.write(user.id, record);
 				return scenario;
 			},
-			"Scenario applied.",
-			220,
+			"Deferred Career Quest & Scoring mock scenario applied.",
+			120,
 		),
 
-	setFailNextSubmission: (value: boolean) =>
+	resetScenario: (careerTrackSlug?: string) =>
 		mockApi(
 			() => {
 				const user = requireLearnerSession();
-				learnerStore.update(user.id, (record) => ({
-					...record,
-					devFlags: { ...record.devFlags, failNextSubmission: value },
-				}));
-				return value;
+				const previous = learnerStore.read(user.id);
+				const targetTrack =
+					careerTrackSlug ?? previous.enrollment?.careerTrackSlug;
+				const nextRecord = targetTrack
+					? buildScenarioRecord("quest_in_progress", user.id, targetTrack)
+					: emptyLearnerRecord();
+				learnerStore.write(user.id, nextRecord);
+				return true;
 			},
-			"Development flag updated.",
-			150,
-		),
-
-	setFailNextPaymentHistory: (value: boolean) =>
-		mockApi(
-			() => {
-				const user = requireLearnerSession();
-				learnerStore.update(user.id, (record) => ({
-					...record,
-					devFlags: { ...record.devFlags, failNextPaymentHistory: value },
-				}));
-				return value;
-			},
-			"Development flag updated.",
-			150,
-		),
-
-	getFlags: () =>
-		mockApi(
-			() => learnerStore.read(requireLearnerSession().id).devFlags,
-			"Flags retrieved.",
-			100,
+			"Deferred Career Quest & Scoring mock state reset.",
+			120,
 		),
 };

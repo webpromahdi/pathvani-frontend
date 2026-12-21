@@ -8,9 +8,13 @@ import {
 	ClipboardCheckIcon,
 	CloudIcon,
 	CodeXmlIcon,
+	ComponentIcon,
 	CpuIcon,
 	DatabaseIcon,
+	FileCodeIcon,
 	GaugeIcon,
+	GitBranchIcon,
+	GlobeIcon,
 	LayersIcon,
 	LayoutTemplateIcon,
 	LockIcon,
@@ -32,6 +36,7 @@ import type {
 } from "@/api/contracts/career-track";
 
 export const TRACK_ICONS: Record<CareerTrackIcon, LucideIcon> = {
+	code: CodeXmlIcon,
 	layout: CodeXmlIcon,
 	server: DatabaseIcon,
 	layers: LayersIcon,
@@ -49,6 +54,10 @@ export const TRACK_ICONS: Record<CareerTrackIcon, LucideIcon> = {
 
 export const ASSESSMENT_AREA_ICONS: Record<AssessmentAreaIcon, LucideIcon> = {
 	code: CodeXmlIcon,
+	component: ComponentIcon,
+	"file-code": FileCodeIcon,
+	globe: GlobeIcon,
+	"git-branch": GitBranchIcon,
 	server: ServerIcon,
 	arrows: ArrowLeftRightIcon,
 	database: DatabaseIcon,

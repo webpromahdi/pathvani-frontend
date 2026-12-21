@@ -39,7 +39,7 @@ export default function ExpiredLearnerOverview({
 			label: "Pass Status",
 			value: "Expired",
 			icon: TargetIcon,
-			href: LEARNER_ROUTES.account,
+			href: LEARNER_ROUTES.subscription,
 			accent: "highlight",
 		},
 		{
@@ -82,8 +82,8 @@ export default function ExpiredLearnerOverview({
 					actions={
 						<>
 							<Button asChild size="xl" className={onPrimaryButton}>
-								<AppLink href={LEARNER_ROUTES.checkout}>
-									Renew Preparation Access
+								<AppLink href={LEARNER_ROUTES.subscription}>
+									Purchase Again
 									<ArrowRightIcon data-icon="inline-end" />
 								</AppLink>
 							</Button>
@@ -93,8 +93,8 @@ export default function ExpiredLearnerOverview({
 								size="xl"
 								className={onPrimaryOutlineButton}
 							>
-								<AppLink href={LEARNER_ROUTES.account}>
-									Account and Pass
+								<AppLink href={LEARNER_ROUTES.subscription}>
+									My Subscription
 								</AppLink>
 							</Button>
 						</>

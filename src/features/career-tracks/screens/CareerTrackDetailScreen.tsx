@@ -2,7 +2,7 @@
 
 import { ArrowRightIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { getErrorCode } from "@/api/errors";
+import { getErrorCode, getErrorStatus } from "@/api/errors";
 import AppLink from "@/components/shared/AppLink";
 import Eyebrow from "@/components/shared/Eyebrow";
 import NotFoundView from "@/components/shared/NotFoundView";
@@ -77,7 +77,12 @@ export default function CareerTrackDetailView({ slug }: { slug: string }) {
 	if (track.isPending)
 		return <LoadingState label="Loading Career Track" className="py-40" />;
 	if (track.isError) {
-		if (getErrorCode(track.error) === "not_found") {
+		const errorCode = getErrorCode(track.error);
+		if (
+			errorCode === "CAREER_TRACK_NOT_FOUND" ||
+			errorCode === "not_found" ||
+			getErrorStatus(track.error) === 404
+		) {
 			return (
 				<NotFoundView
 					title="Career Track not found"
@@ -144,49 +149,57 @@ export default function CareerTrackDetailView({ slug }: { slug: string }) {
 
 			<div className="container-site grid gap-12 py-14 sm:py-16 lg:grid-cols-12 lg:gap-16 lg:py-20">
 				<div className="flex min-w-0 flex-col gap-12 lg:col-span-8">
-					<DetailSection id="responsibilities" title="Role responsibilities">
-						<ol className="flex flex-col">
-							{data.responsibilities.map((item, index) => (
-								<li
-									key={item}
-									className="flex gap-5 border-b py-4 first:pt-0 last:border-b-0"
-								>
-									<span className="pt-0.5 font-mono text-xs text-highlight-strong">
-										{String(index + 1).padStart(2, "0")}
-									</span>
-									<span className="text-base/relaxed text-foreground">
-										{item}
-									</span>
-								</li>
-							))}
-						</ol>
-					</DetailSection>
+					{data.responsibilities.length > 0 ? (
+						<DetailSection id="responsibilities" title="Role responsibilities">
+							<ol className="flex flex-col">
+								{data.responsibilities.map((item, index) => (
+									<li
+										key={item}
+										className="flex gap-5 border-b py-4 first:pt-0 last:border-b-0"
+									>
+										<span className="pt-0.5 font-mono text-xs text-highlight-strong">
+											{String(index + 1).padStart(2, "0")}
+										</span>
+										<span className="text-base/relaxed text-foreground">
+											{item}
+										</span>
+									</li>
+								))}
+							</ol>
+						</DetailSection>
+					) : null}
 
-					<DetailSection id="skills" title="Expected technical skills">
-						<dl className="grid gap-px border bg-border sm:grid-cols-2">
-							{data.technicalSkills.map((skill) => (
-								<div
-									key={skill.name}
-									className="flex flex-col gap-1.5 bg-background p-5"
-								>
-									<dt className="text-base font-semibold text-foreground">
-										{skill.name}
-									</dt>
-									<dd className="text-sm/relaxed text-muted-foreground">
-										{skill.detail}
-									</dd>
-								</div>
-							))}
-						</dl>
-					</DetailSection>
+					{data.technicalSkills.length > 0 ? (
+						<DetailSection id="skills" title="Expected technical skills">
+							<dl className="grid gap-px border bg-border sm:grid-cols-2">
+								{data.technicalSkills.map((skill) => (
+									<div
+										key={skill.name}
+										className="flex flex-col gap-1.5 bg-background p-5"
+									>
+										<dt className="text-base font-semibold text-foreground">
+											{skill.name}
+										</dt>
+										{skill.detail ? (
+											<dd className="text-sm/relaxed text-muted-foreground">
+												{skill.detail}
+											</dd>
+										) : null}
+									</div>
+								))}
+							</dl>
+						</DetailSection>
+					) : null}
 
-					<DetailSection id="curriculum" title="Curriculum">
-						<p className="-mt-2 max-w-2xl text-[15px]/relaxed text-muted-foreground">
-							Grouped by skill. Your Sprint plan prioritizes the topics your
-							diagnostic identifies as gaps.
-						</p>
-						<CurriculumAccordion groups={data.curriculum} />
-					</DetailSection>
+					{data.curriculum.length > 0 ? (
+						<DetailSection id="curriculum" title="Curriculum">
+							<p className="-mt-2 max-w-2xl text-[15px]/relaxed text-muted-foreground">
+								Grouped by skill. Your Sprint plan prioritizes the topics your
+								diagnostic identifies as gaps.
+							</p>
+							<CurriculumAccordion groups={data.curriculum} />
+						</DetailSection>
+					) : null}
 
 					<DetailSection
 						id="process"
@@ -239,7 +252,7 @@ export default function CareerTrackDetailView({ slug }: { slug: string }) {
 								</div>
 							))}
 						</dl>
-						<SkillTags skills={data.skills} />
+						{data.skills.length > 0 ? <SkillTags skills={data.skills} /> : null}
 						<Button asChild size="xl" className="w-full">
 							<AppLink href={diagnosticHref}>Start Free Diagnostic</AppLink>
 						</Button>

@@ -16,12 +16,12 @@ import {
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import type { QuestionFormat } from "@/api/contracts/assessment";
+import { isDiagnosticAttemptInProgress } from "@/api/contracts/learner/diagnostic";
 import { getErrorMessage } from "@/api/errors";
 import AppLink from "@/components/shared/AppLink";
 import { ErrorState, LoadingState } from "@/components/shared/QueryState";
 import WorkspacePageHeader from "@/components/shells/components/WorkspacePageHeader";
 import { Button } from "@/components/ui/button";
-import { diagnosticPolicy } from "@/config/learner";
 import { LEARNER_ROUTES } from "@/config/routes";
 import { useStartAttempt } from "@/features/learner/shared/hooks/use-learner-mutations";
 import {
@@ -32,12 +32,6 @@ import {
 	getOnboardingRoute,
 	hasCompletedOnboarding,
 } from "@/lib/learner-stage";
-
-const BEFORE_YOU_BEGIN_ITEMS = [
-	"Work on your own, without AI or outside help.",
-	"Your answers save automatically. You can exit and resume.",
-	"Review your answers before you submit.",
-] as const;
 
 interface AnswerFormatItem {
 	id: string;
@@ -103,17 +97,21 @@ function buildAnswerFormatItems(
 export default function DiagnoseIntroView() {
 	const router = useRouter();
 	const journey = useLearnerJourney();
-	const ready = hasCompletedOnboarding(journey.data?.enrollment ?? null);
-	const session = useDiagnosticSession(ready);
+	const enrollment = journey.data?.enrollment ?? null;
+	const enrollmentId = enrollment?.id ?? journey.data?.enrollmentId ?? null;
+	const ready = hasCompletedOnboarding(enrollment, journey.data?.onboarding);
+	const session = useDiagnosticSession(enrollmentId, ready);
 	const start = useStartAttempt();
 
 	if (journey.isPending || (ready && session.isPending)) {
 		return <LoadingState />;
 	}
 	if (journey.isError) return <ErrorState onRetry={() => journey.refetch()} />;
-	if (session.isError) return <ErrorState onRetry={() => session.refetch()} />;
+	if (ready && session.isError) {
+		return <ErrorState onRetry={() => session.refetch()} />;
+	}
 
-	if (!ready || !session.data) {
+	if (!ready || !enrollmentId || !session.data) {
 		return (
 			<div className="flex max-w-2xl flex-col gap-6 py-6">
 				<WorkspacePageHeader
@@ -131,8 +129,34 @@ export default function DiagnoseIntroView() {
 		);
 	}
 
-	const { assessment, attempt } = session.data;
+	const { assessment, attempt, entitlement: sessionEntitlement } = session.data;
 	const { diagnostic, careerTrack } = journey.data;
+	const entitlement = sessionEntitlement ?? journey.data.entitlement;
+	const instructions = assessment.instructions ?? [];
+	const questionCount = assessment.questionCount ?? assessment.questions.length;
+
+	const isCompleted =
+		diagnostic.lifecycleStatus === "completed" ||
+		(diagnostic.status === "submitted" &&
+			diagnostic.analysisStatus === "completed");
+	const isProcessing =
+		journey.data.stage === "diagnostic_processing" ||
+		diagnostic.lifecycleStatus === "processing";
+	const isFailed =
+		journey.data.stage === "diagnostic_failed" ||
+		diagnostic.lifecycleStatus === "failed";
+	const isInProgress =
+		!isCompleted &&
+		!isProcessing &&
+		!isFailed &&
+		Boolean(attempt && isDiagnosticAttemptInProgress(attempt.status));
+	const quotaExhausted =
+		entitlement?.reasonCode === "FREE_QUOTA_USED_ON_OTHER_TRACK" ||
+		(entitlement?.eligibleForFreeDiagnostic === false &&
+			!isInProgress &&
+			!isCompleted &&
+			!isProcessing &&
+			!isFailed);
 
 	const answerFormatItems = buildAnswerFormatItems(
 		assessment.questionFormats,
@@ -140,7 +164,7 @@ export default function DiagnoseIntroView() {
 	);
 
 	const onStart = () =>
-		start.mutate(undefined, {
+		start.mutate(enrollmentId, {
 			onSuccess: () => router.push(LEARNER_ROUTES.assessment),
 			onError: (error) => toast.error(getErrorMessage(error)),
 		});
@@ -149,7 +173,7 @@ export default function DiagnoseIntroView() {
 		{
 			icon: FileQuestionIcon,
 			label: "Questions",
-			value: `${assessment.questions.length}`,
+			value: `${questionCount}`,
 		},
 		{
 			icon: ClockIcon,
@@ -166,7 +190,7 @@ export default function DiagnoseIntroView() {
 		{
 			icon: RotateCcwIcon,
 			label: "Free attempts",
-			value: `${diagnosticPolicy.freeAttemptsPerEnrollment}`,
+			value: `${entitlement?.totalFreeAttemptsAllowed ?? 1}`,
 		},
 	];
 
@@ -181,8 +205,8 @@ export default function DiagnoseIntroView() {
 					{assessment.title}
 				</h1>
 				<p className="text-sm/relaxed text-muted-foreground sm:text-[15px]">
-					Use what you know today. Your answers help identify what to practice
-					first.
+					{assessment.description ||
+						"Use what you know today. Your answers help identify what to practice first."}
 				</p>
 			</header>
 
@@ -228,31 +252,33 @@ export default function DiagnoseIntroView() {
 						</section>
 					) : null}
 
-					<section
-						aria-labelledby="before-you-begin-title"
-						className="flex flex-col gap-4"
-					>
-						<h2
-							id="before-you-begin-title"
-							className="text-lg font-bold tracking-tight text-foreground sm:text-xl"
+					{instructions.length > 0 ? (
+						<section
+							aria-labelledby="before-you-begin-title"
+							className="flex flex-col gap-4"
 						>
-							Before you begin
-						</h2>
-						<ul className="flex flex-col gap-3">
-							{BEFORE_YOU_BEGIN_ITEMS.map((item) => (
-								<li
-									key={item}
-									className="flex items-start gap-3 text-sm/relaxed text-foreground sm:text-[15px]"
-								>
-									<CheckIcon
-										className="mt-1 size-4 shrink-0 text-primary"
-										aria-hidden="true"
-									/>
-									<span>{item}</span>
-								</li>
-							))}
-						</ul>
-					</section>
+							<h2
+								id="before-you-begin-title"
+								className="text-lg font-bold tracking-tight text-foreground sm:text-xl"
+							>
+								Before you begin
+							</h2>
+							<ul className="flex flex-col gap-3">
+								{instructions.map((item) => (
+									<li
+										key={item}
+										className="flex items-start gap-3 text-sm/relaxed text-foreground sm:text-[15px]"
+									>
+										<CheckIcon
+											className="mt-1 size-4 shrink-0 text-primary"
+											aria-hidden="true"
+										/>
+										<span>{item}</span>
+									</li>
+								))}
+							</ul>
+						</section>
+					) : null}
 				</div>
 
 				<aside
@@ -289,17 +315,33 @@ export default function DiagnoseIntroView() {
 
 						<div className="flex items-start gap-2.5 text-xs/relaxed text-muted-foreground sm:text-[13px]">
 							<InfoIcon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-							{diagnostic.status === "submitted" ? (
+							{isCompleted ? (
 								<p>
-									Submitted on{" "}
-									{new Date(diagnostic.submittedAt ?? "").toLocaleDateString()}.
+									{diagnostic.submittedAt
+										? `Submitted on ${new Date(diagnostic.submittedAt).toLocaleDateString()}. `
+										: ""}
 									Your Skill-Gap Report is ready to review.
 								</p>
-							) : attempt ? (
+							) : isProcessing ? (
 								<p>
-									{diagnostic.answeredCount} of {diagnostic.totalQuestions}{" "}
-									answered. You can resume this attempt, but you can&apos;t
-									retake the test after submission.
+									Your Skill Test has been submitted and is currently being
+									analyzed.
+								</p>
+							) : isFailed ? (
+								<p>
+									Your answers are safely saved, but analysis could not
+									complete. Open results to retry analysis.
+								</p>
+							) : quotaExhausted ? (
+								<p>
+									You have already used your one free diagnostic attempt on
+									another Career Track.
+								</p>
+							) : isInProgress ? (
+								<p>
+									{attempt?.answeredCount ?? diagnostic.answeredCount} of{" "}
+									{questionCount} answered. You can resume this attempt, but you
+									can&apos;t retake the test after submission.
 								</p>
 							) : (
 								<p>
@@ -309,14 +351,32 @@ export default function DiagnoseIntroView() {
 							)}
 						</div>
 
-						{diagnostic.status === "submitted" ? (
+						{isCompleted ? (
 							<Button asChild size="xl" className="w-full">
 								<AppLink href={LEARNER_ROUTES.report}>
 									View Results
 									<ArrowRightIcon data-icon="inline-end" aria-hidden="true" />
 								</AppLink>
 							</Button>
-						) : attempt ? (
+						) : isProcessing ? (
+							<Button asChild size="xl" className="w-full">
+								<AppLink href={LEARNER_ROUTES.report}>
+									View Analysis Status
+									<ArrowRightIcon data-icon="inline-end" aria-hidden="true" />
+								</AppLink>
+							</Button>
+						) : isFailed ? (
+							<Button asChild size="xl" className="w-full">
+								<AppLink href={LEARNER_ROUTES.report}>
+									Retry Analysis
+									<ArrowRightIcon data-icon="inline-end" aria-hidden="true" />
+								</AppLink>
+							</Button>
+						) : quotaExhausted ? (
+							<Button type="button" size="xl" className="w-full" disabled>
+								Free Diagnostic Used
+							</Button>
+						) : isInProgress ? (
 							<Button
 								type="button"
 								size="xl"

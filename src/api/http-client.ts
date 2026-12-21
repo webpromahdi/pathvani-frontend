@@ -1,7 +1,14 @@
-import type { ApiFailure, ApiResponse } from "@/api/contracts/api";
+import type {
+	ApiFailure,
+	ApiResponse,
+	PaginatedResult,
+	PaginationMeta,
+} from "@/api/contracts/api";
 import type { RefreshTokenResult } from "@/api/contracts/auth";
 import { ServiceError } from "@/api/errors";
 import { env } from "@/config/env";
+
+export type { PaginatedResult, PaginationMeta };
 
 export interface HttpRequestOptions
 	extends Omit<RequestInit, "body" | "headers"> {
@@ -19,7 +26,7 @@ export interface HttpRequestOptions
 export interface HttpResponseEnvelope<T> {
 	data: T;
 	message: string;
-	meta?: { page: number; limit: number; total: number };
+	meta?: PaginationMeta;
 }
 
 type FetchFn = typeof fetch;
@@ -148,11 +155,16 @@ async function executeRawFetch<T>(
 	void _skipAuthRefresh;
 	void _suppress;
 
+	const isFormData =
+		typeof FormData !== "undefined" && body instanceof FormData;
 	const requestHeaders = new Headers(headers);
 	if (!requestHeaders.has("Accept")) {
 		requestHeaders.set("Accept", "application/json");
 	}
-	if (body !== undefined && !requestHeaders.has("Content-Type")) {
+	if (isFormData) {
+		// Let fetch attach the multipart boundary automatically.
+		requestHeaders.delete("Content-Type");
+	} else if (body !== undefined && !requestHeaders.has("Content-Type")) {
 		requestHeaders.set("Content-Type", "application/json");
 	}
 
@@ -162,7 +174,12 @@ async function executeRawFetch<T>(
 			credentials: "include",
 			...rest,
 			headers: requestHeaders,
-			body: body !== undefined ? JSON.stringify(body) : undefined,
+			body:
+				body === undefined
+					? undefined
+					: isFormData
+						? body
+						: JSON.stringify(body),
 		});
 	} catch {
 		throw new ServiceError(
@@ -307,6 +324,24 @@ export async function httpRequest<T>(
 ): Promise<T> {
 	const envelope = await httpRequestWithMeta<T>(path, options);
 	return envelope.data;
+}
+
+/**
+ * Unified REST transport for paginated backend `/api/v1/*` list endpoints
+ * returning `{ success, message, data: T[], meta: { page, limit, total } }`.
+ */
+export async function httpRequestPaginated<T>(
+	path: string,
+	options: HttpRequestOptions = {},
+): Promise<PaginatedResult<T>> {
+	const envelope = await httpRequestWithMeta<T[]>(path, options);
+	const items = Array.isArray(envelope.data) ? envelope.data : [];
+	const meta: PaginationMeta = envelope.meta ?? {
+		page: 1,
+		limit: items.length > 0 ? items.length : 20,
+		total: items.length,
+	};
+	return { items, meta };
 }
 
 /**

@@ -34,7 +34,9 @@ export default function TrackDirectory({
 							<p className="max-w-2xl text-[15px]/relaxed text-muted-foreground">
 								{track.shortDescription}
 							</p>
-							<SkillTags skills={track.skills} className="pt-1" />
+							{track.skills.length > 0 ? (
+								<SkillTags skills={track.skills} className="pt-1" />
+							) : null}
 						</div>
 						<Button
 							asChild

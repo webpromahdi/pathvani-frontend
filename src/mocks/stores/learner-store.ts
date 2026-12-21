@@ -3,15 +3,8 @@ import type {
 	MissionAttempt,
 	ReviewQueueItem,
 } from "@/api/contracts/learner/career-quest";
-import type {
-	DiagnosticAttempt,
-	SkillGapReport,
-} from "@/api/contracts/learner/diagnostic";
+import type { SkillGapReport } from "@/api/contracts/learner/diagnostic";
 import type { Enrollment } from "@/api/contracts/learner/enrollment";
-import type {
-	LearnerPersonalInfo,
-	LearnerProgress,
-} from "@/api/contracts/learner/learner";
 import type {
 	DailyScoreSnapshot,
 	PersistedAchievementRecord,
@@ -20,34 +13,28 @@ import type {
 	XPEvent,
 } from "@/api/contracts/learner/scoring";
 import type {
-	ExtendedPauseRequestView,
 	PreparationActivityRecord,
 	StoredSprintDay,
 } from "@/api/contracts/learner/sprint";
-import type { SanitizedPaymentRecord } from "@/api/contracts/learner/subscription";
 import { scoringConfig } from "@/mocks/config/policy-defaults";
 import { apiFail } from "@/mocks/runtime";
 import { mockPersistence } from "@/mocks/stores/persistence";
 
 /*
- * MOCK ONLY. Per-learner records keyed by account id so demo accounts never share data.
- * The learner id always comes from the active session, mirroring server-side derivation.
+ * MOCK ONLY (Deferred Phase 04 — Career Quest & Scoring modules).
+ * Integrated modules (Auth, Tracks, Pricing, Enrollment, Profile, CV, Diagnostics,
+ * Subscription/Payments, Batches, Sprint) never read or write this store.
  */
 
-export const LEARNER_MOCK_SCHEMA_VERSION = 2;
+export const LEARNER_MOCK_SCHEMA_VERSION = 3;
 
 export interface LearnerRecord {
 	mockSchemaVersion?: number;
-	personal: LearnerPersonalInfo;
 	enrollment: Enrollment | null;
-	attempt: DiagnosticAttempt | null;
 	report: SkillGapReport | null;
-	progress: LearnerProgress | null;
-	payments: SanitizedPaymentRecord[];
 	sprintDays: StoredSprintDay[];
 	activityRecords: PreparationActivityRecord[];
-	extendedPauseRequests: ExtendedPauseRequestView[];
-	// Phase 04 — Career Quest, Scoring Engine, Append-Only Score Ledger, Review Queue & XP
+	// Deferred Phase 04 — Career Quest, Scoring Engine, Append-Only Score Ledger, Review Queue & XP
 	missionAttempts: MissionAttempt[];
 	scoreLedger: ScoreLedgerEntry[];
 	reviewQueue: ReviewQueueItem[];
@@ -55,10 +42,6 @@ export interface LearnerRecord {
 	persistedAchievements: PersistedAchievementRecord[];
 	dailyScoreHistory: DailyScoreSnapshot[];
 	scoringConfigMode: ScoringWeightMode;
-	devFlags: {
-		failNextSubmission: boolean;
-		failNextPaymentHistory?: boolean;
-	};
 }
 
 const keyFor = (learnerId: string) => `pathvani.mock.v1.learner.${learnerId}`;
@@ -66,15 +49,10 @@ const keyFor = (learnerId: string) => `pathvani.mock.v1.learner.${learnerId}`;
 export function emptyLearnerRecord(): LearnerRecord {
 	return {
 		mockSchemaVersion: LEARNER_MOCK_SCHEMA_VERSION,
-		personal: {},
 		enrollment: null,
-		attempt: null,
 		report: null,
-		progress: null,
-		payments: [],
 		sprintDays: [],
 		activityRecords: [],
-		extendedPauseRequests: [],
 		missionAttempts: [],
 		scoreLedger: [],
 		reviewQueue: [],
@@ -82,35 +60,17 @@ export function emptyLearnerRecord(): LearnerRecord {
 		persistedAchievements: [],
 		dailyScoreHistory: [],
 		scoringConfigMode: scoringConfig.mode,
-		devFlags: { failNextSubmission: false, failNextPaymentHistory: false },
 	};
 }
 
-/** Normalizes older Phase 02/03 persisted records so Phase 04 & diagnostic fields are always defined. */
 function normalizeRecord(raw: Partial<LearnerRecord>): LearnerRecord {
-	const normalizedAttempt: DiagnosticAttempt | null = raw.attempt
-		? {
-				...raw.attempt,
-				flaggedQuestionIds: Array.isArray(raw.attempt.flaggedQuestionIds)
-					? raw.attempt.flaggedQuestionIds
-					: [],
-			}
-		: null;
-
 	return {
 		mockSchemaVersion: LEARNER_MOCK_SCHEMA_VERSION,
-		personal: raw.personal ?? {},
 		enrollment: raw.enrollment ?? null,
-		attempt: normalizedAttempt,
 		report: raw.report ?? null,
-		progress: raw.progress ?? null,
-		payments: Array.isArray(raw.payments) ? raw.payments : [],
 		sprintDays: Array.isArray(raw.sprintDays) ? raw.sprintDays : [],
 		activityRecords: Array.isArray(raw.activityRecords)
 			? raw.activityRecords
-			: [],
-		extendedPauseRequests: Array.isArray(raw.extendedPauseRequests)
-			? raw.extendedPauseRequests
 			: [],
 		missionAttempts: Array.isArray(raw.missionAttempts)
 			? raw.missionAttempts
@@ -129,10 +89,6 @@ function normalizeRecord(raw: Partial<LearnerRecord>): LearnerRecord {
 			raw.scoringConfigMode === "pre_peer_60_0_40"
 				? raw.scoringConfigMode
 				: scoringConfig.mode,
-		devFlags: {
-			failNextSubmission: Boolean(raw.devFlags?.failNextSubmission),
-			failNextPaymentHistory: Boolean(raw.devFlags?.failNextPaymentHistory),
-		},
 	};
 }
 
@@ -152,19 +108,8 @@ export const learnerStore = {
 			keyFor(learnerId),
 		);
 		if (stored) {
-			// Targeted versioned migration: clear stale pre-v2 mock career track enrollment
-			// and dependent journey records while preserving learner personal info & dev flags.
 			if ((stored.mockSchemaVersion ?? 1) < LEARNER_MOCK_SCHEMA_VERSION) {
-				const migrated: LearnerRecord = {
-					...emptyLearnerRecord(),
-					personal: stored.personal ?? {},
-					devFlags: {
-						failNextSubmission: Boolean(stored.devFlags?.failNextSubmission),
-						failNextPaymentHistory: Boolean(
-							stored.devFlags?.failNextPaymentHistory,
-						),
-					},
-				};
+				const migrated = emptyLearnerRecord();
 				mockPersistence.set(keyFor(learnerId), migrated);
 				return migrated;
 			}

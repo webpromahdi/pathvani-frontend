@@ -6,7 +6,10 @@ import {
 	InfoIcon,
 	LightbulbIcon,
 } from "lucide-react";
-import type { SkillGapReport } from "@/api/contracts/learner/diagnostic";
+import type {
+	DiagnosticPrioritiesView,
+	SkillGapReport,
+} from "@/api/contracts/learner/diagnostic";
 import AppLink from "@/components/shared/AppLink";
 import { Button } from "@/components/ui/button";
 import { LEARNER_ROUTES } from "@/config/routes";
@@ -15,22 +18,31 @@ import type { SkillTestResultsTab } from "./SkillGapReportTab";
 
 type PreparationPrioritiesTabProps = {
 	report: SkillGapReport;
+	prioritiesData?: DiagnosticPrioritiesView | null;
 	onNavigateTab: (tab: SkillTestResultsTab) => void;
 };
 
 export default function PreparationPrioritiesTab({
 	report,
+	prioritiesData,
 	onNavigateTab,
 }: PreparationPrioritiesTabProps) {
+	const priorities = prioritiesData?.priorities ?? report.priorities;
+	const unassessedRankingNote =
+		prioritiesData?.unassessedRankingNote !== undefined
+			? prioritiesData.unassessedRankingNote
+			: report.unassessedRankingNote;
+
 	return (
 		<div className="flex flex-col gap-7">
-			{report.priorities.length > 0 ? (
+			{priorities.length > 0 ? (
 				<ol
 					aria-label="Ranked preparation priorities"
 					className="divide-y divide-border border border-border bg-card"
 				>
-					{report.priorities.map((priority, index) => {
+					{priorities.map((priority, index) => {
 						const isTopPriority = index === 0;
+						const rank = priority.rank ?? index + 1;
 
 						return (
 							<li
@@ -46,7 +58,7 @@ export default function PreparationPrioritiesTab({
 									aria-hidden="true"
 									className="font-mono text-2xl font-bold tracking-tight text-primary sm:text-[1.75rem]"
 								>
-									{String(index + 1).padStart(2, "0")}
+									{String(rank).padStart(2, "0")}
 								</span>
 
 								<div className="min-w-0">
@@ -88,10 +100,10 @@ export default function PreparationPrioritiesTab({
 				</div>
 			)}
 
-			{report.unassessedRankingNote ? (
+			{unassessedRankingNote ? (
 				<p className="flex items-start gap-2.5 text-sm/relaxed text-muted-foreground">
 					<InfoIcon className="mt-0.5 size-4.5 shrink-0" aria-hidden="true" />
-					<span>{report.unassessedRankingNote}</span>
+					<span>{unassessedRankingNote}</span>
 				</p>
 			) : null}
 

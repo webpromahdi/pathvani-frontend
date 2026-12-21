@@ -8,7 +8,7 @@ import type {
 	RefundEligibilityEvaluation,
 	SanitizedPaymentRecord,
 } from "@/api/contracts/learner/subscription";
-import { getErrorMessage } from "@/api/errors";
+import { getErrorMessage, getFieldErrors } from "@/api/errors";
 import SubmitButton from "@/components/shared/SubmitButton";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
@@ -30,7 +30,7 @@ type RefundRequestSectionProps = {
 
 /**
  * Displays backend-aligned refund eligibility rules, existing refund request status,
- * and allows submitting a simulated refund request for Platform Admin review.
+ * and allows submitting a refund request for Platform Admin review.
  */
 export default function RefundRequestSection({
 	payment,
@@ -89,8 +89,8 @@ export default function RefundRequestSection({
 					) : null}
 				</dl>
 				<p className="text-xs/relaxed text-muted-foreground">
-					Refund decisions are reviewed by Platform Admin and are never
-					auto-approved or transferred automatically in this prototype.
+					Refund requests are reviewed by Pathvani Platform Admin under the
+					3-Month Pass refund policy.
 				</p>
 			</div>
 		);
@@ -143,6 +143,15 @@ export default function RefundRequestSection({
 					onSubmitted?.();
 				},
 				onError: (error) => {
+					const fieldErrors = getFieldErrors(error);
+					if (fieldErrors.reason) {
+						form.setError("reason", { message: fieldErrors.reason });
+					}
+					if (fieldErrors.serviceFailureClaim) {
+						form.setError("serviceFailureClaim", {
+							message: fieldErrors.serviceFailureClaim,
+						});
+					}
 					toast.error(getErrorMessage(error));
 				},
 			},
@@ -157,7 +166,7 @@ export default function RefundRequestSection({
 		>
 			<div className="flex flex-col gap-1">
 				<p className="text-sm font-semibold text-foreground">
-					Request a simulated refund review
+					Request a refund review
 				</p>
 				<p className="text-xs/relaxed text-muted-foreground">
 					{eligibility.reason}
@@ -219,8 +228,8 @@ export default function RefundRequestSection({
 			/>
 
 			<p className="text-[11px]/relaxed text-muted-foreground">
-				Submitting records a pending request only. Approval, pass revocation, or
-				extension decisions are handled by Platform Admin in a later phase.
+				Submitting records a pending refund request for Platform Admin review.
+				Your request status will update here once reviewed.
 			</p>
 
 			<SubmitButton

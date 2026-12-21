@@ -36,7 +36,33 @@ export default function CareerTracksView() {
 				{tracks.isError ? (
 					<ErrorState onRetry={() => tracks.refetch()} />
 				) : null}
-				{tracks.data ? <TrackDirectory tracks={tracks.data} /> : null}
+				{tracks.data ? (
+					tracks.data.length > 0 ? (
+						<TrackDirectory tracks={tracks.data} />
+					) : (
+						<div
+							role="status"
+							aria-live="polite"
+							className="flex flex-col items-start gap-3 border border-dashed border-border bg-surface p-8"
+						>
+							<h2 className="text-base font-semibold text-foreground">
+								No Career Tracks available yet
+							</h2>
+							<p className="max-w-lg text-sm/relaxed text-muted-foreground">
+								Active Career Tracks will appear here once published. Try
+								refreshing if you expected tracks to load.
+							</p>
+							<Button
+								type="button"
+								variant="outline"
+								size="lg"
+								onClick={() => void tracks.refetch()}
+							>
+								Refresh
+							</Button>
+						</div>
+					)
+				) : null}
 				<p className="mt-6 text-sm text-muted-foreground">
 					Additional Career Tracks will be added over time.
 				</p>

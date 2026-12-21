@@ -13,6 +13,7 @@ import { type FormEvent, useEffect, useState } from "react";
 import { toast } from "sonner";
 import type { CareerTrackSearchItem } from "@/api/contracts/career-track";
 import { getErrorMessage } from "@/api/errors";
+import FormErrorAlert from "@/components/shared/FormErrorAlert";
 import { ErrorState, LoadingState } from "@/components/shared/QueryState";
 import { Button } from "@/components/ui/button";
 import TrackIcon from "@/features/career-tracks/components/TrackIcon";
@@ -21,7 +22,9 @@ import { useSelectCareerTrack } from "@/features/learner/shared/hooks/use-learne
 import { cn } from "@/lib/utils";
 
 type CareerTrackSearchStepProps = {
+	enrollmentId?: string | null;
 	savedSlug: string | null;
+	savedTrack?: CareerTrackSearchItem | null;
 	locked?: boolean;
 	onConfirmed: (slug: string) => void;
 };
@@ -31,15 +34,23 @@ type CareerTrackSearchStepProps = {
  * and an inline Selected Career Track confirmation card.
  */
 export default function CareerTrackSearchStep({
+	enrollmentId = null,
 	savedSlug,
+	savedTrack = null,
 	locked = false,
 	onConfirmed,
 }: CareerTrackSearchStepProps) {
 	const [inputValue, setInputValue] = useState("");
 	const [debouncedQuery, setDebouncedQuery] = useState("");
-	const [selectedTrack, setSelectedTrack] =
-		useState<CareerTrackSearchItem | null>(null);
+	const [isChangingSaved, setIsChangingSaved] = useState(false);
+	const [pickedTrack, setPickedTrack] = useState<CareerTrackSearchItem | null>(
+		null,
+	);
+	const [submitError, setSubmitError] = useState<string | null>(null);
 	const selectTrack = useSelectCareerTrack();
+
+	const selectedTrack =
+		pickedTrack ?? (!isChangingSaved && savedTrack ? savedTrack : null);
 
 	useEffect(() => {
 		const trimmed = inputValue.trim();
@@ -57,32 +68,59 @@ export default function CareerTrackSearchStep({
 
 	const handleSearchSubmit = (event: FormEvent<HTMLFormElement>) => {
 		event.preventDefault();
-		setSelectedTrack(null);
+		setPickedTrack(null);
+		setIsChangingSaved(true);
+		setSubmitError(null);
 		setDebouncedQuery(inputValue.trim());
 	};
 
 	const handleInputChange = (nextValue: string) => {
 		setInputValue(nextValue);
-		if (selectedTrack) {
-			setSelectedTrack(null);
+		setSubmitError(null);
+		if (pickedTrack || !isChangingSaved) {
+			setPickedTrack(null);
+			setIsChangingSaved(true);
 		}
 	};
 
 	const handleClear = () => {
 		setInputValue("");
 		setDebouncedQuery("");
-		setSelectedTrack(null);
+		setPickedTrack(null);
+		setSubmitError(null);
+		setIsChangingSaved(true);
+	};
+
+	const handleChangeSelection = () => {
+		if (locked) return;
+		setPickedTrack(null);
+		setIsChangingSaved(true);
+		setSubmitError(null);
 	};
 
 	const handleConfirm = (slug: string) => {
-		if (locked || slug === savedSlug) {
+		setSubmitError(null);
+		if (locked || (slug === savedSlug && enrollmentId)) {
 			onConfirmed(slug);
 			return;
 		}
-		selectTrack.mutate(slug, {
-			onSuccess: () => onConfirmed(slug),
-			onError: (error) => toast.error(getErrorMessage(error)),
-		});
+		selectTrack.mutate(
+			{
+				careerTrackSlug: slug,
+				enrollmentId,
+			},
+			{
+				onSuccess: (enrollment) => {
+					setIsChangingSaved(false);
+					onConfirmed(enrollment.careerTrackSlug || slug);
+				},
+				onError: (error) => {
+					const message = getErrorMessage(error);
+					setSubmitError(message);
+					toast.error(message);
+				},
+			},
+		);
 	};
 
 	const hasActiveQuery = debouncedQuery.length > 0;
@@ -109,9 +147,14 @@ export default function CareerTrackSearchStep({
 				<p className="flex items-start gap-2.5 border-l-2 border-primary bg-secondary px-4 py-3 text-[13px]/relaxed text-secondary-foreground">
 					<LockIcon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
 					Your Career Track is locked because your Skill Test has already
-					started.
+					started or your paid pass is active.
 				</p>
 			) : null}
+
+			<FormErrorAlert
+				title="Unable to save Career Track"
+				message={submitError}
+			/>
 
 			<search>
 				<form
@@ -133,13 +176,14 @@ export default function CareerTrackSearchStep({
 						<input
 							type="search"
 							value={inputValue}
+							disabled={locked}
 							onChange={(event) => handleInputChange(event.target.value)}
 							placeholder="Search by job title"
 							aria-label="Search Career Tracks by job title or category"
 							autoComplete="off"
-							className="h-12 w-full bg-transparent pr-10 pl-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none sm:text-[15px] [&::-webkit-search-cancel-button]:appearance-none"
+							className="h-12 w-full bg-transparent pr-10 pl-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 sm:text-[15px] [&::-webkit-search-cancel-button]:appearance-none"
 						/>
-						{inputValue.length > 0 ? (
+						{inputValue.length > 0 && !locked ? (
 							<button
 								type="button"
 								onClick={handleClear}
@@ -153,6 +197,7 @@ export default function CareerTrackSearchStep({
 					<Button
 						type="submit"
 						size="xl"
+						disabled={locked}
 						className="h-12 shrink-0 px-6 text-sm font-semibold sm:px-8"
 					>
 						Search
@@ -182,17 +227,19 @@ export default function CareerTrackSearchStep({
 									</p>
 								</div>
 							</div>
-							<Button
-								type="button"
-								variant="outline"
-								size="lg"
-								onClick={() => setSelectedTrack(null)}
-								disabled={selectTrack.isPending}
-								className="h-10 w-full shrink-0 border-primary/40 bg-background px-4 text-sm font-semibold text-primary hover:bg-secondary hover:text-primary sm:w-auto"
-							>
-								<PencilIcon className="size-4" aria-hidden="true" />
-								Change
-							</Button>
+							{!locked ? (
+								<Button
+									type="button"
+									variant="outline"
+									size="lg"
+									onClick={handleChangeSelection}
+									disabled={selectTrack.isPending}
+									className="h-10 w-full shrink-0 border-primary/40 bg-background px-4 text-sm font-semibold text-primary hover:bg-secondary hover:text-primary sm:w-auto"
+								>
+									<PencilIcon className="size-4" aria-hidden="true" />
+									Change
+								</Button>
+							) : null}
 						</div>
 					</div>
 
@@ -210,11 +257,15 @@ export default function CareerTrackSearchStep({
 						<Button
 							type="button"
 							size="xl"
-							disabled={selectTrack.isPending || locked}
+							disabled={selectTrack.isPending}
 							onClick={() => handleConfirm(selectedTrack.slug)}
 							className="w-full shrink-0 sm:w-auto sm:px-7"
 						>
-							{selectTrack.isPending ? "Saving…" : "Confirm & Continue"}
+							{selectTrack.isPending
+								? "Saving…"
+								: locked || (selectedTrack.slug === savedSlug && enrollmentId)
+									? "Continue to Profile"
+									: "Confirm & Continue"}
 							<ArrowRightIcon data-icon="inline-end" aria-hidden="true" />
 						</Button>
 					</div>
@@ -271,8 +322,8 @@ export default function CareerTrackSearchStep({
 						No matching tracks for &ldquo;{debouncedQuery}&rdquo;
 					</p>
 					<p className="max-w-md text-sm/relaxed text-muted-foreground">
-						Try searching by job title or technology category such as Developer,
-						Data, Security, Cloud, QA, Network, or Design.
+						Try searching by job title or technology category such as Frontend,
+						Backend, Developer, or Software Engineering.
 					</p>
 					<Button
 						type="button"
@@ -298,7 +349,10 @@ export default function CareerTrackSearchStep({
 							<li key={track.slug}>
 								<button
 									type="button"
-									onClick={() => setSelectedTrack(track)}
+									onClick={() => {
+										setPickedTrack(track);
+										setSubmitError(null);
+									}}
 									className="group flex w-full items-center justify-between gap-4 px-4 py-4 text-left transition-colors hover:bg-secondary/60 focus-visible:bg-secondary/60 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
 								>
 									<span className="flex min-w-0 items-center gap-4">

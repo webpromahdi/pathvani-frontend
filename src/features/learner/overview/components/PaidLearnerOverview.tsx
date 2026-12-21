@@ -37,17 +37,23 @@ const kindLabels: Record<
 	string
 > = {
 	quest_mission: "Quest Mission",
+	independent_challenge: "Independent Challenge",
 	targeted_review: "Targeted Review",
 	daily_quest: "Daily Quest",
 	chapter_checkpoint: "Chapter Checkpoint",
 	peer_interview: "Peer Mock Interview",
+	peer_interviewer: "Interviewer Activity",
 	mentor_interview: "Professional Mock Interview",
+	diagnostic_review: "Diagnostic Review",
 };
 
 function getOverviewTaskHref(
 	task: LearnerProgress["todaysSprint"][number],
 ): string | null {
 	if (!task.availableInCurrentPhase) return null;
+	if (task.kind === "diagnostic_review") {
+		return `${LEARNER_ROUTES.report}?tab=skill-map`;
+	}
 	if (task.referenceId) {
 		return `${LEARNER_ROUTES.careerQuestMission(task.referenceId)}?sprintTaskId=${encodeURIComponent(task.id)}`;
 	}
@@ -177,15 +183,9 @@ export default function PaidLearnerOverview({
 								size="xl"
 								className={onPrimaryOutlineButton}
 							>
-								<AppLink
-									href={
-										primaryContinueHref === LEARNER_ROUTES.sprint
-											? LEARNER_ROUTES.sprintSchedule
-											: LEARNER_ROUTES.sprint
-									}
-								>
+								<AppLink href={LEARNER_ROUTES.sprint}>
 									{primaryContinueHref === LEARNER_ROUTES.sprint
-										? "Manage Schedule"
+										? "Manage Sprint"
 										: "Weekly Sprint"}
 								</AppLink>
 							</Button>
@@ -427,7 +427,7 @@ export default function PaidLearnerOverview({
 								Skill-Gap Report
 							</AppLink>
 							<AppLink
-								href={LEARNER_ROUTES.account}
+								href={LEARNER_ROUTES.subscription}
 								className="font-medium text-primary underline-offset-4 hover:underline"
 							>
 								Manage Pass

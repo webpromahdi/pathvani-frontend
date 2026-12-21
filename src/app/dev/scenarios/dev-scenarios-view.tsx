@@ -1,16 +1,14 @@
 "use client";
 
-import { FlaskConicalIcon } from "lucide-react";
+import { FlaskConicalIcon, RotateCcwIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
-import type { LearnerScenario } from "@/api/contracts/learner/learner";
 import type { ScoringWeightMode } from "@/api/contracts/learner/scoring";
 import { getErrorMessage } from "@/api/errors";
 import AppLink from "@/components/shared/AppLink";
 import BrandLogo from "@/components/shared/BrandLogo";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { LEARNER_ROUTES } from "@/config/routes";
@@ -20,22 +18,20 @@ import {
 } from "@/features/learner/scoring/hooks/use-scoring";
 import {
 	useApplyScenario,
-	useSetFailNextPaymentHistory,
-	useSetFailNextSubmission,
+	useResetScenario,
 } from "@/features/learner/shared/hooks/use-learner-mutations";
 import { useLearnerJourney } from "@/features/learner/shared/hooks/use-learner-queries";
 import {
 	SCORING_WEIGHT_PRESETS,
 	scoringConfig,
 } from "@/mocks/config/policy-defaults";
-import { careerTracks } from "@/mocks/data/career-tracks";
-import { scenarioDescriptions } from "@/mocks/data/learner-scenarios";
+import {
+	DEFERRED_MOCK_TRACKS,
+	type DeferredPhase4Scenario,
+	deferredScenarioDescriptions,
+} from "@/mocks/data/learner-scenarios";
 
-const DESTINATION_BY_SCENARIO: Partial<Record<LearnerScenario, string>> = {
-	payment_pending: LEARNER_ROUTES.accountPayments,
-	payment_failed: LEARNER_ROUTES.accountPayments,
-	payment_cancelled: LEARNER_ROUTES.accountPayments,
-	paid_pauses: LEARNER_ROUTES.sprintPauses,
+const DESTINATION_BY_SCENARIO: Record<DeferredPhase4Scenario, string> = {
 	quest_in_progress: LEARNER_ROUTES.careerQuest,
 	quest_draft: LEARNER_ROUTES.careerQuest,
 	quest_assisted: LEARNER_ROUTES.careerQuest,
@@ -49,50 +45,54 @@ const DESTINATION_BY_SCENARIO: Partial<Record<LearnerScenario, string>> = {
 	readiness_finalized: LEARNER_ROUTES.readiness,
 };
 
-/** DEVELOPMENT ONLY. Not linked from product navigation. */
+/**
+ * DEVELOPMENT ONLY. Not linked from product navigation.
+ * Scoped exclusively to deferred Phase 04 (Career Quest & Scoring) mock modules.
+ * Integrated modules (Onboarding, Diagnostics, Subscription/Payments, Batches, Sprint)
+ * are always backed by live REST APIs.
+ */
 export default function DevScenariosView() {
 	const router = useRouter();
 	const apply = useApplyScenario();
-	const setFailSubmission = useSetFailNextSubmission();
-	const setFailPaymentHistory = useSetFailNextPaymentHistory();
+	const reset = useResetScenario();
 	const journey = useLearnerJourney();
 	const setScoringMode = useSetScoringConfigMode();
 	const readiness = useReadinessSummary(5, Boolean(journey.data?.enrollment));
-	const [track, setTrack] = useState(careerTracks[0]?.slug ?? "");
-	const [failNextSubmission, setFailNextSubmissionState] = useState(false);
-	const [failNextPayments, setFailNextPaymentsState] = useState(false);
+
+	const [track, setTrack] = useState<string>(DEFERRED_MOCK_TRACKS[0].slug);
 
 	const activeScoringMode: ScoringWeightMode =
 		readiness.data?.config.mode ?? "pre_peer_60_0_40";
 
-	const allScenarios = Object.keys(scenarioDescriptions) as LearnerScenario[];
-	const foundationScenarios = allScenarios.filter(
-		(s) => scenarioDescriptions[s].group === "foundation",
-	);
-	const phase3Scenarios = allScenarios.filter(
-		(s) => scenarioDescriptions[s].group === "phase3",
-	);
-	const phase4Scenarios = allScenarios.filter(
-		(s) => scenarioDescriptions[s].group === "phase4",
-	);
+	const phase4Scenarios = Object.keys(
+		deferredScenarioDescriptions,
+	) as DeferredPhase4Scenario[];
 
-	const onApply = (scenario: LearnerScenario, targetHref?: string) =>
+	const onApply = (scenario: DeferredPhase4Scenario, targetHref?: string) =>
 		apply.mutate(
 			{ scenario, careerTrackSlug: track },
 			{
 				onSuccess: () => {
 					toast.success(
-						`Scenario applied: ${scenarioDescriptions[scenario].label}`,
+						`Deferred mock scenario applied: ${deferredScenarioDescriptions[scenario].label}`,
 					);
 					router.push(
 						targetHref ??
 							DESTINATION_BY_SCENARIO[scenario] ??
-							LEARNER_ROUTES.home,
+							LEARNER_ROUTES.careerQuest,
 					);
 				},
 				onError: (error) => toast.error(getErrorMessage(error)),
 			},
 		);
+
+	const onReset = () =>
+		reset.mutate(track, {
+			onSuccess: () => {
+				toast.success("Deferred Career Quest & Scoring mock state reset.");
+			},
+			onError: (error) => toast.error(getErrorMessage(error)),
+		});
 
 	return (
 		<div className="min-h-svh bg-surface">
@@ -119,24 +119,38 @@ export default function DevScenariosView() {
 					/>
 					<p>
 						<strong className="font-semibold">Development only.</strong>{" "}
-						Rewrites the signed-in learner&apos;s isolated mock data to a known
-						state for testing. Mock eligibility and payment controls are
-						prototype behavior only, not production security.
+						Controls below apply solely to deferred Career Quest and Scoring
+						mock modules (when{" "}
+						<code className="font-mono text-xs">NEXT_PUBLIC_API_MODE=mock</code>
+						). Auth, Onboarding, Diagnostics, Subscription/SSLCommerz Payments,
+						Batches, and Weekly Sprint always run against the live backend API.
 					</p>
 				</div>
 
-				<h1 className="text-page font-semibold">Learner scenarios</h1>
+				<div className="flex flex-wrap items-center justify-between gap-4">
+					<h1 className="text-page font-semibold">Deferred Module Scenarios</h1>
+					<Button
+						type="button"
+						variant="outline"
+						size="lg"
+						disabled={reset.isPending || apply.isPending}
+						onClick={onReset}
+					>
+						<RotateCcwIcon data-icon="inline-start" aria-hidden="true" />
+						{reset.isPending ? "Resetting..." : "Reset Deferred Mock State"}
+					</Button>
+				</div>
 
 				<section aria-labelledby="track-title" className="flex flex-col gap-3">
 					<h2 id="track-title" className="text-base font-semibold">
-						Career Track
+						Career Track (Deferred Mock Pack)
 					</h2>
 					<RadioGroup
 						value={track}
 						onValueChange={setTrack}
 						className="flex flex-wrap gap-4"
 					>
-						{careerTracks.map((item) => (
+						{DEFERRED_MOCK_TRACKS.map((item) => (
 							<div key={item.slug} className="flex items-center gap-2">
 								<RadioGroupItem id={`dev-${item.slug}`} value={item.slug} />
 								<Label htmlFor={`dev-${item.slug}`} className="text-sm">
@@ -221,10 +235,10 @@ export default function DevScenariosView() {
 							>
 								<div>
 									<p className="text-sm font-medium text-foreground">
-										{scenarioDescriptions[scenario].label}
+										{deferredScenarioDescriptions[scenario].label}
 									</p>
 									<p className="text-[13px] text-muted-foreground">
-										{scenarioDescriptions[scenario].description}
+										{deferredScenarioDescriptions[scenario].description}
 									</p>
 								</div>
 								<div className="flex shrink-0 gap-2">
@@ -233,172 +247,14 @@ export default function DevScenariosView() {
 										size="lg"
 										className="h-9 text-[13px]"
 										disabled={apply.isPending}
-										onClick={() => onApply(scenario, LEARNER_ROUTES.home)}
+										onClick={() => onApply(scenario)}
 									>
-										Apply
+										Open Screen
 									</Button>
-									{DESTINATION_BY_SCENARIO[scenario] ? (
-										<Button
-											variant="ghost"
-											size="lg"
-											className="h-9 text-[13px]"
-											disabled={apply.isPending}
-											onClick={() => onApply(scenario)}
-										>
-											Open Screen
-										</Button>
-									) : null}
 								</div>
 							</li>
 						))}
 					</ul>
-				</section>
-
-				<section
-					aria-labelledby="phase3-scenario-title"
-					className="flex flex-col gap-3"
-				>
-					<h2 id="phase3-scenario-title" className="text-base font-semibold">
-						Phase 03 · Subscription, Payments, Batches &amp; Sprint
-					</h2>
-					<ul className="divide-y border bg-background">
-						{phase3Scenarios.map((scenario) => (
-							<li
-								key={scenario}
-								className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
-							>
-								<div>
-									<p className="text-sm font-medium text-foreground">
-										{scenarioDescriptions[scenario].label}
-									</p>
-									<p className="text-[13px] text-muted-foreground">
-										{scenarioDescriptions[scenario].description}
-									</p>
-								</div>
-								<div className="flex shrink-0 gap-2">
-									<Button
-										variant="outline"
-										size="lg"
-										className="h-9 text-[13px]"
-										disabled={apply.isPending}
-										onClick={() => onApply(scenario, LEARNER_ROUTES.home)}
-									>
-										Apply
-									</Button>
-									{DESTINATION_BY_SCENARIO[scenario] ? (
-										<Button
-											variant="ghost"
-											size="lg"
-											className="h-9 text-[13px]"
-											disabled={apply.isPending}
-											onClick={() => onApply(scenario)}
-										>
-											Open Screen
-										</Button>
-									) : null}
-								</div>
-							</li>
-						))}
-					</ul>
-				</section>
-
-				<section
-					aria-labelledby="foundation-scenario-title"
-					className="flex flex-col gap-3"
-				>
-					<h2
-						id="foundation-scenario-title"
-						className="text-base font-semibold"
-					>
-						Phase 01–02 · Onboarding &amp; Skill Test
-					</h2>
-					<ul className="divide-y border bg-background">
-						{foundationScenarios.map((scenario) => (
-							<li
-								key={scenario}
-								className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
-							>
-								<div>
-									<p className="text-sm font-medium text-foreground">
-										{scenarioDescriptions[scenario].label}
-									</p>
-									<p className="text-[13px] text-muted-foreground">
-										{scenarioDescriptions[scenario].description}
-									</p>
-								</div>
-								<Button
-									variant="outline"
-									size="lg"
-									className="h-9 shrink-0 text-[13px]"
-									disabled={apply.isPending}
-									onClick={() => onApply(scenario, LEARNER_ROUTES.home)}
-								>
-									Apply
-								</Button>
-							</li>
-						))}
-					</ul>
-				</section>
-
-				<section aria-labelledby="flags-title" className="flex flex-col gap-3">
-					<h2 id="flags-title" className="text-base font-semibold">
-						Failure simulation
-					</h2>
-					<div className="flex flex-col divide-y border bg-background">
-						<div className="flex items-start gap-3 p-4">
-							<Checkbox
-								id="dev-fail-next"
-								checked={failNextSubmission}
-								onCheckedChange={(checked) => {
-									const value = checked === true;
-									setFailNextSubmissionState(value);
-									setFailSubmission.mutate(value, {
-										onSuccess: () =>
-											toast.success(
-												value
-													? "Next Skill Test submission will fail once."
-													: "Skill Test failure simulation off.",
-											),
-									});
-								}}
-								className="mt-0.5"
-							/>
-							<Label
-								htmlFor="dev-fail-next"
-								className="block text-sm/relaxed font-normal"
-							>
-								Fail the next Skill Test submission once, to preview the error
-								and retry state.
-							</Label>
-						</div>
-
-						<div className="flex items-start gap-3 p-4">
-							<Checkbox
-								id="dev-fail-payments"
-								checked={failNextPayments}
-								onCheckedChange={(checked) => {
-									const value = checked === true;
-									setFailNextPaymentsState(value);
-									setFailPaymentHistory.mutate(value, {
-										onSuccess: () =>
-											toast.success(
-												value
-													? "Next payment history load will fail once."
-													: "Payment history failure simulation off.",
-											),
-									});
-								}}
-								className="mt-0.5"
-							/>
-							<Label
-								htmlFor="dev-fail-payments"
-								className="block text-sm/relaxed font-normal"
-							>
-								Fail the next payment history request once, to preview the
-								Payment History error and retry state.
-							</Label>
-						</div>
-					</div>
 				</section>
 			</main>
 		</div>

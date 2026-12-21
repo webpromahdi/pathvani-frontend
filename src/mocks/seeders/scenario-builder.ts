@@ -1,69 +1,33 @@
-import type { ResponseMap } from "@/api/contracts/assessment";
-import type { CareerTrack } from "@/api/contracts/career-track";
+import type { SkillGapReport } from "@/api/contracts/learner/diagnostic";
 import type {
-	DiagnosticAttempt,
-	SkillGapReport,
-} from "@/api/contracts/learner/diagnostic";
-import type {
-	CvUploadMetadata,
 	Enrollment,
 	IntakeProfile,
 } from "@/api/contracts/learner/enrollment";
 import type { LearnerScenario } from "@/api/contracts/learner/learner";
-import type {
-	ExtendedPauseRequestView,
-	PreparationActivityRecord,
-	StoredSprintDay,
-} from "@/api/contracts/learner/sprint";
-import type {
-	PassPlanSnapshot,
-	SanitizedPaymentRecord,
-} from "@/api/contracts/learner/subscription";
-import { cvUploadConfig } from "@/config/learner";
+import type { StoredSprintDay } from "@/api/contracts/learner/sprint";
 import {
 	addCalendarDays,
+	addCalendarMonthsInDhaka,
 	computeSprintWeekNumber,
-	enumerateCalendarDates,
-	formatBdtFromPoisha,
-	getDhakaWeekBoundsForWeekNumber,
 	toDhakaDateString,
 } from "@/lib/dhaka-date";
-import {
-	scoringConfig,
-	subscriptionPlanConfig,
-} from "@/mocks/config/policy-defaults";
-import { careerTracks } from "@/mocks/data/career-tracks";
-import {
-	draftScenarioAnsweredCount,
-	sampleFlaggedQuestionIds,
-	sampleResponses,
-} from "@/mocks/data/diagnostics/sample-responses";
-import { getAssessmentForTrack } from "@/mocks/data/diagnostics/track-assessment-builder";
-import { PASS_DURATION_DAYS } from "@/mocks/data/learner-scenarios";
-import { generateSkillGapReport } from "@/mocks/engines/report-generator";
-import {
-	buildDeterministicWeeklyPlan,
-	computeEnrollmentStreak,
-	resolvePreferredPace,
-	resolvePreferredStudyDays,
-} from "@/mocks/engines/sprint-engine";
+import { scoringConfig } from "@/mocks/config/policy-defaults";
+import { getTrackMissions, getTrackPack } from "@/mocks/data/career-quest";
+import { computeEnrollmentStreak } from "@/mocks/engines/scoring-engine";
 import { hydratePhase4ScenarioState } from "@/mocks/seeders/phase4-scenario-seeder";
-import { batchStore } from "@/mocks/stores/batch-store";
 import type { LearnerRecord } from "@/mocks/stores/learner-store";
 
 const DAY = 24 * 60 * 60 * 1000;
 const daysAgo = (days: number) =>
 	new Date(Date.now() - days * DAY).toISOString();
-const daysFromNow = (days: number) =>
-	new Date(Date.now() + days * DAY).toISOString();
 
-const sampleIntake: IntakeProfile = {
+const defaultIntake: IntakeProfile = {
 	educationLevel: "bachelors",
 	institution: "Sample University",
 	fieldOfStudy: "Computer Science and Engineering",
 	currentStatus: "recent_graduate",
 	technicalSkills: ["Git", "Problem solving"],
-	previousTraining: "Completed an online web development course.",
+	previousTraining: "Completed an online engineering course.",
 	experience: "Built two personal projects as part of coursework.",
 	weeklyHours: "10_15",
 	preferredSchedule: "weekday_evenings",
@@ -72,273 +36,256 @@ const sampleIntake: IntakeProfile = {
 		"Interview-style questions",
 	],
 	weeklyStudyDays: 5,
-	preferredStudyDays: [1, 2, 3, 4, 5],
+	preferredStudyDays: [1, 2, 3, 4, 6],
+	dailyMinutes: 45,
+	dailyMinuteOverrides: {},
 	preferredPace: "standard",
-	goals:
-		"Close core fundamentals gaps and build confidence for technical interviews.",
+	preparationGoal: "balanced",
+	upcomingInterviewDate: null,
+	goals: "Close core fundamentals gaps and prepare for technical interviews.",
 };
 
-export function cvExpiry(uploadedAt: string) {
-	return cvUploadConfig.retentionDays === null
-		? null
-		: new Date(
-				new Date(uploadedAt).getTime() + cvUploadConfig.retentionDays * DAY,
-			).toISOString();
-}
-
-function sampleCv(uploadedAt: string): CvUploadMetadata {
-	return {
-		fileName: "sample-cv.pdf",
-		fileSize: 248_000,
-		mimeType: "application/pdf",
-		uploadedAt,
-		expiresAt: cvExpiry(uploadedAt),
-	};
-}
-
-export function createEnrollment(
-	learnerId: string,
+function buildMockDiagnosticReportForPack(
+	enrollmentId: string,
 	careerTrackSlug: string,
-	at: string,
-): Enrollment {
+	atIso: string,
+): SkillGapReport {
+	const pack = getTrackPack(careerTrackSlug);
+	const primarySkill = pack.skills[0];
+	const focusSkill = pack.skills[1] ?? primarySkill;
 	return {
-		id: `enr_${learnerId}_${careerTrackSlug}`,
-		learnerId,
-		careerTrackSlug,
-		accessTier: "free",
-		status: "active",
-		enrolledAt: at,
-		onboarding: {
-			careerTrackSelectedAt: at,
-			profileCompletedAt: null,
-			cvUploadedAt: null,
-		},
-		intakeProfile: null,
-		intakeDraft: null,
-		cv: null,
-		passStartedAt: null,
-		passExpiresAt: null,
-		batchId: null,
-		batchJoinedAt: null,
-		mockInterviewUnlocked: false,
-		verifiedJobsUnlocked: false,
-		verifiedJobsEverUnlocked: false,
-		currentStreak: 0,
-		longestStreak: 0,
-		xpTotal: 0,
-		preMentorScore: 0,
-		mentorScore: null,
-		readinessScore: 0,
-		completedProInterviewsInPass: 0,
-		activeReadinessPassportsCount: 0,
-		achievementsCount: 0,
-	};
-}
-
-function sampleResponseMap(slug: string, limit?: number): ResponseMap {
-	const entries = Object.entries(sampleResponses[slug] ?? {}).slice(0, limit);
-	const at = daysAgo(1);
-	return Object.fromEntries(
-		entries.map(([questionId, value]) => [
-			questionId,
-			{
-				questionId,
-				type: "text" as const,
-				text: value.text ?? "",
-				updatedAt: at,
+		id: `rep_${enrollmentId}`,
+		enrollmentId,
+		attemptId: `att_${enrollmentId}`,
+		careerTrackSlug: pack.careerTrackSlug,
+		careerTrackTitle: pack.careerTrackName,
+		careerTrackIcon:
+			pack.careerTrackSlug === "backend-developer" ? "server" : "layout",
+		answeredCount: 8,
+		totalQuestions: 9,
+		skippedQuestionNumbers: [9],
+		completedAt: atIso,
+		generatedAt: atIso,
+		status: "initial_estimate",
+		generator: "mock_deterministic",
+		summary: `Baseline Skill Map hydrated for deferred Career Quest & Scoring verification (${pack.careerTrackName}).`,
+		skills: pack.skills.map((skill, idx) => ({
+			skillId: skill.id,
+			skillName: skill.name,
+			estimate: idx === 0 ? 74 : idx === 1 ? 48 : 62,
+			proficiency:
+				idx === 0
+					? "proficient"
+					: idx === 1
+						? "needs_improvement"
+						: "developing",
+			strengths: idx === 0 ? [`Solid baseline in ${skill.name}`] : [],
+			improvementAreas:
+				idx === 0 ? [] : [`Focused practice needed in ${skill.name}`],
+			concepts: skill.chapters.slice(0, 2).map((ch) => ({
+				concept: ch.title,
+				topic: skill.name,
+				proficiency:
+					idx === 0
+						? "proficient"
+						: idx === 1
+							? "needs_improvement"
+							: "developing",
+				note: ch.title,
+			})),
+		})),
+		skillMapNodes: pack.skills.map((skill, idx) => ({
+			areaId: skill.id,
+			skillId: skill.id,
+			title: skill.name,
+			icon: "code",
+			proficiency:
+				idx === 0
+					? "proficient"
+					: idx === 1
+						? "needs_improvement"
+						: "developing",
+			estimate: idx === 0 ? 74 : idx === 1 ? 48 : 62,
+			questionNumbers: [idx + 1],
+			answeredQuestionNumbers: [idx + 1],
+			unassessedQuestionNumbers: [],
+		})),
+		findings: {
+			strengths: {
+				kind: "strengths",
+				label: "Strengths",
+				headline: primarySkill?.name ?? "Core Foundations",
+				detail: "Baseline proficiency established.",
 			},
-		]),
-	);
-}
-
-function makePlanSnapshot(): PassPlanSnapshot {
-	return {
-		configId: subscriptionPlanConfig.configId,
-		configVersion: subscriptionPlanConfig.configVersion,
-		durationDays: subscriptionPlanConfig.durationDays,
-		pricePoisha: subscriptionPlanConfig.pricePoisha,
-		currency: subscriptionPlanConfig.currency,
-		maxProInterviewsTotal: subscriptionPlanConfig.maxProInterviewsTotal,
-		maxProInterviewsPerWeek: subscriptionPlanConfig.maxProInterviewsPerWeek,
-		interviewDurationMinutes: subscriptionPlanConfig.interviewDurationMinutes,
-		refundCutoffCompletedProInterviews:
-			subscriptionPlanConfig.refundCutoffCompletedProInterviews,
-		autoRenewal: false,
-		isIllustrative: subscriptionPlanConfig.isIllustrative,
+			needsImprovement: {
+				kind: "needs_improvement",
+				label: "Needs improvement",
+				headline: focusSkill?.name ?? "Core Concepts",
+				detail: "Focused independent practice recommended.",
+			},
+			missingConcept: {
+				kind: "missing_concept",
+				label: "Missing concept",
+				headline: focusSkill?.chapters[0]?.title ?? "Core Concept",
+				detail: "Review foundational concepts before checkpoints.",
+			},
+			communication: {
+				kind: "communication",
+				label: "Communication",
+				headline: "Explain trade-offs clearly",
+				detail: "State why a chosen design fits production constraints.",
+			},
+		},
+		unassessedAreas: [],
+		unassessedReportNote: null,
+		unassessedRankingNote: null,
+		strengths: [primarySkill?.name ?? "Core Foundations"],
+		weakConcepts: focusSkill?.chapters[0] ? [focusSkill.chapters[0].title] : [],
+		missingKnowledge: [],
+		communication: ["Explain trade-offs clearly"],
+		priorities: pack.skills.slice(0, 3).map((skill, idx) => ({
+			id: `pri_${skill.id}`,
+			rank: idx + 1,
+			skillId: skill.id,
+			areaId: skill.id,
+			title: skill.name,
+			whatToImprove: skill.summary,
+			whyItMatters: `Core competency for ${pack.careerTrackName}.`,
+			practiceNext: skill.chapters[0]?.title ?? skill.name,
+		})),
 	};
 }
 
-function createSeedPayment(params: {
-	id: string;
-	userId: string;
-	enrollmentId: string;
-	track: CareerTrack;
-	provider: "bkash" | "nagad" | "card";
-	status: "pending" | "completed" | "failed";
-	createdAt: string;
-	settledAt?: string | null;
-	cancelledByUser?: boolean;
-	failureReason?: string | null;
-	batchPlacement?: SanitizedPaymentRecord["batchPlacement"];
-}): SanitizedPaymentRecord {
-	const refSuffix = params.id
-		.replace(/[^a-z0-9]/gi, "")
-		.slice(-6)
-		.toUpperCase();
-	return {
-		id: params.id,
-		userId: params.userId,
-		enrollmentId: params.enrollmentId,
-		paymentType: "pass_purchase",
-		provider: params.provider,
-		providerRef: `PVN-26-${refSuffix}`,
-		amountPoisha: subscriptionPlanConfig.pricePoisha,
-		amountBdt: formatBdtFromPoisha(subscriptionPlanConfig.pricePoisha),
-		currency: "BDT",
-		status: params.status,
-		settledAt: params.settledAt ?? null,
-		createdAt: params.createdAt,
-		updatedAt: params.settledAt ?? params.createdAt,
-		gatewayDriver: "sandbox",
-		acknowledgedTermsAt: params.createdAt,
-		sandboxVerificationToken:
-			params.status === "pending" ? `sbx_tok_seed_${refSuffix}` : undefined,
-		planSnapshot: makePlanSnapshot(),
-		batchPlacement: params.batchPlacement ?? null,
-		refundRequest: null,
-		failureReason: params.failureReason ?? null,
-		cancelledByUser: params.cancelledByUser ?? false,
-		careerTrack: { slug: params.track.slug, name: params.track.title },
-	};
-}
+function buildBaselineSprintDays(
+	enrollment: Enrollment,
+	userId: string,
+	asOfDate: Date,
+): StoredSprintDay[] {
+	const todayDhaka = toDhakaDateString(asOfDate);
+	const missions = getTrackMissions(enrollment.careerTrackSlug);
+	const standardMission =
+		missions.find(
+			(m) => m.missionType === "standard" && m.estimatedMinutes >= 10,
+		) ?? missions.find((m) => m.missionType === "standard");
+	const days: StoredSprintDay[] = [];
 
-function seedSprintWeeks(params: {
-	enrollment: Enrollment;
-	track: CareerTrack;
-	report: SkillGapReport;
-	weekNumbers: number[];
-	cutoffActiveDate: string;
-	completePartialToday?: boolean;
-}): {
-	sprintDays: StoredSprintDay[];
-	activityRecords: PreparationActivityRecord[];
-} {
-	const {
-		enrollment,
-		track,
-		report,
-		weekNumbers,
-		cutoffActiveDate,
-		completePartialToday = false,
-	} = params;
-
-	const preferredStudyDays = resolvePreferredStudyDays(
-		enrollment.intakeProfile,
-	);
-	const preferredPace = resolvePreferredPace(enrollment.intakeProfile);
-	const sprintDays: StoredSprintDay[] = [];
-	const activityRecords: PreparationActivityRecord[] = [];
-
-	for (const weekNum of weekNumbers) {
-		const bounds = getDhakaWeekBoundsForWeekNumber(enrollment, weekNum);
-		const draft = buildDeterministicWeeklyPlan({
-			enrollment,
-			track,
-			report,
-			weekBounds: bounds,
-			preferredStudyDays,
-			preferredPace,
-			lockedDates: new Set(),
+	for (let offset = 4; offset >= 0; offset -= 1) {
+		const calendarDate = addCalendarDays(todayDhaka, -offset);
+		const isToday = offset === 0;
+		days.push({
+			id: `sday_${enrollment.id}_${calendarDate}`,
+			enrollmentId: enrollment.id,
+			userId,
+			calendarDate,
+			sprintWeekNumber: computeSprintWeekNumber(enrollment, calendarDate),
+			dayType: "planned",
+			pauseStatus: "none",
+			pauseReviewRequestId: null,
+			plannedTasks:
+				isToday && standardMission
+					? [
+							{
+								id: `task_${enrollment.id}_${calendarDate}_1`,
+								taskType: "quest_mission",
+								title: standardMission.title,
+								skillName: standardMission.skillName,
+								estimatedMinutes: standardMission.estimatedMinutes,
+								referenceId: standardMission.id,
+								completed: false,
+								status: "ready",
+								availableInCurrentPhase: true,
+							},
+						]
+					: [],
+			focusedMinutes: isToday ? 0 : 35,
+			isActiveDay: !isToday,
 		});
-
-		for (const day of draft.days) {
-			const isPast = day.calendarDate < cutoffActiveDate;
-			const isToday = day.calendarDate === cutoffActiveDate;
-
-			let plannedTasks = day.plannedTasks;
-			let focusedMinutes = 0;
-			let isActiveDay = false;
-
-			if (day.dayType === "planned" && isPast) {
-				plannedTasks = day.plannedTasks.map((task) => ({
-					...task,
-					completed: true,
-				}));
-				focusedMinutes = Math.max(
-					25,
-					plannedTasks.reduce((sum, t) => sum + t.estimatedMinutes, 0),
-				);
-				isActiveDay = true;
-				activityRecords.push({
-					id: `act_seed_${day.calendarDate}`,
-					idempotencyKey: `seed_${enrollment.id}_${day.calendarDate}`,
-					enrollmentId: enrollment.id,
-					calendarDate: day.calendarDate,
-					source: "sprint_task",
-					focusedMinutesDelta: focusedMinutes,
-					completedTaskId: plannedTasks[0]?.id ?? null,
-					completedTaskType: plannedTasks[0]?.taskType ?? null,
-					summary: `Completed scheduled preparation on ${day.calendarDate}.`,
-					recordedAt: `${day.calendarDate}T14:30:00.000Z`,
-				});
-			} else if (day.dayType === "planned" && isToday && completePartialToday) {
-				plannedTasks = day.plannedTasks.map((task, idx) =>
-					idx === 0 ? { ...task, completed: true } : task,
-				);
-				focusedMinutes = plannedTasks[0]?.estimatedMinutes ?? 15;
-				isActiveDay = focusedMinutes >= 10;
-				activityRecords.push({
-					id: `act_seed_${day.calendarDate}`,
-					idempotencyKey: `seed_${enrollment.id}_${day.calendarDate}`,
-					enrollmentId: enrollment.id,
-					calendarDate: day.calendarDate,
-					source: "sprint_task",
-					focusedMinutesDelta: focusedMinutes,
-					completedTaskId: plannedTasks[0]?.id ?? null,
-					completedTaskType: plannedTasks[0]?.taskType ?? null,
-					summary: `Completed ${plannedTasks[0]?.title ?? "initial preparation"}.`,
-					recordedAt: new Date(Date.now() - 45 * 60 * 1000).toISOString(),
-				});
-			}
-
-			sprintDays.push({
-				id: `sday_${enrollment.id}_${day.calendarDate}`,
-				enrollmentId: enrollment.id,
-				userId: enrollment.learnerId,
-				calendarDate: day.calendarDate,
-				sprintWeekNumber: day.sprintWeekNumber,
-				dayType: day.dayType,
-				pauseStatus: "none",
-				pauseReviewRequestId: null,
-				plannedTasks,
-				focusedMinutes,
-				isActiveDay,
-			});
-		}
 	}
 
-	sprintDays.sort((a, b) => a.calendarDate.localeCompare(b.calendarDate));
-	activityRecords.sort((a, b) => b.recordedAt.localeCompare(a.recordedAt));
-
-	return { sprintDays, activityRecords };
+	return days;
 }
 
-/** Builds an internally consistent learner record for a scenario. Never mixes contradictory states. */
+/**
+ * Builds deterministic LearnerRecord fixtures exclusively for deferred Phase 04
+ * (Career Quest & Scoring) mock handlers and regression tests.
+ */
 export function buildScenarioRecord(
 	scenario: LearnerScenario,
 	learnerId: string,
 	careerTrackSlug: string,
 ): LearnerRecord {
-	const record: LearnerRecord = {
-		personal: {},
-		enrollment: null,
-		attempt: null,
-		report: null,
-		progress: null,
-		payments: [],
-		sprintDays: [],
+	const now = new Date();
+	const enrolledAt = daysAgo(20);
+	const isFreeScenario = scenario === "diagnosed_free";
+	const isExpiredScenario = scenario === "paid_expired";
+
+	const passStartedAt = isFreeScenario
+		? null
+		: isExpiredScenario
+			? daysAgo(110)
+			: daysAgo(12);
+	const passExpiresAt = passStartedAt
+		? isExpiredScenario
+			? daysAgo(15)
+			: addCalendarMonthsInDhaka(passStartedAt, 3)
+		: null;
+
+	const enrollment: Enrollment = {
+		id: `enr_${learnerId}_${careerTrackSlug}`,
+		learnerId,
+		careerTrackSlug,
+		accessTier: isFreeScenario ? "free" : "paid_pass",
+		status: isExpiredScenario ? "expired" : "active",
+		enrolledAt,
+		passStartedAt,
+		passExpiresAt,
+		batchId: isFreeScenario ? null : `batch_${careerTrackSlug}_1`,
+		batchJoinedAt: passStartedAt,
+		onboarding: {
+			careerTrackSelectedAt: enrolledAt,
+			profileCompletedAt: enrolledAt,
+			cvUploadedAt: enrolledAt,
+		},
+		intakeProfile: defaultIntake,
+		intakeDraft: null,
+		cv: null,
+		xpTotal: 0,
+		currentStreak: 0,
+		longestStreak: 0,
+		preMentorScore: 0,
+		mentorScore: null,
+		readinessScore: 0,
+		mockInterviewUnlocked: false,
+		verifiedJobsUnlocked: false,
+		verifiedJobsEverUnlocked: false,
+		achievementsCount: 0,
+		activeReadinessPassportsCount: 0,
+		completedProInterviewsInPass: 0,
+	};
+
+	const report = buildMockDiagnosticReportForPack(
+		enrollment.id,
+		careerTrackSlug,
+		enrolledAt,
+	);
+	const sprintDays = isFreeScenario
+		? []
+		: buildBaselineSprintDays(enrollment, learnerId, now);
+
+	const streak = computeEnrollmentStreak({
+		enrollment,
+		sprintDaysList: sprintDays,
+		activeDayMinMinutes: scoringConfig.activeDayMinMinutes,
+		asOfDate: now,
+	});
+	enrollment.currentStreak = streak.currentStreak;
+	enrollment.longestStreak = streak.longestStreak;
+
+	const baseRecord: LearnerRecord = {
+		enrollment,
+		report,
+		sprintDays,
 		activityRecords: [],
-		extendedPauseRequests: [],
 		missionAttempts: [],
 		scoreLedger: [],
 		reviewQueue: [],
@@ -346,541 +293,7 @@ export function buildScenarioRecord(
 		persistedAchievements: [],
 		dailyScoreHistory: [],
 		scoringConfigMode: scoringConfig.mode,
-		devFlags: { failNextSubmission: false, failNextPaymentHistory: false },
 	};
-	if (scenario === "new") return record;
 
-	const enrolledAt =
-		scenario === "paid_expired"
-			? daysAgo(110)
-			: scenario === "paid_pauses"
-				? daysAgo(20)
-				: daysAgo(12);
-	const enrollment = createEnrollment(learnerId, careerTrackSlug, enrolledAt);
-	// Ensure clean Batch catalog state before applying scenario
-	batchStore.removeEnrollmentFromBatches(enrollment.id);
-	record.enrollment = enrollment;
-
-	if (scenario === "onboarding") {
-		enrollment.intakeDraft = {
-			educationLevel: sampleIntake.educationLevel,
-			fieldOfStudy: sampleIntake.fieldOfStudy,
-			currentStatus: sampleIntake.currentStatus,
-		};
-		return record;
-	}
-
-	enrollment.intakeProfile = { ...sampleIntake };
-	enrollment.onboarding.profileCompletedAt = enrolledAt;
-	enrollment.cv = sampleCv(
-		scenario === "paid_expired" ? daysAgo(109) : daysAgo(11),
-	);
-	enrollment.onboarding.cvUploadedAt = enrollment.cv.uploadedAt;
-
-	const track = careerTracks.find((item) => item.slug === careerTrackSlug);
-	if (!track) return record;
-	const assessment = getAssessmentForTrack(track);
-
-	const attempt: DiagnosticAttempt = {
-		id: `att_${learnerId}`,
-		enrollmentId: enrollment.id,
-		assessmentId: assessment.id,
-		assessmentVersion: assessment.version,
-		status: "draft",
-		responses: sampleResponseMap(
-			careerTrackSlug,
-			scenario === "assessing" ? draftScenarioAnsweredCount : undefined,
-		),
-		flaggedQuestionIds:
-			scenario === "assessing"
-				? []
-				: [...(sampleFlaggedQuestionIds[careerTrackSlug] ?? [])],
-		currentIndex: scenario === "assessing" ? draftScenarioAnsweredCount : 0,
-		startedAt: scenario === "paid_expired" ? daysAgo(108) : daysAgo(10),
-		lastSavedAt: daysAgo(1),
-		submittedAt: null,
-	};
-	record.attempt = attempt;
-	if (scenario === "assessing") return record;
-
-	const completedAt = scenario === "paid_expired" ? daysAgo(108) : daysAgo(10);
-	attempt.status = "submitted";
-	attempt.submittedAt = completedAt;
-	attempt.currentIndex = assessment.questions.length - 1;
-	record.report = generateSkillGapReport(
-		track,
-		assessment,
-		attempt,
-		completedAt,
-	);
-
-	if (scenario === "diagnosed_free") {
-		return hydratePhase4ScenarioState(record, scenario);
-	}
-
-	if (scenario === "payment_pending") {
-		record.payments = [
-			createSeedPayment({
-				id: `pay_pending_${learnerId}`,
-				userId: learnerId,
-				enrollmentId: enrollment.id,
-				track,
-				provider: "bkash",
-				status: "pending",
-				createdAt: new Date(Date.now() - 8 * 60 * 1000).toISOString(),
-			}),
-		];
-		return hydratePhase4ScenarioState(record, scenario);
-	}
-
-	if (scenario === "payment_failed") {
-		record.payments = [
-			createSeedPayment({
-				id: `pay_failed_${learnerId}`,
-				userId: learnerId,
-				enrollmentId: enrollment.id,
-				track,
-				provider: "card",
-				status: "failed",
-				createdAt: daysAgo(1),
-				failureReason:
-					"Sandbox payment authorization failed. No pass was activated.",
-			}),
-		];
-		return hydratePhase4ScenarioState(record, scenario);
-	}
-
-	if (scenario === "payment_cancelled") {
-		record.payments = [
-			createSeedPayment({
-				id: `pay_cancelled_${learnerId}`,
-				userId: learnerId,
-				enrollmentId: enrollment.id,
-				track,
-				provider: "nagad",
-				status: "failed",
-				createdAt: daysAgo(1),
-				cancelledByUser: true,
-				failureReason: "Sandbox payment was cancelled before completion.",
-			}),
-		];
-		return hydratePhase4ScenarioState(record, scenario);
-	}
-
-	const now = new Date();
-	const todayDhaka = toDhakaDateString(now);
-
-	// Newly activated paid pass: verified payment + automatic Batch placement, NO Sprint or fabricated progress
-	if (scenario === "paid_new") {
-		const activatedAt = new Date(now.getTime() - 15 * 60 * 1000).toISOString();
-		const placement = batchStore.placeEnrollmentInOpenBatch({
-			enrollmentId: enrollment.id,
-			careerTrackSlug: track.slug,
-			careerTrackName: track.title,
-			joinedAt: activatedAt,
-			now,
-		});
-
-		enrollment.accessTier = "paid_pass";
-		enrollment.status = "active";
-		enrollment.passStartedAt = activatedAt;
-		enrollment.passExpiresAt = daysFromNow(PASS_DURATION_DAYS);
-		enrollment.batchId = placement.batch.id;
-		enrollment.batchJoinedAt = activatedAt;
-		enrollment.xpTotal = 0;
-		enrollment.currentStreak = 0;
-		enrollment.longestStreak = 0;
-		enrollment.preMentorScore = 0;
-		enrollment.achievementsCount = 0;
-
-		record.payments = [
-			createSeedPayment({
-				id: `pay_new_${learnerId}`,
-				userId: learnerId,
-				enrollmentId: enrollment.id,
-				track,
-				provider: "bkash",
-				status: "completed",
-				createdAt: activatedAt,
-				settledAt: activatedAt,
-				batchPlacement: {
-					batchId: placement.batch.id,
-					batchCode: placement.batch.code,
-					batchName: placement.batch.name,
-					autoCreatedBatch: placement.autoCreatedBatch,
-					alreadyPlaced: placement.alreadyPlaced,
-				},
-			}),
-		];
-		return hydratePhase4ScenarioState(record, scenario, now);
-	}
-
-	// Active paid pass with Sprint history (also base for all Phase 04 active scenarios)
-	const isActivePhase4Scenario =
-		scenario === "paid" ||
-		scenario === "quest_in_progress" ||
-		scenario === "quest_draft" ||
-		scenario === "quest_assisted" ||
-		scenario === "quest_independent" ||
-		scenario === "quest_retry" ||
-		scenario === "checkpoint_failed" ||
-		scenario === "checkpoint_passed" ||
-		scenario === "daily_quest_done" ||
-		scenario === "review_due" ||
-		scenario === "mock_eligible" ||
-		scenario === "readiness_finalized";
-
-	if (isActivePhase4Scenario) {
-		const activatedDays =
-			scenario === "mock_eligible" || scenario === "readiness_finalized"
-				? 18
-				: 9;
-		const activatedAt = daysAgo(activatedDays);
-		const placement = batchStore.placeEnrollmentInOpenBatch({
-			enrollmentId: enrollment.id,
-			careerTrackSlug: track.slug,
-			careerTrackName: track.title,
-			joinedAt: activatedAt,
-			now,
-		});
-
-		enrollment.accessTier = "paid_pass";
-		enrollment.status = "active";
-		enrollment.passStartedAt = activatedAt;
-		enrollment.passExpiresAt = daysFromNow(PASS_DURATION_DAYS - activatedDays);
-		enrollment.batchId = placement.batch.id;
-		enrollment.batchJoinedAt = activatedAt;
-
-		const currentWeekNum = computeSprintWeekNumber(enrollment, todayDhaka);
-		const weeksToSeed = Array.from(
-			{ length: Math.max(2, currentWeekNum) },
-			(_, idx) => idx + 1,
-		);
-
-		const seeded = seedSprintWeeks({
-			enrollment,
-			track,
-			report: record.report,
-			weekNumbers: weeksToSeed,
-			cutoffActiveDate: todayDhaka,
-			completePartialToday: true,
-		});
-
-		record.sprintDays = seeded.sprintDays;
-		record.activityRecords = seeded.activityRecords;
-
-		const streak = computeEnrollmentStreak({
-			enrollment,
-			sprintDaysList: record.sprintDays,
-			asOfDate: now,
-		});
-		enrollment.currentStreak = streak.currentStreak;
-		enrollment.longestStreak = Math.max(streak.longestStreak, 5);
-
-		record.payments = [
-			createSeedPayment({
-				id: `pay_paid_${learnerId}`,
-				userId: learnerId,
-				enrollmentId: enrollment.id,
-				track,
-				provider: "bkash",
-				status: "completed",
-				createdAt: activatedAt,
-				settledAt: activatedAt,
-				batchPlacement: {
-					batchId: placement.batch.id,
-					batchCode: placement.batch.code,
-					batchName: placement.batch.name,
-					autoCreatedBatch: placement.autoCreatedBatch,
-					alreadyPlaced: placement.alreadyPlaced,
-				},
-			}),
-		];
-		return hydratePhase4ScenarioState(record, scenario, now);
-	}
-
-	// Active paid pass with self-declared pauses + approved, pending, and rejected extended pause requests
-	if (scenario === "paid_pauses") {
-		const activatedAt = daysAgo(16);
-		const placement = batchStore.placeEnrollmentInOpenBatch({
-			enrollmentId: enrollment.id,
-			careerTrackSlug: track.slug,
-			careerTrackName: track.title,
-			joinedAt: activatedAt,
-			now,
-		});
-
-		enrollment.accessTier = "paid_pass";
-		enrollment.status = "active";
-		enrollment.passStartedAt = activatedAt;
-		enrollment.passExpiresAt = daysFromNow(PASS_DURATION_DAYS - 16);
-		enrollment.batchId = placement.batch.id;
-		enrollment.batchJoinedAt = activatedAt;
-		enrollment.xpTotal = 540;
-		enrollment.preMentorScore = 39;
-		enrollment.achievementsCount = 4;
-
-		const currentWeekNum = computeSprintWeekNumber(enrollment, todayDhaka);
-		const weeksToSeed = Array.from(
-			{ length: Math.max(3, currentWeekNum + 1) },
-			(_, idx) => idx + 1,
-		);
-
-		const seeded = seedSprintWeeks({
-			enrollment,
-			track,
-			report: record.report,
-			weekNumbers: weeksToSeed,
-			cutoffActiveDate: todayDhaka,
-			completePartialToday: false,
-		});
-
-		const dayMap = new Map<string, StoredSprintDay>(
-			seeded.sprintDays.map((d) => [d.calendarDate, d]),
-		);
-
-		// 1. Past Approved Extended Pause (3 days, 7-5 days ago)
-		const approvedStart = addCalendarDays(todayDhaka, -7);
-		const approvedEnd = addCalendarDays(todayDhaka, -5);
-		const approvedDates = enumerateCalendarDates(approvedStart, approvedEnd);
-		const approvedReq: ExtendedPauseRequestView = {
-			id: `rev_ep_approved_${learnerId}`,
-			requestType: "extended_pause",
-			status: "approved",
-			enrollmentId: enrollment.id,
-			submittedByUserId: learnerId,
-			reason:
-				"University midterm examination schedule requiring temporary full-day exam focus.",
-			pauseCategory: "exam",
-			startDate: approvedStart,
-			endDate: approvedEnd,
-			requestedDays: approvedDates.length,
-			calendarDates: approvedDates,
-			doesNotExtendPassExpiry: true,
-			resolutionNote:
-				"Approved. Consistency exclusion and freshness-decay suspension applied; pass expiry date remains unchanged.",
-			resolvedAt: daysAgo(8),
-			createdAt: daysAgo(9),
-			updatedAt: daysAgo(8),
-		};
-		for (const dateStr of approvedDates) {
-			const existing = dayMap.get(dateStr);
-			dayMap.set(dateStr, {
-				id: existing?.id ?? `sday_${enrollment.id}_${dateStr}`,
-				enrollmentId: enrollment.id,
-				userId: learnerId,
-				calendarDate: dateStr,
-				sprintWeekNumber: computeSprintWeekNumber(enrollment, dateStr),
-				dayType: "extended_pause",
-				pauseStatus: "approved",
-				pauseReviewRequestId: approvedReq.id,
-				plannedTasks: [],
-				focusedMinutes: 0,
-				isActiveDay: false,
-				note: "Approved exam pause",
-			});
-		}
-
-		// 2. Past Rejected Extended Pause (2 days, 13-12 days ago)
-		const rejectedStart = addCalendarDays(todayDhaka, -13);
-		const rejectedEnd = addCalendarDays(todayDhaka, -12);
-		const rejectedDates = enumerateCalendarDates(rejectedStart, rejectedEnd);
-		const rejectedReq: ExtendedPauseRequestView = {
-			id: `rev_ep_rejected_${learnerId}`,
-			requestType: "extended_pause",
-			status: "rejected",
-			enrollmentId: enrollment.id,
-			submittedByUserId: learnerId,
-			reason: "Short weekend break request submitted under extended pause.",
-			pauseCategory: "travel",
-			startDate: rejectedStart,
-			endDate: rejectedEnd,
-			requestedDays: rejectedDates.length,
-			calendarDates: rejectedDates,
-			doesNotExtendPassExpiry: true,
-			resolutionNote:
-				"Please use your weekly self-declared rest day allowance for 1–2 day breaks.",
-			resolvedAt: daysAgo(13),
-			createdAt: daysAgo(14),
-			updatedAt: daysAgo(13),
-		};
-
-		// 3. Upcoming Self-Declared Rest Day (+1 day) & Exam Pause (+4..+5 days)
-		const restDate = addCalendarDays(todayDhaka, 1);
-		const restExisting = dayMap.get(restDate);
-		dayMap.set(restDate, {
-			id: restExisting?.id ?? `sday_${enrollment.id}_${restDate}`,
-			enrollmentId: enrollment.id,
-			userId: learnerId,
-			calendarDate: restDate,
-			sprintWeekNumber: computeSprintWeekNumber(enrollment, restDate),
-			dayType: "rest",
-			pauseStatus: "self_declared",
-			pauseReviewRequestId: null,
-			plannedTasks: restExisting?.plannedTasks ?? [],
-			focusedMinutes: 0,
-			isActiveDay: false,
-			note: "Scheduled recovery rest day",
-		});
-
-		const examDates = enumerateCalendarDates(
-			addCalendarDays(todayDhaka, 4),
-			addCalendarDays(todayDhaka, 5),
-		);
-		for (const dateStr of examDates) {
-			const existing = dayMap.get(dateStr);
-			dayMap.set(dateStr, {
-				id: existing?.id ?? `sday_${enrollment.id}_${dateStr}`,
-				enrollmentId: enrollment.id,
-				userId: learnerId,
-				calendarDate: dateStr,
-				sprintWeekNumber: computeSprintWeekNumber(enrollment, dateStr),
-				dayType: "exam_pause",
-				pauseStatus: "self_declared",
-				pauseReviewRequestId: null,
-				plannedTasks: [],
-				focusedMinutes: 0,
-				isActiveDay: false,
-				note: "Semester lab final exam",
-			});
-		}
-
-		// 4. Upcoming Pending Extended Pause Request (+14..+18 days)
-		const pendingStart = addCalendarDays(todayDhaka, 14);
-		const pendingEnd = addCalendarDays(todayDhaka, 18);
-		const pendingDates = enumerateCalendarDates(pendingStart, pendingEnd);
-		const pendingReq: ExtendedPauseRequestView = {
-			id: `rev_ep_pending_${learnerId}`,
-			requestType: "extended_pause",
-			status: "open",
-			enrollmentId: enrollment.id,
-			submittedByUserId: learnerId,
-			reason:
-				"Planned out-of-city family obligation with limited internet access for five consecutive days.",
-			pauseCategory: "family_emergency",
-			startDate: pendingStart,
-			endDate: pendingEnd,
-			requestedDays: pendingDates.length,
-			calendarDates: pendingDates,
-			doesNotExtendPassExpiry: true,
-			resolutionNote: null,
-			resolvedAt: null,
-			createdAt: daysAgo(1),
-			updatedAt: daysAgo(1),
-		};
-		for (const dateStr of pendingDates) {
-			const existing = dayMap.get(dateStr);
-			dayMap.set(dateStr, {
-				id: existing?.id ?? `sday_${enrollment.id}_${dateStr}`,
-				enrollmentId: enrollment.id,
-				userId: learnerId,
-				calendarDate: dateStr,
-				sprintWeekNumber: computeSprintWeekNumber(enrollment, dateStr),
-				dayType: "extended_pause",
-				pauseStatus: "pending_approval",
-				pauseReviewRequestId: pendingReq.id,
-				plannedTasks: [],
-				focusedMinutes: 0,
-				isActiveDay: false,
-			});
-		}
-
-		record.sprintDays = Array.from(dayMap.values()).sort((a, b) =>
-			a.calendarDate.localeCompare(b.calendarDate),
-		);
-		record.activityRecords = seeded.activityRecords;
-		record.extendedPauseRequests = [pendingReq, approvedReq, rejectedReq];
-
-		const streak = computeEnrollmentStreak({
-			enrollment,
-			sprintDaysList: record.sprintDays,
-			asOfDate: now,
-		});
-		enrollment.currentStreak = streak.currentStreak;
-		enrollment.longestStreak = Math.max(streak.longestStreak, 6);
-
-		record.payments = [
-			createSeedPayment({
-				id: `pay_pauses_${learnerId}`,
-				userId: learnerId,
-				enrollmentId: enrollment.id,
-				track,
-				provider: "nagad",
-				status: "completed",
-				createdAt: activatedAt,
-				settledAt: activatedAt,
-				batchPlacement: {
-					batchId: placement.batch.id,
-					batchCode: placement.batch.code,
-					batchName: placement.batch.name,
-					autoCreatedBatch: placement.autoCreatedBatch,
-					alreadyPlaced: placement.alreadyPlaced,
-				},
-			}),
-		];
-		return hydratePhase4ScenarioState(record, scenario, now);
-	}
-
-	// Expired 3-Month Pass with preserved Sprint history, report, scores & achievements
-	const expiredStartAt = daysAgo(105);
-	const expiredEndAt = daysAgo(15);
-	const placement = batchStore.placeEnrollmentInOpenBatch({
-		enrollmentId: enrollment.id,
-		careerTrackSlug: track.slug,
-		careerTrackName: track.title,
-		joinedAt: expiredStartAt,
-		now: new Date(expiredStartAt),
-	});
-
-	enrollment.accessTier = "paid_pass";
-	enrollment.status = "expired";
-	enrollment.passStartedAt = expiredStartAt;
-	enrollment.passExpiresAt = expiredEndAt;
-	enrollment.batchId = placement.batch.id;
-	enrollment.batchJoinedAt = expiredStartAt;
-	enrollment.xpTotal = 960;
-	enrollment.preMentorScore = 46;
-	enrollment.achievementsCount = 5;
-	enrollment.completedProInterviewsInPass = 1;
-	enrollment.longestStreak = 9;
-
-	const seeded = seedSprintWeeks({
-		enrollment,
-		track,
-		report: record.report,
-		weekNumbers: [1, 2],
-		cutoffActiveDate: toDhakaDateString(expiredEndAt),
-	});
-
-	record.sprintDays = seeded.sprintDays;
-	record.activityRecords = seeded.activityRecords;
-	const streak = computeEnrollmentStreak({
-		enrollment,
-		sprintDaysList: record.sprintDays,
-		asOfDate: now,
-	});
-	enrollment.currentStreak = streak.currentStreak;
-	enrollment.longestStreak = Math.max(streak.longestStreak, 9);
-
-	record.payments = [
-		createSeedPayment({
-			id: `pay_expired_${learnerId}`,
-			userId: learnerId,
-			enrollmentId: enrollment.id,
-			track,
-			provider: "bkash",
-			status: "completed",
-			createdAt: expiredStartAt,
-			settledAt: expiredStartAt,
-			batchPlacement: {
-				batchId: placement.batch.id,
-				batchCode: placement.batch.code,
-				batchName: placement.batch.name,
-				autoCreatedBatch: placement.autoCreatedBatch,
-				alreadyPlaced: placement.alreadyPlaced,
-			},
-		}),
-	];
-
-	return hydratePhase4ScenarioState(record, scenario, now);
+	return hydratePhase4ScenarioState(baseRecord, scenario, now);
 }

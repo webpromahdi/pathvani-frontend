@@ -21,7 +21,10 @@ import type {
 	WeeklyStreakDay,
 	XPEvent,
 } from "@/api/contracts/learner/scoring";
-import type { StoredSprintDay } from "@/api/contracts/learner/sprint";
+import type {
+	StoredSprintDay,
+	StreakComputationResult,
+} from "@/api/contracts/learner/sprint";
 import {
 	addCalendarDays,
 	diffCalendarDays,
@@ -36,12 +39,143 @@ import {
 	xpCapsConfig,
 } from "@/mocks/config/policy-defaults";
 import { getTrackMissions, getTrackPack } from "@/mocks/data/career-quest";
-import {
-	computeEnrollmentStreak,
-	isFreshnessPauseDay,
-	isSprintDayActive,
-	isSprintDayExcludedFromPlanned,
-} from "@/mocks/engines/sprint-engine";
+
+export function isSprintDayExcludedFromPlanned(
+	day: Pick<StoredSprintDay, "dayType" | "pauseStatus">,
+): boolean {
+	if (day.dayType === "rest") return true;
+	if (day.dayType === "exam_pause" || day.dayType === "holiday_pause") {
+		return (
+			day.pauseStatus === "self_declared" || day.pauseStatus === "approved"
+		);
+	}
+	if (day.dayType === "extended_pause") {
+		return day.pauseStatus === "approved";
+	}
+	return false;
+}
+
+export function isFreshnessPauseDay(
+	day: Pick<StoredSprintDay, "dayType" | "pauseStatus">,
+): boolean {
+	if (day.dayType === "exam_pause" || day.dayType === "holiday_pause") {
+		return (
+			day.pauseStatus === "self_declared" || day.pauseStatus === "approved"
+		);
+	}
+	if (day.dayType === "extended_pause") {
+		return day.pauseStatus === "approved";
+	}
+	return false;
+}
+
+export function isSprintDayActive(
+	day: Pick<StoredSprintDay, "isActiveDay" | "focusedMinutes" | "plannedTasks">,
+	activeDayMinMinutes: number = scoringConfig.activeDayMinMinutes,
+): boolean {
+	if (day.isActiveDay) return true;
+	if (day.focusedMinutes >= activeDayMinMinutes) return true;
+	const completedTasks = day.plannedTasks.filter((task) => task.completed);
+	const hasDailyQuest = completedTasks.some(
+		(task) => task.taskType === "daily_quest",
+	);
+	const hasAdditionalTask = completedTasks.some(
+		(task) => task.taskType !== "daily_quest",
+	);
+	return hasDailyQuest && hasAdditionalTask;
+}
+
+export function computeEnrollmentStreak(params: {
+	enrollment: Enrollment;
+	sprintDaysList: readonly StoredSprintDay[];
+	activeDayMinMinutes?: number;
+	asOfDate?: Date;
+}): StreakComputationResult {
+	const {
+		enrollment,
+		sprintDaysList,
+		activeDayMinMinutes = scoringConfig.activeDayMinMinutes,
+		asOfDate = new Date(),
+	} = params;
+
+	const rawAsOfDateStr = toDhakaDateString(asOfDate);
+	const expired = isPassExpired(enrollment, asOfDate);
+
+	let effectiveAsOfDate = rawAsOfDateStr;
+	if (expired && enrollment.passExpiresAt) {
+		const expiryStr = toDhakaDateString(enrollment.passExpiresAt);
+		if (expiryStr < effectiveAsOfDate) {
+			effectiveAsOfDate = expiryStr;
+		}
+	}
+
+	const activeDates = new Set<string>();
+	const protectedDates = new Set<string>();
+
+	for (const day of sprintDaysList) {
+		if (day.calendarDate > effectiveAsOfDate) continue;
+		if (isSprintDayActive(day, activeDayMinMinutes)) {
+			activeDates.add(day.calendarDate);
+		}
+		if (isSprintDayExcludedFromPlanned(day)) {
+			protectedDates.add(day.calendarDate);
+		}
+	}
+
+	const sortedActive = Array.from(activeDates).sort();
+	const earliest = sortedActive[0] ?? null;
+	const lastActiveDate = sortedActive[sortedActive.length - 1] ?? null;
+	const activeToday = activeDates.has(effectiveAsOfDate);
+
+	if (!earliest || !lastActiveDate) {
+		return {
+			currentStreak: 0,
+			longestStreak: enrollment.longestStreak ?? 0,
+			activeToday: false,
+			lastActiveDate: null,
+			effectiveAsOfDate,
+		};
+	}
+
+	let computedLongest = 0;
+	let running = 0;
+	const totalSpan = diffCalendarDays(earliest, lastActiveDate);
+	for (let offset = 0; offset <= totalSpan; offset += 1) {
+		const dateStr = addCalendarDays(earliest, offset);
+		if (activeDates.has(dateStr)) {
+			running += 1;
+			if (running > computedLongest) computedLongest = running;
+		} else if (!protectedDates.has(dateStr)) {
+			running = 0;
+		}
+	}
+
+	let currentStreak = 0;
+	let cursor = activeToday
+		? effectiveAsOfDate
+		: addCalendarDays(effectiveAsOfDate, -1);
+
+	while (cursor >= earliest) {
+		if (activeDates.has(cursor)) {
+			currentStreak += 1;
+		} else if (!protectedDates.has(cursor)) {
+			break;
+		}
+		cursor = addCalendarDays(cursor, -1);
+	}
+
+	return {
+		currentStreak,
+		longestStreak: Math.max(
+			enrollment.longestStreak ?? 0,
+			computedLongest,
+			currentStreak,
+		),
+		activeToday,
+		lastActiveDate,
+		effectiveAsOfDate,
+	};
+}
 
 /** Stabilizes IEEE-754 floating noise while keeping unrounded precision for eligibility checks (Doc §7.10). */
 export function normalizeFloat(value: number): number {

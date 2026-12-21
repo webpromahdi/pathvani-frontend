@@ -9,7 +9,3 @@ export const cvUploadConfig = {
 	/** Temporary retention for uploaded CVs. Null until the data policy defines a period. */
 	retentionDays: null as number | null,
 };
-
-export const diagnosticPolicy = {
-	freeAttemptsPerEnrollment: 1,
-};

@@ -38,7 +38,7 @@ export default function NewlyActivatedPaidOverview({
 			label: "Pass Remaining",
 			value: subscription ? `${subscription.daysRemaining}d` : "90d",
 			icon: TargetIcon,
-			href: LEARNER_ROUTES.account,
+			href: LEARNER_ROUTES.subscription,
 			accent: "primary",
 		},
 		{
@@ -124,7 +124,7 @@ export default function NewlyActivatedPaidOverview({
 								Subscription Access
 							</h2>
 							<AppLink
-								href={LEARNER_ROUTES.account}
+								href={LEARNER_ROUTES.subscription}
 								className="text-xs font-medium text-primary underline-offset-4 hover:underline"
 							>
 								Manage Pass

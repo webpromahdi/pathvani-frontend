@@ -2,6 +2,42 @@ import type { FaqItem } from "@/types/content";
 
 export type PlanId = "free" | "three-month-pass";
 
+export interface BackendPassPlanBenefit {
+	id: string;
+	label: string;
+}
+
+export interface BackendPassPlanDisclosure {
+	configId: string;
+	configVersion: number;
+	careerTrackId: string | null;
+	careerTrackSlug: string | null;
+	planName: string;
+	durationMonths: number;
+	durationDays: number;
+	pricePoisha: number;
+	priceBdt: string;
+	currency: "BDT";
+	paymentGateway: "SSLCommerz";
+	autoRenewal: false;
+	isIllustrative: boolean;
+	isTestMode: boolean;
+	maxProInterviewsTotal: number;
+	maxProInterviewsPerWeek: number;
+	interviewDurationMinutes: number;
+	refundCutoffCompletedProInterviews: number;
+	benefits: BackendPassPlanBenefit[];
+	supportedProviders?: readonly string[];
+	gateway?: {
+		mode: "auto" | "sslcommerz" | "sandbox";
+		activeDriverForOnlinePayments: "sslcommerz" | "sandbox";
+		sslCommerzConfigured: boolean;
+		sslCommerzEnvironment: "sandbox" | "live";
+	};
+	serviceConditions: string[];
+	refundPolicyDisclosure: string;
+}
+
 export interface PricingPlan {
 	id: PlanId;
 	name: string;
@@ -9,6 +45,7 @@ export interface PricingPlan {
 	description: string;
 	price: number;
 	currency: "BDT";
+	durationMonths?: number;
 	durationDays?: number;
 	billingNote: string;
 	/** True while the commercial price is unapproved. */
@@ -64,4 +101,5 @@ export interface PricingCatalog {
 	comparisonFootnote: string;
 	policies: PricingPolicy[];
 	faqs: FaqItem[];
+	passPlan: BackendPassPlanDisclosure;
 }

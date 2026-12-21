@@ -8,6 +8,8 @@ export const LEARNER_ROUTES = {
 	diagnose: "/learner/diagnose",
 	assessment: "/learner/diagnose/assessment",
 	report: "/learner/diagnose/report",
+	reportTab: (tab: "report" | "skill-map" | "priorities") =>
+		`/learner/diagnose/report?tab=${tab}`,
 	careerTrack: "/learner/career-track",
 	sprint: "/learner/sprint",
 	sprintSchedule: "/learner/sprint/schedule",
@@ -24,12 +26,10 @@ export const LEARNER_ROUTES = {
 	readiness: "/learner/readiness",
 	readinessLedger: "/learner/readiness/ledger",
 	achievements: "/learner/achievements",
+	subscription: "/learner/subscription",
 	account: "/learner/account",
 	accountPayments: "/learner/account/payments",
 	accountBatch: "/learner/account/batch",
-	checkout: "/learner/checkout",
-	checkoutPayment: "/learner/checkout/payment",
-	checkoutStatus: "/learner/checkout/status",
 	settings: "/learner/settings",
 } as const;
 

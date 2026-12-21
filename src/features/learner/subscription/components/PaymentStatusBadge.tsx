@@ -3,6 +3,7 @@ import {
 	CheckCircle2Icon,
 	ClockIcon,
 	RotateCcwIcon,
+	ShieldAlertIcon,
 	XCircleIcon,
 } from "lucide-react";
 import type { PaymentStatus } from "@/api/contracts/learner/subscription";
@@ -12,6 +13,7 @@ import { cn } from "@/lib/utils";
 type PaymentStatusBadgeProps = {
 	status: PaymentStatus;
 	cancelledByUser?: boolean;
+	riskReviewRequired?: boolean;
 	className?: string;
 };
 
@@ -19,9 +21,14 @@ type PaymentStatusBadgeProps = {
 export default function PaymentStatusBadge({
 	status,
 	cancelledByUser,
+	riskReviewRequired,
 	className,
 }: PaymentStatusBadgeProps) {
-	const label = getPaymentStatusLabel(status, cancelledByUser);
+	const label = getPaymentStatusLabel(
+		status,
+		cancelledByUser,
+		riskReviewRequired,
+	);
 
 	const config =
 		status === "completed"
@@ -29,26 +36,31 @@ export default function PaymentStatusBadge({
 					icon: CheckCircle2Icon,
 					classes: "border-success/35 bg-success/5 text-success",
 				}
-			: status === "pending"
+			: status === "pending" && riskReviewRequired
 				? {
-						icon: ClockIcon,
-						classes: "border-warning/40 bg-warning/5 text-warning",
+						icon: ShieldAlertIcon,
+						classes: "border-warning/50 bg-warning/10 text-warning",
 					}
-				: status === "refunded"
+				: status === "pending"
 					? {
-							icon: RotateCcwIcon,
-							classes: "border-primary/35 bg-secondary text-primary",
+							icon: ClockIcon,
+							classes: "border-warning/40 bg-warning/5 text-warning",
 						}
-					: cancelledByUser
+					: status === "refunded"
 						? {
-								icon: BanIcon,
-								classes: "border-border bg-muted text-muted-foreground",
+								icon: RotateCcwIcon,
+								classes: "border-primary/35 bg-secondary text-primary",
 							}
-						: {
-								icon: XCircleIcon,
-								classes:
-									"border-destructive/35 bg-destructive/5 text-destructive",
-							};
+						: cancelledByUser
+							? {
+									icon: BanIcon,
+									classes: "border-border bg-muted text-muted-foreground",
+								}
+							: {
+									icon: XCircleIcon,
+									classes:
+										"border-destructive/35 bg-destructive/5 text-destructive",
+								};
 
 	const Icon = config.icon;
 
