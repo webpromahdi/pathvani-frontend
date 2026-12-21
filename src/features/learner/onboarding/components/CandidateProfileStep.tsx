@@ -15,7 +15,7 @@ import type {
 	Enrollment,
 	IntakeProfile,
 } from "@/api/contracts/learner/enrollment";
-import { getErrorMessage } from "@/api/errors";
+import { getErrorMessage, getFieldErrors } from "@/api/errors";
 import { Button } from "@/components/ui/button";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -92,25 +92,29 @@ export default function CandidateProfileStep({
 	const skillInputRef = useRef<HTMLInputElement>(null);
 
 	const { mutate: mutateDraft } = saveDraft;
+	const enrollmentId = enrollment.id;
 	const persistDraft = useCallback(
 		(values: CandidateProfileValues) => {
 			mutateDraft(
 				{
-					educationalBackground: values.educationalBackground,
-					fieldOfStudy: values.educationalBackground || undefined,
-					technicalSkills: values.technicalSkills,
-					previousTraining: values.previousTraining,
-					experience: values.experience,
+					enrollmentId,
+					draft: {
+						educationalBackground: values.educationalBackground,
+						fieldOfStudy: values.educationalBackground || undefined,
+						technicalSkills: values.technicalSkills,
+						previousTraining: values.previousTraining,
+						experience: values.experience,
+					},
 				},
 				{
 					onSuccess: () => setHasSavedDraft(true),
 				},
 			);
 		},
-		[mutateDraft],
+		[enrollmentId, mutateDraft],
 	);
 
-	const { debounced: queueDraft, flush } = useDebouncedCallback(
+	const { debounced: queueDraft, cancel: cancelDraft } = useDebouncedCallback(
 		persistDraft,
 		600,
 	);
@@ -141,7 +145,7 @@ export default function CandidateProfileStep({
 	};
 
 	const onValidSubmit = (value: CandidateProfileValues) => {
-		flush();
+		cancelDraft();
 		const committedSkills = appendUniqueSkills(
 			value.technicalSkills,
 			skillInput,
@@ -173,10 +177,27 @@ export default function CandidateProfileStep({
 			experience: value.experience.trim() || undefined,
 		};
 
-		saveProfile.mutate(payload, {
-			onSuccess: () => onContinue(),
-			onError: (error) => toast.error(getErrorMessage(error)),
-		});
+		saveProfile.mutate(
+			{ enrollmentId: enrollment.id, profile: payload },
+			{
+				onSuccess: () => onContinue(),
+				onError: (error) => {
+					const fieldErrors = getFieldErrors(error);
+					const allowedFields = [
+						"educationalBackground",
+						"technicalSkills",
+						"previousTraining",
+						"experience",
+					] as const;
+					for (const fieldName of allowedFields) {
+						if (fieldErrors[fieldName]) {
+							form.setError(fieldName, { message: fieldErrors[fieldName] });
+						}
+					}
+					toast.error(getErrorMessage(error));
+				},
+			},
+		);
 	};
 
 	return (

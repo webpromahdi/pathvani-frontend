@@ -1,6 +1,7 @@
 "use client";
 
 import {
+	AlertTriangleIcon,
 	ArrowLeftIcon,
 	ArrowRightIcon,
 	CheckIcon,
@@ -15,78 +16,82 @@ import { toast } from "sonner";
 import type { Enrollment } from "@/api/contracts/learner/enrollment";
 import { getErrorMessage } from "@/api/errors";
 import { Button } from "@/components/ui/button";
-import { Progress } from "@/components/ui/progress";
 import { cvUploadConfig } from "@/config/learner";
-import { useSimulatedUpload } from "@/features/learner/onboarding/hooks/use-simulated-upload";
 import {
 	useRemoveCv,
 	useUploadCv,
 } from "@/features/learner/shared/hooks/use-learner-mutations";
-import {
-	type CvUploadInput,
-	formatFileSize,
-	validateCvFile,
-} from "@/lib/cv-validation";
+import { useEnrollmentCv } from "@/features/learner/shared/hooks/use-learner-queries";
+import { formatFileSize, validateCvFile } from "@/lib/cv-validation";
 import { cn } from "@/lib/utils";
 
 type CvUploadStepProps = {
 	enrollment: Enrollment;
 	careerTrackTitle: string;
+	cvExpired?: boolean;
 	onBack: () => void;
 	onComplete: () => void;
 };
 
 /**
- * Step 03 of 03: CV upload with drag-and-drop, file browsing, PDF/DOCX validation,
- * file preview, removal, replacement, and simulated upload progress.
+ * Step 03 of 03: Real multipart CV upload with drag-and-drop, file browsing,
+ * PDF/DOCX validation, live server metadata, expired-CV re-upload prompts,
+ * removal, and replacement.
  */
 export default function CvUploadStep({
 	enrollment,
 	careerTrackTitle,
+	cvExpired = false,
 	onBack,
 	onComplete,
 }: CvUploadStepProps) {
 	const inputRef = useRef<HTMLInputElement>(null);
+	const cvQuery = useEnrollmentCv(enrollment.id);
 	const upload = useUploadCv();
 	const remove = useRemoveCv();
-	const simulated = useSimulatedUpload();
 
 	const [dragging, setDragging] = useState(false);
-	const [stagedFile, setStagedFile] = useState<CvUploadInput | null>(null);
+	const [stagedFile, setStagedFile] = useState<File | null>(null);
 	const [error, setError] = useState<string | null>(null);
 
-	const uploading = simulated.progress !== null || upload.isPending;
-	const progressValue = simulated.progress ?? (upload.isPending ? 100 : null);
+	const uploading = upload.isPending;
+
+	const serverCv = cvQuery.data?.cv ?? enrollment.cv ?? null;
+	const isServerCvExpired = Boolean(
+		!stagedFile &&
+			serverCv &&
+			(cvQuery.data?.cv?.isExpired ??
+				cvExpired ??
+				enrollment.cv?.isExpired ??
+				false),
+	);
 
 	const activePreview = stagedFile
 		? {
-				fileName: stagedFile.fileName,
-				fileSize: stagedFile.fileSize,
+				fileName: stagedFile.name,
+				fileSize: stagedFile.size,
 				isStaged: true,
+				isExpired: false,
 			}
-		: enrollment.cv
+		: serverCv
 			? {
-					fileName: enrollment.cv.fileName,
-					fileSize: enrollment.cv.fileSize,
+					fileName: serverCv.fileName,
+					fileSize: serverCv.fileSize ?? 0,
 					isStaged: false,
+					isExpired: isServerCvExpired,
 				}
 			: null;
 
 	const handleFiles = (files: FileList | null) => {
 		const file = files?.[0];
 		if (!file) return;
-		const candidate: CvUploadInput = {
-			fileName: file.name,
-			fileSize: file.size,
-			mimeType: file.type,
-		};
-		const validationError = validateCvFile(candidate);
+		const validationError = validateCvFile(file);
 		if (validationError) {
 			setError(validationError);
 			return;
 		}
 		setError(null);
-		setStagedFile(candidate);
+		setStagedFile(file);
 	};
 
 	const browse = () => {
@@ -105,41 +110,47 @@ export default function CvUploadStep({
 			setStagedFile(null);
 			return;
 		}
-		if (enrollment.cv) {
-			remove.mutate(undefined, {
+		if (serverCv) {
+			remove.mutate(enrollment.id, {
 				onSuccess: () => toast.success("CV removed."),
 				onError: (err) => setError(getErrorMessage(err)),
 			});
 		}
 	};
 
-	const runUpload = async (fileToUpload: CvUploadInput) => {
+	const runUpload = (fileToUpload: File) => {
 		setError(null);
-		await simulated.start();
-		upload.mutate(fileToUpload, {
-			onSuccess: () => {
-				simulated.reset();
-				setStagedFile(null);
-				toast.success("CV uploaded.");
-				onComplete();
+		upload.mutate(
+			{ enrollmentId: enrollment.id, file: fileToUpload },
+			{
+				onSuccess: (result) => {
+					setStagedFile(null);
+					toast.success(
+						result.replacedPreviousCv ? "CV replaced." : "CV uploaded.",
+					);
+					onComplete();
+				},
+				onError: (err) => {
+					setError(getErrorMessage(err));
+				},
 			},
-			onError: (err) => {
-				simulated.reset();
-				setError(getErrorMessage(err));
-			},
-		});
+		);
 	};
 
 	const handleUploadAndContinue = () => {
 		if (uploading) return;
 		if (stagedFile) {
-			void runUpload(stagedFile);
+			runUpload(stagedFile);
 			return;
 		}
-		if (enrollment.cv) {
+		if (serverCv && !isServerCvExpired) {
 			onComplete();
 		}
 	};
+
+	const canContinue = Boolean(
+		!uploading && (stagedFile || (serverCv && !isServerCvExpired)),
+	);
 
 	return (
 		<div className="flex flex-col gap-7">
@@ -155,6 +166,25 @@ export default function CvUploadStep({
 					Add your CV or resume for your {careerTrackTitle} assessment.
 				</p>
 			</div>
+
+			{isServerCvExpired ? (
+				<div
+					role="alert"
+					className="flex items-start gap-3 border border-warning/45 bg-warning/10 px-4 py-3.5 text-sm/relaxed text-foreground"
+				>
+					<AlertTriangleIcon
+						className="mt-0.5 size-4.5 shrink-0 text-warning"
+						aria-hidden="true"
+					/>
+					<div>
+						<p className="font-semibold">Your previous CV has expired</p>
+						<p className="mt-0.5 text-xs/relaxed text-muted-foreground">
+							Temporary diagnostic CVs expire automatically. Upload a new PDF or
+							DOCX file before starting your Skill Test.
+						</p>
+					</div>
+				</div>
+			) : null}
 
 			<div className="flex flex-col gap-5">
 				{/* biome-ignore lint/a11y/noStaticElementInteractions: Drag-and-drop area complements the keyboard-accessible browse files button inside. */}
@@ -189,10 +219,7 @@ export default function CvUploadStep({
 						</button>
 					</p>
 					<p className="text-sm text-muted-foreground">
-						PDF or DOCX
-						<span className="sr-only">
-							, up to {cvUploadConfig.maxSizeMb} MB
-						</span>
+						PDF or DOCX · up to {cvUploadConfig.maxSizeMb} MB
 					</p>
 				</div>
 
@@ -213,7 +240,12 @@ export default function CvUploadStep({
 				/>
 
 				{activePreview ? (
-					<div className="flex items-center justify-between gap-4 border border-input bg-background px-4 py-3.5 sm:px-5">
+					<div
+						className={cn(
+							"flex items-center justify-between gap-4 border bg-background px-4 py-3.5 sm:px-5",
+							activePreview.isExpired ? "border-warning/60" : "border-input",
+						)}
+					>
 						<div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3.5 gap-y-2">
 							<div className="flex min-w-0 items-center gap-2.5">
 								<FileTextIcon
@@ -228,21 +260,26 @@ export default function CvUploadStep({
 								aria-hidden="true"
 								className="hidden h-5 w-px shrink-0 bg-border sm:block"
 							/>
-							{uploading && progressValue !== null ? (
+							{uploading ? (
 								<div
 									role="status"
 									aria-live="polite"
-									className="flex flex-1 items-center gap-3 sm:max-w-xs"
+									className="inline-flex items-center gap-2 text-sm text-muted-foreground"
 								>
-									<Progress
-										value={progressValue}
-										aria-label="CV upload progress"
-										className="h-1.5 flex-1"
+									<Loader2Icon
+										className="size-4 shrink-0 animate-spin text-primary"
+										aria-hidden="true"
 									/>
-									<span className="shrink-0 font-mono text-xs text-muted-foreground">
-										{Math.round(progressValue)}%
-									</span>
+									<span>Uploading CV…</span>
 								</div>
+							) : activePreview.isExpired ? (
+								<span className="inline-flex items-center gap-1.5 text-sm font-medium text-warning">
+									<AlertTriangleIcon
+										className="size-4 shrink-0"
+										aria-hidden="true"
+									/>
+									<span>Expired · Re-upload required</span>
+								</span>
 							) : (
 								<span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
 									<CheckIcon
@@ -252,9 +289,11 @@ export default function CvUploadStep({
 									<span>
 										{activePreview.isStaged ? "Ready to upload" : "Uploaded"}
 									</span>
-									<span className="hidden font-mono text-xs sm:inline">
-										· {formatFileSize(activePreview.fileSize)}
-									</span>
+									{activePreview.fileSize > 0 ? (
+										<span className="hidden font-mono text-xs sm:inline">
+											· {formatFileSize(activePreview.fileSize)}
+										</span>
+									) : null}
 								</span>
 							)}
 						</div>
@@ -295,7 +334,7 @@ export default function CvUploadStep({
 								type="button"
 								variant="outline"
 								size="sm"
-								onClick={() => void runUpload(stagedFile)}
+								onClick={() => runUpload(stagedFile)}
 							>
 								Try again
 							</Button>
@@ -319,11 +358,15 @@ export default function CvUploadStep({
 				<Button
 					type="button"
 					size="xl"
-					disabled={!activePreview || uploading}
+					disabled={!canContinue}
 					onClick={handleUploadAndContinue}
 					className="w-full sm:w-auto sm:px-7"
 				>
-					{uploading ? "Uploading…" : "Upload & continue"}
+					{uploading
+						? "Uploading…"
+						: stagedFile
+							? "Upload & continue"
+							: "Continue"}
 					<ArrowRightIcon data-icon="inline-end" aria-hidden="true" />
 				</Button>
 			</div>

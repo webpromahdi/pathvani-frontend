@@ -7,14 +7,12 @@ import type {
 	QuestMission,
 } from "@/api/contracts/learner/career-quest";
 import type { ScoreLedgerEntry } from "@/api/contracts/learner/scoring";
-import { buildSkillTestResultRows } from "@/features/career-tracks/lib/completed-results";
 import { addCalendarDays, toDhakaDateString } from "@/lib/dhaka-date";
 import { xpCapsConfig } from "@/mocks/config/policy-defaults";
 import {
 	getDailyQuestForBatchAndDate,
 	getTrackMissions,
 } from "@/mocks/data/career-quest";
-import { sampleResponses } from "@/mocks/data/diagnostics/sample-responses";
 import {
 	calculateMissionXpAward,
 	evaluateMissionResponses,
@@ -26,21 +24,12 @@ import {
 	computeFullScoringEvaluation,
 	resolveEffectiveLedgerEntries,
 } from "@/mocks/engines/scoring-engine";
-import { careerTrackService } from "@/mocks/handlers/career-track.handler";
 import { careerQuestService } from "@/mocks/handlers/learner/career-quest.handler";
 import { devScenarioService } from "@/mocks/handlers/learner/dev-scenario.handler";
-import { diagnosticService } from "@/mocks/handlers/learner/diagnostic.handler";
-import { enrollmentService } from "@/mocks/handlers/learner/enrollment.handler";
-import { learnerService } from "@/mocks/handlers/learner/journey.handler";
 import { scoringService } from "@/mocks/handlers/learner/scoring.handler";
-import { sprintService } from "@/mocks/handlers/learner/sprint.handler";
 import { unwrap } from "@/mocks/runtime";
 import { buildScenarioRecord } from "@/mocks/seeders/scenario-builder";
-import {
-	LEARNER_MOCK_SCHEMA_VERSION,
-	learnerStore,
-} from "@/mocks/stores/learner-store";
-import { mockPersistence } from "@/mocks/stores/persistence";
+import { learnerStore } from "@/mocks/stores/learner-store";
 
 function buildCorrectResponses(
 	mission: QuestMission,
@@ -631,9 +620,10 @@ describe("Phase 04 — Idempotent Completion, XP Caps, Sprint Sync & Isolation",
 			devScenarioService.applyScenario("review_due", "frontend-developer"),
 		);
 
-		const sprintBefore = await unwrap(sprintService.getCurrentWeekSprint());
-		const todaySprintDay = sprintBefore.days.find(
-			(d) => d.calendarDate === sprintBefore.todayDate,
+		const todayDate = toDhakaDateString(new Date());
+		const recordBefore = learnerStore.read("usr_learner_paid");
+		const todaySprintDay = recordBefore.sprintDays.find(
+			(d) => d.calendarDate === todayDate,
 		);
 		const pendingTask = todaySprintDay?.plannedTasks.find(
 			(t) =>
@@ -651,11 +641,7 @@ describe("Phase 04 — Idempotent Completion, XP Caps, Sprint Sync & Isolation",
 			getTrackMissions("frontend-developer").find(
 				(m) => m.id === targetMissionId,
 			) ??
-			getDailyQuestForBatchAndDate(
-				"frontend-developer",
-				"batch_1",
-				sprintBefore.todayDate,
-			);
+			getDailyQuestForBatchAndDate("frontend-developer", "batch_1", todayDate);
 		assert.ok(mission);
 
 		const attempt = await unwrap(
@@ -677,9 +663,9 @@ describe("Phase 04 — Idempotent Completion, XP Caps, Sprint Sync & Isolation",
 		assert.equal(evaluated.passed, true);
 
 		if (pendingTask) {
-			const sprintAfter = await unwrap(sprintService.getCurrentWeekSprint());
-			const updatedToday = sprintAfter.days.find(
-				(d) => d.calendarDate === sprintAfter.todayDate,
+			const recordAfter = learnerStore.read("usr_learner_paid");
+			const updatedToday = recordAfter.sprintDays.find(
+				(d) => d.calendarDate === todayDate,
 			);
 			const updatedTask = updatedToday?.plannedTasks.find(
 				(t) => t.id === pendingTask.id,
@@ -837,455 +823,5 @@ describe("Phase 04 — Idempotent Completion, XP Caps, Sprint Sync & Isolation",
 		assert.ok(updatedItem);
 		assert.ok(updatedItem.history.some((h) => h.attemptId === retryAttempt.id));
 		assert.ok(updatedItem.consecutivePasses >= dueItem.consecutivePasses + 1);
-	});
-});
-
-describe("Career Track mock cleanup & versioned learner store migration", () => {
-	it("migrates stale pre-v2 persisted records to clear old enrollment while preserving personal info", () => {
-		const learnerId = "usr_stale_migration_test";
-		const key = `pathvani.mock.v1.learner.${learnerId}`;
-		const staleRecord = buildScenarioRecord(
-			"paid",
-			learnerId,
-			"frontend-developer",
-		);
-		staleRecord.personal = { city: "Dhaka", phone: "+8801700000000" };
-		delete staleRecord.mockSchemaVersion;
-		mockPersistence.set(key, staleRecord);
-
-		const migrated = learnerStore.read(learnerId);
-		assert.equal(migrated.mockSchemaVersion, LEARNER_MOCK_SCHEMA_VERSION);
-		assert.equal(migrated.enrollment, null);
-		assert.equal(migrated.attempt, null);
-		assert.equal(migrated.report, null);
-		assert.deepEqual(migrated.payments, []);
-		assert.deepEqual(migrated.sprintDays, []);
-		assert.deepEqual(migrated.personal, {
-			city: "Dhaka",
-			phone: "+8801700000000",
-		});
-
-		mockPersistence.remove(key);
-	});
-
-	it("starts new learners with empty enrollment and no automatic scenario seeding", () => {
-		const learnerId = "usr_learner_paid";
-		const key = `pathvani.mock.v1.learner.${learnerId}`;
-		mockPersistence.remove(key);
-
-		const fresh = learnerStore.read(learnerId);
-		assert.equal(fresh.enrollment, null);
-		assert.equal(fresh.attempt, null);
-		assert.equal(fresh.mockSchemaVersion, LEARNER_MOCK_SCHEMA_VERSION);
-	});
-
-	it("supports dynamic case-insensitive Career Track search across 15+ lightweight roles and categories", async () => {
-		const emptyResults = await careerTrackService.search("   ");
-		assert.deepEqual(emptyResults, []);
-
-		const allSelectable = await careerTrackService.search("e");
-		assert.ok(allSelectable.length >= 15);
-		const categories = new Set(allSelectable.map((t) => t.category));
-		assert.ok(categories.size >= 8);
-
-		const devResults = await careerTrackService.search("DeVeLoPeR");
-		assert.equal(devResults.length, 4);
-		assert.deepEqual(
-			devResults.map((t) => t.slug),
-			[
-				"frontend-developer",
-				"backend-developer",
-				"full-stack-developer",
-				"mobile-application-developer",
-			],
-		);
-		assert.deepEqual(Object.keys(devResults[0] ?? {}).sort(), [
-			"category",
-			"icon",
-			"slug",
-			"title",
-		]);
-
-		const categoryResults = await careerTrackService.search("cybersecurity");
-		assert.ok(categoryResults.length >= 3);
-		assert.ok(categoryResults.every((t) => t.category === "Cybersecurity"));
-
-		const publicTracks = await careerTrackService.list();
-		assert.equal(publicTracks.length, 2);
-		const frontend = await careerTrackService.getBySlug("frontend-developer");
-		assert.equal(frontend.assessmentHeadline, "Check your frontend skills");
-		assert.equal(frontend.assessmentAreas.length, 6);
-		assert.ok(frontend.curriculum.length >= 3);
-
-		const backend = await careerTrackService.getBySlug("backend-developer");
-		assert.equal(backend.assessmentHeadline, "Check your backend skills");
-		assert.equal(backend.assessmentAreas.length, 6);
-
-		const fullStack = await careerTrackService.getBySlug(
-			"full-stack-developer",
-		);
-		assert.equal(fullStack.assessmentHeadline, "Check your full-stack skills");
-		assert.equal(fullStack.assessmentAreas.length, 6);
-	});
-
-	it("persists full onboarding flow for newly added Career Tracks without downstream errors", async () => {
-		await loginAs("diagnosed@pathvani.test", "Learner@123");
-		const learnerId = "usr_learner_diagnosed";
-		const key = `pathvani.mock.v1.learner.${learnerId}`;
-		mockPersistence.remove(key);
-
-		const initialJourney = await unwrap(learnerService.getJourney());
-		assert.equal(initialJourney.stage, "select_track");
-		assert.equal(initialJourney.enrollment, null);
-
-		await unwrap(enrollmentService.selectCareerTrack("data-analyst"));
-		const afterTrack = await unwrap(learnerService.getJourney());
-		assert.equal(afterTrack.stage, "profile");
-		assert.equal(afterTrack.careerTrack?.title, "Data Analyst");
-		assert.equal(afterTrack.careerTrack?.category, "Data and Analytics");
-
-		await unwrap(
-			enrollmentService.saveIntakeDraft({
-				educationalBackground: "BSc in Statistics",
-				technicalSkills: ["SQL", "Python"],
-			}),
-		);
-		const afterDraft = await unwrap(learnerService.getJourney());
-		assert.equal(
-			afterDraft.enrollment?.intakeDraft?.educationalBackground,
-			"BSc in Statistics",
-		);
-
-		await unwrap(
-			enrollmentService.saveIntakeProfile({
-				educationalBackground: "BSc in Statistics",
-				educationLevel: "bachelors",
-				currentStatus: "recent_graduate",
-				technicalSkills: ["SQL", "Python", "Excel"],
-				previousTraining: "Analytics bootcamp",
-				experience: "Built sales KPI dashboards.",
-				weeklyHours: "10_15",
-				preferredSchedule: "flexible",
-				preparationPreferences: [],
-			}),
-		);
-		const afterProfile = await unwrap(learnerService.getJourney());
-		assert.equal(afterProfile.stage, "cv");
-
-		await unwrap(
-			enrollmentService.uploadCv({
-				fileName: "My-CV.pdf",
-				fileSize: 210_000,
-				mimeType: "application/pdf",
-			}),
-		);
-		const completed = await unwrap(learnerService.getJourney());
-		assert.equal(completed.stage, "diagnostic_ready");
-		assert.equal(completed.enrollment?.cv?.fileName, "My-CV.pdf");
-
-		mockPersistence.remove(key);
-	});
-});
-
-describe("Free Skill Test — End-to-End Flow, Persistence & Report Integrity", () => {
-	it("persists draft answers and flags per learner, keeps unanswered questions not_assessed, generates answer-specific results, and locks after submit", async () => {
-		await loginAs("skilltest-be@pathvani.test", "Learner@123");
-		const learnerId = "usr_skilltest-be";
-		const key = `pathvani.mock.v1.learner.${learnerId}`;
-		mockPersistence.remove(key);
-
-		// Complete onboarding for Backend Developer
-		await unwrap(enrollmentService.selectCareerTrack("backend-developer"));
-		await unwrap(
-			enrollmentService.saveIntakeProfile({
-				educationLevel: "bachelors",
-				currentStatus: "recent_graduate",
-				technicalSkills: ["Node.js", "SQL"],
-				previousTraining: "CS coursework",
-				experience: "Built REST APIs.",
-				weeklyHours: "10_15",
-				preferredSchedule: "weekday_evenings",
-				preparationPreferences: [],
-			}),
-		);
-		await unwrap(
-			enrollmentService.uploadCv({
-				fileName: "backend-cv.pdf",
-				fileSize: 180_000,
-				mimeType: "application/pdf",
-			}),
-		);
-
-		const beforeStart = await unwrap(learnerService.getJourney());
-		assert.equal(beforeStart.stage, "diagnostic_ready");
-		assert.equal(beforeStart.diagnostic.status, "not_started");
-
-		// Start single free attempt
-		const started = await unwrap(diagnosticService.startAttempt());
-		assert.equal(started.status, "draft");
-		assert.deepEqual(started.flaggedQuestionIds, []);
-
-		const session = await unwrap(diagnosticService.getSession());
-		assert.equal(session.assessment.questions.length, 9);
-		assert.equal(
-			session.assessment.questions.every((q) => q.response.type === "text"),
-			true,
-		);
-		assert.equal(
-			session.assessment.questions[3]?.prompt,
-			"What happens to an order if the payment fails halfway through a database transaction?",
-		);
-
-		// Autosave 8 written answers (leaving Q8 Debugging unanswered) and flag Q6
-		const nowIso = new Date().toISOString();
-		const responses = Object.fromEntries(
-			Object.entries(sampleResponses["backend-developer"] ?? {}).map(
-				([qId, val]) => [
-					qId,
-					{
-						questionId: qId,
-						type: "text" as const,
-						text: val.text,
-						updatedAt: nowIso,
-					},
-				],
-			),
-		);
-		const savedDraft = await unwrap(
-			diagnosticService.saveDraft({
-				responses,
-				currentIndex: 5,
-				flaggedQuestionIds: ["be-q6"],
-			}),
-		);
-		assert.equal(savedDraft.currentIndex, 5);
-		assert.deepEqual(savedDraft.flaggedQuestionIds, ["be-q6"]);
-
-		// Verify draft persists and journey reflects Resume state with accurate counts
-		const midJourney = await unwrap(learnerService.getJourney());
-		assert.equal(midJourney.stage, "diagnostic_in_progress");
-		assert.equal(midJourney.diagnostic.answeredCount, 8);
-		assert.equal(midJourney.diagnostic.flaggedCount, 1);
-		assert.equal(midJourney.diagnostic.totalQuestions, 9);
-
-		// Submit Skill Test
-		const report = await unwrap(
-			diagnosticService.submit({
-				responses,
-				flaggedQuestionIds: ["be-q6"],
-			}),
-		);
-		assert.equal(report.status, "initial_estimate");
-		assert.equal(report.answeredCount, 8);
-		assert.equal(report.totalQuestions, 9);
-		assert.deepEqual(report.skippedQuestionNumbers, [8]);
-
-		// Screen 05 findings: answer-specific feedback across all 4 quadrants + skipped Debugging notice
-		assert.equal(report.findings.strengths.headline, "HTTP and API design");
-		assert.equal(
-			report.findings.needsImprovement.headline,
-			"Database transactions",
-		);
-		assert.match(report.findings.needsImprovement.detail, /question 4/i);
-		assert.equal(report.findings.missingConcept.headline, "Resource ownership");
-		assert.equal(
-			report.findings.communication.headline,
-			"Explain your reasoning",
-		);
-		assert.match(report.findings.communication.detail, /201 Created/i);
-		assert.equal(
-			report.unassessedReportNote,
-			"Debugging was not assessed because question 8 was skipped.",
-		);
-
-		// Screen 06 Initial Skill Map: 6 role-specific nodes; skipped Debugging stays not_assessed
-		assert.equal(report.skillMapNodes.length, 6);
-		const byArea = Object.fromEntries(
-			report.skillMapNodes.map((n) => [n.areaId, n]),
-		);
-		assert.equal(byArea.programming?.proficiency, "developing");
-		assert.equal(byArea.servers?.proficiency, "proficient");
-		assert.equal(byArea.apis?.proficiency, "proficient");
-		assert.equal(byArea.databases?.proficiency, "needs_improvement");
-		assert.equal(byArea["access-control"]?.proficiency, "needs_improvement");
-		assert.equal(byArea.debugging?.proficiency, "not_assessed");
-		assert.equal(byArea.debugging?.estimate, null);
-
-		// Screen 07 Priorities: 3 ranked items excluding unassessed Debugging
-		assert.equal(report.priorities.length, 3);
-		assert.equal(report.priorities[0]?.title, "Database transactions");
-		assert.equal(report.priorities[1]?.title, "Access control");
-		assert.equal(report.priorities[2]?.title, "Explain API decisions");
-		assert.equal(
-			report.priorities.some((p) => p.areaId === "debugging"),
-			false,
-		);
-		assert.equal(
-			report.unassessedRankingNote,
-			"Debugging was left out of this ranking because question 8 was unanswered.",
-		);
-
-		// Journey now reports diagnosed (View Results) and further edits/retakes are blocked
-		const afterSubmit = await unwrap(learnerService.getJourney());
-		assert.equal(afterSubmit.stage, "diagnosed");
-
-		await assert.rejects(
-			() =>
-				unwrap(
-					diagnosticService.saveDraft({
-						responses,
-						currentIndex: 0,
-						flaggedQuestionIds: [],
-					}),
-				),
-			(err: unknown) =>
-				typeof err === "object" &&
-				err !== null &&
-				"code" in err &&
-				(err as { code: string }).code === "ATTEMPT_ALREADY_SUBMITTED",
-		);
-
-		await assert.rejects(
-			() => unwrap(diagnosticService.startAttempt()),
-			(err: unknown) =>
-				typeof err === "object" &&
-				err !== null &&
-				"code" in err &&
-				(err as { code: string }).code === "FREE_ATTEMPT_USED",
-		);
-
-		mockPersistence.remove(key);
-	});
-
-	it("generates realistic role-specific assessments and 6-node Skill Maps for additional selectable Career Tracks", async () => {
-		await loginAs("skilltest-devops@pathvani.test", "Learner@123");
-		const learnerId = "usr_skilltest-devops";
-		const key = `pathvani.mock.v1.learner.${learnerId}`;
-		mockPersistence.remove(key);
-
-		await unwrap(enrollmentService.selectCareerTrack("devops-engineer"));
-		await unwrap(
-			enrollmentService.saveIntakeProfile({
-				educationLevel: "bachelors",
-				currentStatus: "recent_graduate",
-				technicalSkills: ["Linux", "Docker"],
-				previousTraining: "Cloud lab",
-				experience: "Configured CI workflows.",
-				weeklyHours: "5_10",
-				preferredSchedule: "flexible",
-				preparationPreferences: [],
-			}),
-		);
-		await unwrap(
-			enrollmentService.uploadCv({
-				fileName: "devops-cv.pdf",
-				fileSize: 150_000,
-				mimeType: "application/pdf",
-			}),
-		);
-
-		await unwrap(diagnosticService.startAttempt());
-		const session = await unwrap(diagnosticService.getSession());
-		assert.equal(session.assessment.careerTrackSlug, "devops-engineer");
-		assert.equal(session.assessment.title, "DevOps Engineer Skill Test");
-		assert.equal(session.assessment.questions.length, 9);
-
-		// Answer 1 question and leave the rest unanswered -> only that area is assessed
-		const firstQ = session.assessment.questions[0];
-		assert.ok(firstQ);
-		const report = await unwrap(
-			diagnosticService.submit({
-				responses: {
-					[firstQ.id]: {
-						questionId: firstQ.id,
-						type: "text",
-						text: "A strong core foundation in Linux prevents production bugs and scales reliably for every deployment scenario.",
-						updatedAt: new Date().toISOString(),
-					},
-				},
-			}),
-		);
-		assert.equal(report.answeredCount, 1);
-		assert.equal(report.skillMapNodes.length, 6);
-		const assessedNodes = report.skillMapNodes.filter(
-			(n) => n.proficiency !== "not_assessed",
-		);
-		const unassessedNodes = report.skillMapNodes.filter(
-			(n) => n.proficiency === "not_assessed",
-		);
-		assert.equal(assessedNodes.length, 1);
-		assert.equal(unassessedNodes.length, 5);
-		assert.ok(report.unassessedReportNote);
-
-		mockPersistence.remove(key);
-	});
-
-	it("builds completed My Career Track results for a diagnosed free Backend Developer learner and guards processing attempts", async () => {
-		await loginAs("completed-track-be@pathvani.test", "Learner@123");
-		const learnerId = "usr_completed-track-be";
-		const key = `pathvani.mock.v1.learner.${learnerId}`;
-		mockPersistence.remove(key);
-
-		await unwrap(
-			devScenarioService.applyScenario("diagnosed_free", "backend-developer"),
-		);
-
-		const journey = await unwrap(learnerService.getJourney());
-		assert.equal(journey.stage, "diagnosed");
-		assert.equal(journey.careerTrack?.title, "Backend Developer");
-		assert.equal(journey.careerTrack?.category, "Software Engineering");
-		assert.equal(journey.enrollment?.accessTier, "free");
-		assert.ok(journey.enrollment?.onboarding.profileCompletedAt);
-		assert.ok(journey.enrollment?.onboarding.cvUploadedAt);
-		assert.equal(journey.diagnostic.status, "submitted");
-		assert.equal(journey.diagnostic.analysisStatus, "completed");
-		assert.equal(journey.diagnostic.answeredCount, 8);
-		assert.equal(journey.diagnostic.totalQuestions, 9);
-		assert.equal(journey.subscription?.hasActivePaidPass, false);
-
-		const track = await careerTrackService.getBySlug("backend-developer");
-		const report = await unwrap(diagnosticService.getReport());
-		const rows = buildSkillTestResultRows(report, track);
-
-		assert.deepEqual(rows, [
-			{
-				id: "report",
-				title: "Skill-Gap Report",
-				description: "Your strongest area is HTTP and API design.",
-				href: "/learner/diagnose/report?tab=report",
-			},
-			{
-				id: "skill-map",
-				title: "Initial Skill Map",
-				description: "See your skill levels across six backend areas.",
-				href: "/learner/diagnose/report?tab=skill-map",
-			},
-			{
-				id: "priorities",
-				title: "Preparation Priorities",
-				description:
-					"Start with database transactions, then review access control.",
-				href: "/learner/diagnose/report?tab=priorities",
-			},
-		]);
-
-		// Selected Career Track stays locked after diagnostic submission
-		await assert.rejects(
-			() => unwrap(enrollmentService.selectCareerTrack("frontend-developer")),
-			(err: unknown) =>
-				typeof err === "object" &&
-				err !== null &&
-				"code" in err &&
-				(err as { code: string }).code === "CAREER_TRACK_LOCKED",
-		);
-
-		// Submitted attempt whose report is not yet generated must report analysisStatus: "processing"
-		const stored = learnerStore.read(learnerId);
-		learnerStore.write(learnerId, { ...stored, report: null });
-		const processingJourney = await unwrap(learnerService.getJourney());
-		assert.equal(processingJourney.diagnostic.status, "submitted");
-		assert.equal(processingJourney.diagnostic.analysisStatus, "processing");
-
-		mockPersistence.remove(key);
 	});
 });

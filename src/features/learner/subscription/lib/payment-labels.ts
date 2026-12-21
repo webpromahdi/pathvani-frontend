@@ -44,7 +44,9 @@ export function getPaymentProviderLabel(provider: PaymentProviderName): string {
 export function getPaymentStatusLabel(
 	status: PaymentStatus,
 	cancelledByUser?: boolean,
+	riskReviewRequired?: boolean,
 ): string {
+	if (status === "pending" && riskReviewRequired) return "Under review";
 	if (status === "failed" && cancelledByUser) return "Cancelled";
 	switch (status) {
 		case "completed":

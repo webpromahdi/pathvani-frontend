@@ -77,6 +77,7 @@ export const EXTENDED_PAUSE_CATEGORY_OPTIONS: Array<{
 	label: string;
 }> = [
 	{ value: "exam", label: "Extended examinations" },
+	{ value: "holiday", label: "Extended holiday break" },
 	{ value: "medical", label: "Medical or recovery" },
 	{ value: "family_emergency", label: "Family emergency" },
 	{ value: "travel", label: "Travel or relocation" },
@@ -101,6 +102,8 @@ export function getTaskTypeLabel(taskType: PlannedTaskType): string {
 			return "Interviewer activity";
 		case "mentor_interview":
 			return "Professional mock interview";
+		case "diagnostic_review":
+			return "Diagnostic review";
 	}
 }
 
@@ -136,6 +139,9 @@ export function getActivityActionLabel(task: PlannedTaskItem): string {
 	if (task.taskType === "mentor_interview") {
 		return task.appointment?.confirmed ? "Join Interview" : "Book Slot";
 	}
+	if (task.taskType === "diagnostic_review") {
+		return "Review Skill Map";
+	}
 	return "Start";
 }
 
@@ -155,6 +161,8 @@ export function getPauseLifecycleLabel(state: PauseLifecycleState): string {
 			return "Completed";
 		case "resumed_early":
 			return "Resumed early";
+		case "cancelled":
+			return "Cancelled";
 	}
 }
 
@@ -194,6 +202,21 @@ export function getPauseRequestStatusLabel(
 			return "Changes requested";
 		case "resolved":
 			return "Resolved";
+	}
+}
+
+export function mapSprintGenerationStageToIndex(
+	stage: string | null | undefined,
+): number {
+	switch (stage) {
+		case "matching_tasks":
+			return 1;
+		case "preparing_schedule":
+			return 2;
+		case "completed":
+			return 3;
+		default:
+			return 0;
 	}
 }
 

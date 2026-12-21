@@ -6,10 +6,13 @@ import type {
 	AssessmentResponse,
 	ResponseMap,
 } from "@/api/contracts/assessment";
+import type { DiagnosticDraftStage } from "@/api/contracts/learner/diagnostic";
 
 export interface AssessmentDraftPayload {
 	responses: ResponseMap;
+	clearedQuestionIds: string[];
 	currentIndex: number;
+	currentStage: DiagnosticDraftStage;
 	flaggedQuestionIds: string[];
 }
 
@@ -18,20 +21,22 @@ type PlayerOptions = {
 	initialResponses: ResponseMap;
 	initialFlaggedIds: string[];
 	initialIndex: number;
+	initialReviewing?: boolean;
 	/** Persists the draft. Called debounced for text input and immediately for discrete actions. */
 	onSave: (draft: AssessmentDraftPayload) => void;
 	textSaveDelay?: number;
 };
 
 /**
- * Assessment player state: navigation, written responses, skip, flag for review,
- * review screen state, and race-free debounced + immediate draft autosave.
+ * Assessment player state: navigation, responses, skip, flag for review,
+ * review screen state, server sync for conflict recovery, and debounced + immediate draft autosave.
  */
 export function useAssessmentPlayer({
 	questions,
 	initialResponses,
 	initialFlaggedIds,
 	initialIndex,
+	initialReviewing = false,
 	onSave,
 	textSaveDelay = 700,
 }: PlayerOptions) {
@@ -41,7 +46,7 @@ export function useAssessmentPlayer({
 	const [responses, setResponses] = useState<ResponseMap>(initialResponses);
 	const [flaggedIds, setFlaggedIds] = useState<string[]>(initialFlaggedIds);
 	const [index, setIndex] = useState(boundedInitial);
-	const [reviewing, setReviewing] = useState(false);
+	const [reviewing, setReviewing] = useState(initialReviewing);
 	const [hasPendingSave, setHasPendingSave] = useState(false);
 
 	const onSaveRef = useRef(onSave);
@@ -49,7 +54,9 @@ export function useAssessmentPlayer({
 
 	const stateRef = useRef<AssessmentDraftPayload>({
 		responses: initialResponses,
+		clearedQuestionIds: [],
 		currentIndex: boundedInitial,
+		currentStage: initialReviewing ? "review" : "challenge",
 		flaggedQuestionIds: initialFlaggedIds,
 	});
 	const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -112,15 +119,20 @@ export function useAssessmentPlayer({
 
 	const answer = (response: AssessmentResponse) => {
 		const nextResponses: ResponseMap = { ...stateRef.current.responses };
-		if (response.type === "text" && response.text.length === 0) {
+		const nextCleared = new Set(stateRef.current.clearedQuestionIds);
+		if (response.type === "text" && response.text.trim().length === 0) {
 			delete nextResponses[response.questionId];
+			nextCleared.add(response.questionId);
 		} else {
 			nextResponses[response.questionId] = response;
+			nextCleared.delete(response.questionId);
 		}
 		setResponses(nextResponses);
 		const nextDraft: AssessmentDraftPayload = {
 			responses: nextResponses,
+			clearedQuestionIds: Array.from(nextCleared),
 			currentIndex: stateRef.current.currentIndex,
+			currentStage: stateRef.current.currentStage,
 			flaggedQuestionIds: stateRef.current.flaggedQuestionIds,
 		};
 		if (response.type === "text") {
@@ -139,7 +151,9 @@ export function useAssessmentPlayer({
 		setFlaggedIds(nextFlagged);
 		saveNow({
 			responses: stateRef.current.responses,
+			clearedQuestionIds: stateRef.current.clearedQuestionIds,
 			currentIndex: stateRef.current.currentIndex,
+			currentStage: stateRef.current.currentStage,
 			flaggedQuestionIds: nextFlagged,
 		});
 	};
@@ -150,7 +164,9 @@ export function useAssessmentPlayer({
 		setIndex(bounded);
 		saveNow({
 			responses: stateRef.current.responses,
+			clearedQuestionIds: stateRef.current.clearedQuestionIds,
 			currentIndex: bounded,
+			currentStage: "challenge",
 			flaggedQuestionIds: stateRef.current.flaggedQuestionIds,
 		});
 	};
@@ -158,7 +174,9 @@ export function useAssessmentPlayer({
 	const startReview = () => {
 		saveNow({
 			responses: stateRef.current.responses,
+			clearedQuestionIds: stateRef.current.clearedQuestionIds,
 			currentIndex: stateRef.current.currentIndex,
+			currentStage: "review",
 			flaggedQuestionIds: stateRef.current.flaggedQuestionIds,
 		});
 		setReviewing(true);
@@ -183,6 +201,13 @@ export function useAssessmentPlayer({
 	const previous = () => {
 		if (reviewing) {
 			setReviewing(false);
+			saveNow({
+				responses: stateRef.current.responses,
+				clearedQuestionIds: stateRef.current.clearedQuestionIds,
+				currentIndex: stateRef.current.currentIndex,
+				currentStage: "challenge",
+				flaggedQuestionIds: stateRef.current.flaggedQuestionIds,
+			});
 			return;
 		}
 		if (index > 0) {
@@ -198,6 +223,36 @@ export function useAssessmentPlayer({
 		dirtyRef.current = false;
 		setHasPendingSave(false);
 	}, []);
+
+	const syncFromServer = useCallback(
+		(nextState: {
+			responses: ResponseMap;
+			flaggedQuestionIds: string[];
+			currentIndex: number;
+			currentStage?: string;
+		}) => {
+			if (timerRef.current) {
+				clearTimeout(timerRef.current);
+				timerRef.current = null;
+			}
+			dirtyRef.current = false;
+			setHasPendingSave(false);
+			const bounded = Math.min(Math.max(nextState.currentIndex, 0), maxIndex);
+			const nextReviewing = nextState.currentStage === "review";
+			stateRef.current = {
+				responses: nextState.responses,
+				clearedQuestionIds: [],
+				currentIndex: bounded,
+				currentStage: nextReviewing ? "review" : "challenge",
+				flaggedQuestionIds: nextState.flaggedQuestionIds,
+			};
+			setResponses(nextState.responses);
+			setFlaggedIds(nextState.flaggedQuestionIds);
+			setIndex(bounded);
+			setReviewing(nextReviewing);
+		},
+		[maxIndex],
+	);
 
 	const getSnapshot = useCallback(
 		(): AssessmentDraftPayload => stateRef.current,
@@ -227,6 +282,7 @@ export function useAssessmentPlayer({
 		startReview,
 		flush,
 		cancelPending,
+		syncFromServer,
 		getSnapshot,
 	};
 }

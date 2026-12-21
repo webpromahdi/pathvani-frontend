@@ -2,7 +2,6 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useRef, useState } from "react";
-import { devScenarioClient } from "@/api/clients/dev-scenario.client";
 import {
 	type ListMyPaymentsFilters,
 	paymentClient,
@@ -15,28 +14,37 @@ import type {
 	SanitizedPaymentRecord,
 	VerifyPaymentInput,
 } from "@/api/contracts/learner/subscription";
-import { getErrorMessage } from "@/api/errors";
-import { isMockMode } from "@/config/env";
+import { getErrorCode, getErrorMessage } from "@/api/errors";
 import {
 	learnerKeys,
 	useLearnerId,
 } from "@/features/learner/shared/hooks/use-learner-queries";
 
-export function usePassPlan(careerTrackSlug?: string) {
+export function usePassPlan(careerTrackSlug?: string, enabled = true) {
 	const learnerId = useLearnerId();
 	return useQuery({
 		queryKey: learnerKeys.passPlan(learnerId, careerTrackSlug),
 		queryFn: () => paymentClient.getPassPlans(careerTrackSlug),
+		enabled,
 		staleTime: 60_000,
 	});
 }
 
-export function useSubscriptionStatus(enabled = true) {
+export function useSubscriptionStatus(
+	enrollmentId: string | null | undefined,
+	enabled = true,
+) {
 	const learnerId = useLearnerId();
 	return useQuery({
-		queryKey: learnerKeys.subscription(learnerId),
-		queryFn: () => paymentClient.getSubscriptionStatus(),
-		enabled,
+		queryKey: learnerKeys.subscription(learnerId, enrollmentId),
+		queryFn: () => {
+			if (!enrollmentId) {
+				throw new Error("Missing enrollment ID.");
+			}
+			return paymentClient.getSubscriptionStatus(enrollmentId);
+		},
+		enabled:
+			enabled && learnerId !== "anonymous" && Boolean(enrollmentId?.trim()),
 		retry: false,
 	});
 }
@@ -46,6 +54,7 @@ export function useMyPayments(filters?: ListMyPaymentsFilters) {
 	return useQuery({
 		queryKey: learnerKeys.payments(learnerId, filters),
 		queryFn: () => paymentClient.listMyPayments(filters),
+		enabled: learnerId !== "anonymous",
 		retry: false,
 	});
 }
@@ -58,17 +67,18 @@ export function usePaymentDetail(paymentId: string | null) {
 			if (!paymentId) throw new Error("Missing payment id.");
 			return paymentClient.getPaymentById(paymentId);
 		},
-		enabled: Boolean(paymentId),
+		enabled: learnerId !== "anonymous" && Boolean(paymentId),
 		retry: false,
 	});
 }
 
-export function useMyBatch(enabled = true) {
+export function useMyBatch(enrollmentId?: string | null, enabled = true) {
 	const learnerId = useLearnerId();
 	return useQuery({
-		queryKey: learnerKeys.batch(learnerId),
-		queryFn: () => paymentClient.getMyBatch(),
-		enabled,
+		queryKey: learnerKeys.batch(learnerId, enrollmentId),
+		queryFn: () => paymentClient.getMyBatch(enrollmentId ?? undefined),
+		enabled: enabled && learnerId !== "anonymous",
+		retry: false,
 	});
 }
 
@@ -130,16 +140,28 @@ function createAttemptKey(): string {
 	return `sslc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
+function isNavigableGatewayUrl(url: string | null | undefined): url is string {
+	if (!url) return false;
+	return url.startsWith("https://") || url.startsWith("http://");
+}
+
 export interface VerifiedCheckoutReceipt {
 	payment: SanitizedPaymentRecord;
 	activatedAt: string | null;
 	expiresAt: string | null;
 }
 
+export interface ReconcileCallbackInput {
+	paymentId?: string | null;
+	providerRef?: string | null;
+	callbackStatus?: string | null;
+}
+
 /**
- * Orchestrates the complete SSLCommerz hosted checkout state machine on `/learner/subscription`:
- * idle -> initiating -> processing -> verifying -> (pending | successful | failed | cancelled).
- * Enforces single-flight duplicate-submission prevention and verification-gated activation.
+ * Orchestrates the live SSLCommerz hosted checkout state machine on `/learner/subscription`:
+ * idle -> initiating -> processing (redirect) -> callback return -> verifying ->
+ * (pending | under_review | successful | failed | cancelled).
+ * Enforces single-flight duplicate-submission prevention and server-verified pass activation.
  */
 export function useSslCommerzCheckout() {
 	const queryClient = useQueryClient();
@@ -192,8 +214,24 @@ export function useSslCommerzCheckout() {
 				return;
 			}
 
+			if (
+				settlement.outcome === "under_review" ||
+				settlement.payment.riskReviewRequired
+			) {
+				setStatusError(null);
+				setTerminalPayment(null);
+				setStatusNote(
+					settlement.payment.riskTitle
+						? `SSLCommerz flagged this transaction for manual risk review (${settlement.payment.riskTitle}). Your 3-Month Pass will activate once Pathvani completes the review.`
+						: "This payment is held for manual risk review by Pathvani before pass activation.",
+				);
+				setFlowState("under_review");
+				return;
+			}
+
 			if (settlement.outcome === "pending") {
 				setStatusError(null);
+				setTerminalPayment(null);
 				setStatusNote(
 					"Your payment is still awaiting confirmation from SSLCommerz. We will unlock your 3-Month Pass as soon as it verifies.",
 				);
@@ -207,7 +245,11 @@ export function useSslCommerzCheckout() {
 			setStatusError(settlement.payment.failureReason);
 			setTerminalPayment(settlement.payment);
 			setDismissedTerminalPaymentId(null);
-			setFlowState(settlement.outcome === "cancelled" ? "cancelled" : "failed");
+			setFlowState(
+				settlement.outcome === "cancelled" || settlement.payment.cancelledByUser
+					? "cancelled"
+					: "failed",
+			);
 		},
 		[invalidateLearner],
 	);
@@ -216,6 +258,7 @@ export function useSslCommerzCheckout() {
 		async (enrollmentId: string) => {
 			if (inFlightRef.current) return;
 			inFlightRef.current = true;
+			let redirected = false;
 			setStatusError(null);
 			setStatusNote(null);
 			setTerminalPayment(null);
@@ -225,7 +268,6 @@ export function useSslCommerzCheckout() {
 			}
 
 			try {
-				// 1. Initialize payment attempt & create checkout session
 				setFlowState("initiating");
 				const initiated = await paymentClient.initiatePassCheckout({
 					enrollmentId,
@@ -233,52 +275,132 @@ export function useSslCommerzCheckout() {
 					idempotencyKey: idempotencyKeyRef.current,
 				});
 
-				// Future live HTTP mode: browser redirects to SSLCommerz hosted checkout URL
-				if (!isMockMode) {
-					if (initiated.checkout.gatewayUrl) {
-						window.location.assign(initiated.checkout.gatewayUrl);
-						return;
-					}
+				if (!isNavigableGatewayUrl(initiated.checkout.gatewayUrl)) {
 					throw new Error("SSLCommerz checkout URL was not returned.");
 				}
 
-				// 2. Simulate SSLCommerz hosted handoff & return (never activates subscription)
 				setFlowState("processing");
-				let handoff: Awaited<
-					ReturnType<typeof paymentClient.simulateGatewayHandoff>
-				>;
-				try {
-					handoff = await paymentClient.simulateGatewayHandoff(
-						initiated.payment.id,
+				redirected = true;
+				window.location.assign(initiated.checkout.gatewayUrl);
+			} catch (error) {
+				await invalidateLearner();
+				const code = getErrorCode(error);
+				if (code === "PENDING_PAYMENT_EXISTS") {
+					setStatusError(null);
+					setStatusNote(
+						"A pending payment already exists for this enrollment. Check its status or complete the existing checkout before starting a new attempt.",
 					);
-				} catch (handoffError) {
-					// Network timeout / uncertain gateway outcome preserves pending transaction safely
-					await invalidateLearner();
-					setStatusError(getErrorMessage(handoffError));
-					setStatusNote(null);
 					setFlowState("pending");
+				} else if (code === "PAYMENT_UNDER_RISK_REVIEW") {
+					setStatusError(null);
+					setStatusNote(
+						"A payment for this enrollment is currently held for manual risk review by Pathvani.",
+					);
+					setFlowState("under_review");
+				} else if (code === "ACTIVE_PASS_ALREADY_EXISTS") {
+					idempotencyKeyRef.current = null;
+					setStatusError(null);
+					setStatusNote(null);
+					setFlowState("idle");
+				} else {
+					idempotencyKeyRef.current = null;
+					setStatusError(getErrorMessage(error));
+					setFlowState("failed");
+				}
+			} finally {
+				if (!redirected) {
+					inFlightRef.current = false;
+				}
+			}
+		},
+		[invalidateLearner],
+	);
+
+	const reconcileCallback = useCallback(
+		async ({
+			paymentId,
+			providerRef,
+			callbackStatus,
+		}: ReconcileCallbackInput) => {
+			if (inFlightRef.current) return;
+			inFlightRef.current = true;
+			setIsCheckingStatus(true);
+			setStatusError(null);
+			setStatusNote(null);
+
+			try {
+				if (!paymentId?.trim()) {
+					await invalidateLearner();
+					setStatusError(
+						"We could not identify the returned SSLCommerz payment transaction. Please check your payment status below.",
+					);
+					setFlowState("failed");
 					return;
 				}
 
-				// 3. Verify returned transaction with matching reference & validation token
 				setFlowState("verifying");
 				const settlement = await paymentClient.verifyPayment(
-					handoff.paymentId,
-					{
-						providerRef: handoff.providerRef,
-						validationToken: handoff.validationToken,
-						outcome: handoff.outcome,
-						paymentChannel: handoff.paymentChannel,
-					},
+					paymentId.trim(),
+					providerRef?.trim() ? { providerRef: providerRef.trim() } : {},
 				);
-
 				await applySettlementOutcome(settlement);
 			} catch (error) {
+				// Reconcile against authoritative server payment detail when verify rejects
+				// (e.g., callback already settled a failed/cancelled payment or temporary gateway error).
+				const trimmedId = paymentId?.trim();
+				if (trimmedId) {
+					try {
+						const detail = await paymentClient.getPaymentById(trimmedId);
+						await invalidateLearner();
+						const payment = detail.payment;
+						if (payment.status === "completed") {
+							setVerifiedReceipt({
+								payment,
+								activatedAt: payment.activatedAt ?? payment.settledAt,
+								expiresAt: payment.expiresAt,
+							});
+							setFlowState("successful");
+							return;
+						}
+						if (payment.status === "pending" && payment.riskReviewRequired) {
+							setStatusNote(
+								payment.riskTitle
+									? `SSLCommerz flagged this transaction for manual risk review (${payment.riskTitle}).`
+									: "This payment is held for manual risk review by Pathvani before pass activation.",
+							);
+							setFlowState("under_review");
+							return;
+						}
+						if (payment.status === "pending") {
+							setStatusError(getErrorMessage(error));
+							setFlowState("pending");
+							return;
+						}
+						if (payment.status === "failed") {
+							setTerminalPayment(payment);
+							setDismissedTerminalPaymentId(null);
+							setStatusError(payment.failureReason ?? getErrorMessage(error));
+							setFlowState(payment.cancelledByUser ? "cancelled" : "failed");
+							return;
+						}
+					} catch {
+						// Fall through to best-effort error state below.
+					}
+				}
+
 				await invalidateLearner();
 				setStatusError(getErrorMessage(error));
-				setFlowState("failed");
-				idempotencyKeyRef.current = null;
+				if (callbackStatus === "cancelled") {
+					setFlowState("cancelled");
+				} else if (callbackStatus === "under_review") {
+					setFlowState("under_review");
+				} else if (callbackStatus === "pending") {
+					setFlowState("pending");
+				} else {
+					setFlowState("failed");
+				}
 			} finally {
+				setIsCheckingStatus(false);
 				inFlightRef.current = false;
 			}
 		},
@@ -297,15 +419,18 @@ export function useSslCommerzCheckout() {
 				const settlement = await paymentClient.checkPaymentStatus(paymentId);
 				await applySettlementOutcome(settlement);
 			} catch (error) {
-				// Preserve pending transaction safely across timeouts/network errors
+				// Preserve pending/under_review transaction safely across timeouts/network errors
+				await invalidateLearner();
 				setStatusError(getErrorMessage(error));
-				setFlowState("pending");
+				setFlowState((prev) =>
+					prev === "under_review" ? "under_review" : "pending",
+				);
 			} finally {
 				setIsCheckingStatus(false);
 				inFlightRef.current = false;
 			}
 		},
-		[applySettlementOutcome, isCheckingStatus],
+		[applySettlementOutcome, invalidateLearner, isCheckingStatus],
 	);
 
 	const resetForRetry = useCallback((terminalPaymentId?: string | null) => {
@@ -320,16 +445,6 @@ export function useSslCommerzCheckout() {
 		setFlowState("idle");
 	}, []);
 
-	const clearDevHint = useCallback(async () => {
-		if (!isMockMode) return;
-		try {
-			await devScenarioClient.clearSubscriptionViewHint();
-			await invalidateLearner();
-		} catch {
-			// Best-effort cleanup of dev scenario preview hint
-		}
-	}, [invalidateLearner]);
-
 	return {
 		flowState,
 		statusError,
@@ -339,8 +454,8 @@ export function useSslCommerzCheckout() {
 		dismissedTerminalPaymentId,
 		isCheckingStatus,
 		startCheckout,
+		reconcileCallback,
 		checkPendingStatus,
 		resetForRetry,
-		clearDevHint,
 	};
 }

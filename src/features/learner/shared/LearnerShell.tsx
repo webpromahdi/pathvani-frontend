@@ -26,8 +26,14 @@ export default function LearnerShell({ children }: { children: ReactNode }) {
 	const title = handle.title ?? "Overview";
 	const crumbs = handle.crumbs ?? [];
 	const enrollment = journey.data?.enrollment ?? null;
-	const activePaidPass = journey.data?.subscription?.hasActivePaidPass ?? false;
-	const expiredPass = journey.data?.subscription?.isPassExpired ?? false;
+	const activePaidPass =
+		journey.data?.subscriptionSummary?.hasActivePaidPass ??
+		journey.data?.subscription?.hasActivePaidPass ??
+		false;
+	const expiredPass =
+		journey.data?.subscriptionSummary?.isPassExpired ??
+		journey.data?.subscription?.isPassExpired ??
+		false;
 	const planLabel = activePaidPass
 		? "3-Month Pass"
 		: expiredPass

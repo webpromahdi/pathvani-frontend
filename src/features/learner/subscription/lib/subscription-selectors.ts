@@ -1,6 +1,8 @@
 import type { Enrollment } from "@/api/contracts/learner/enrollment";
 import type {
 	EnrollmentSubscriptionStatus,
+	PassPlanBenefit,
+	PassPlanDisclosure,
 	PaymentFlowState,
 	SanitizedPaymentRecord,
 } from "@/api/contracts/learner/subscription";
@@ -14,20 +16,27 @@ export type PassBenefitIconId =
 	| "pro_interviews"
 	| "readiness_passport";
 
-export interface PassIncludedBenefit {
-	id: PassBenefitIconId;
-	label: string;
-}
+export type PassIncludedBenefit = PassPlanBenefit;
 
-export const PASS_INCLUDED_BENEFITS: readonly PassIncludedBenefit[] = [
-	{ id: "sprint", label: "Personalized weekly Sprint" },
-	{ id: "career_quest", label: "Career Quest & practice" },
-	{ id: "ai_coach", label: "AI Coach & feedback" },
-	{ id: "peer_interviews", label: "Peer mock interviews & Squad Rooms" },
-	{ id: "cv_studio", label: "CV Studio" },
-	{ id: "pro_interviews", label: "Professional mock interviews" },
-	{ id: "readiness_passport", label: "Readiness Passport eligibility" },
-] as const;
+/**
+ * Resolves the 3-Month Pass benefit list directly from live backend plan / subscription
+ * payloads (`GET /api/v1/payments/plans` or `GET /api/v1/payments/enrollments/:id/subscription`).
+ */
+export function resolvePassBenefits(
+	plan?: Pick<PassPlanDisclosure, "benefits"> | null,
+	subscription?: Pick<EnrollmentSubscriptionStatus, "activePlanOffer"> | null,
+): PassPlanBenefit[] {
+	if (plan?.benefits && plan.benefits.length > 0) {
+		return plan.benefits;
+	}
+	if (
+		subscription?.activePlanOffer?.benefits &&
+		subscription.activePlanOffer.benefits.length > 0
+	) {
+		return subscription.activePlanOffer.benefits;
+	}
+	return [];
+}
 
 export interface CheckoutEligibilityResult {
 	eligible: boolean;
@@ -59,6 +68,14 @@ export function evaluateCheckoutEligibility(params: {
 		};
 	}
 
+	if (subscription.pendingPayment?.riskReviewRequired) {
+		return {
+			eligible: false,
+			reason:
+				"A payment for this enrollment is currently under manual risk review by Pathvani. Check its status instead of starting another attempt.",
+		};
+	}
+
 	if (subscription.pendingPayment) {
 		return {
 			eligible: false,
@@ -67,11 +84,20 @@ export function evaluateCheckoutEligibility(params: {
 		};
 	}
 
+	if (subscription.isPassExpired && subscription.canRepurchasePass === false) {
+		return {
+			eligible: false,
+			reason:
+				"Repurchasing the 3-Month Pass is currently unavailable for this enrollment.",
+		};
+	}
+
 	if (
 		flowState === "initiating" ||
 		flowState === "processing" ||
 		flowState === "verifying" ||
-		flowState === "pending"
+		flowState === "pending" ||
+		flowState === "under_review"
 	) {
 		return {
 			eligible: false,
@@ -116,11 +142,11 @@ export function resolveSubscriptionDisplayMode(
 		return "no_track";
 	}
 
-	// Verified success screen immediately after checkout verification OR via explicit dev scenario hint
+	// Verified success screen immediately after server-verified checkout settlement
 	if (
 		subscription.hasActivePaidPass &&
-		((flowState === "successful" && verifiedPayment !== null) ||
-			subscription.devViewHint === "verified_payment_success")
+		flowState === "successful" &&
+		verifiedPayment !== null
 	) {
 		return "payment_success";
 	}
@@ -140,6 +166,7 @@ export function resolveSubscriptionDisplayMode(
 			flowState === "processing" ||
 			flowState === "verifying" ||
 			flowState === "pending" ||
+			flowState === "under_review" ||
 			flowState === "failed" ||
 			flowState === "cancelled";
 		return hasActiveRenewalFlow ? "checkout" : "expired_subscription";
@@ -174,22 +201,25 @@ export function resolveCheckoutPaymentState(params: {
 		};
 	}
 
-	// Dev scenario preview for processing state (set exclusively via /dev/scenarios)
-	if (
-		subscription.devViewHint === "payment_processing" &&
-		subscription.pendingPayment
-	) {
+	// Persisted risk-held or pending payment survives browser refresh and blocks new payment attempts
+	if (subscription.pendingPayment) {
+		if (subscription.pendingPayment.riskReviewRequired) {
+			return {
+				effectiveState: "under_review",
+				activePayment: subscription.pendingPayment,
+			};
+		}
 		return {
-			effectiveState: "processing",
+			effectiveState: "pending",
 			activePayment: subscription.pendingPayment,
 		};
 	}
 
-	// Persisted pending payment survives browser refresh and blocks new payment attempts
-	if (subscription.pendingPayment) {
+	if (localFlowState === "under_review") {
 		return {
-			effectiveState: "pending",
-			activePayment: subscription.pendingPayment,
+			effectiveState: "under_review",
+			activePayment:
+				subscription.pendingPayment ?? subscription.latestPassPayment,
 		};
 	}
 

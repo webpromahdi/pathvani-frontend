@@ -132,14 +132,17 @@ export default function PausePreparationDialog({
 				reasonType === "examination"
 					? "exam"
 					: reasonType === "holiday"
-						? "travel"
+						? "holiday"
 						: "other";
 			submitExtendedPause.mutate(
 				{
-					startDate,
-					endDate,
-					pauseCategory,
-					reason: trimmedDetails,
+					enrollmentId: sprint.enrollmentId,
+					input: {
+						startDate,
+						endDate,
+						pauseCategory,
+						reason: trimmedDetails,
+					},
 				},
 				{
 					onSuccess: () => {
@@ -158,10 +161,13 @@ export default function PausePreparationDialog({
 
 		declareSelfPause.mutate(
 			{
-				dayType: reasonType === "holiday" ? "holiday_pause" : "exam_pause",
-				startDate,
-				endDate,
-				note: trimmedDetails || undefined,
+				enrollmentId: sprint.enrollmentId,
+				input: {
+					dayType: reasonType === "holiday" ? "holiday_pause" : "exam_pause",
+					startDate,
+					endDate,
+					note: trimmedDetails.length >= 2 ? trimmedDetails : undefined,
+				},
 			},
 			{
 				onSuccess: (result) => {

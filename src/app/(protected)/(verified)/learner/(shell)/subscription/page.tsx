@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
+import { LoadingState } from "@/components/shared/QueryState";
 import SubscriptionScreen from "@/features/learner/subscription/screens/SubscriptionScreen";
 
 export const metadata: Metadata = {
@@ -6,5 +8,9 @@ export const metadata: Metadata = {
 };
 
 export default function LearnerSubscriptionPage() {
-	return <SubscriptionScreen />;
+	return (
+		<Suspense fallback={<LoadingState label="Loading subscription" />}>
+			<SubscriptionScreen />
+		</Suspense>
+	);
 }

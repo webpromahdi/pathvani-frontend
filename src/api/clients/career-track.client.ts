@@ -1,38 +1,95 @@
-import type {
-	CareerTrack,
-	CareerTrackSearchItem,
-	CareerTrackSummary,
+import type { PaginatedResult } from "@/api/contracts/api";
+import {
+	type BackendCareerTrackDetail,
+	type BackendCareerTrackListItem,
+	type CareerTrack,
+	type CareerTrackSearchItem,
+	type CareerTrackSummary,
+	mapBackendCareerTrackDetail,
+	mapBackendCareerTrackListItem,
+	mapBackendCareerTrackSearchItem,
 } from "@/api/contracts/career-track";
-import { httpRequest } from "@/api/http-client";
-import { isMockMode } from "@/config/env";
-import { careerTracks } from "@/mocks/data/career-tracks";
-import { careerTrackService } from "@/mocks/handlers/career-track.handler";
+import { httpRequest, httpRequestPaginated } from "@/api/http-client";
+
+export interface ListCareerTracksOptions {
+	page?: number;
+	limit?: number;
+	category?: string;
+	search?: string;
+	selectableOnly?: boolean;
+	baseUrl?: string;
+}
+
+export interface SearchCareerTracksOptions {
+	selectableOnly?: boolean;
+	limit?: number;
+	baseUrl?: string;
+}
 
 export const careerTrackClient = {
-	list: (): Promise<CareerTrackSummary[]> =>
-		isMockMode
-			? careerTrackService.list()
-			: httpRequest<CareerTrackSummary[]>("/api/v1/career-tracks"),
+	listPaginated: async (
+		options: ListCareerTracksOptions = {},
+	): Promise<PaginatedResult<CareerTrackSummary>> => {
+		const result = await httpRequestPaginated<BackendCareerTrackListItem>(
+			"/api/v1/career-tracks",
+			{
+				method: "GET",
+				baseUrl: options.baseUrl,
+				query: {
+					page: options.page ?? 1,
+					limit: options.limit ?? 50,
+					category: options.category,
+					search: options.search?.trim() || undefined,
+					selectableOnly: options.selectableOnly ? "true" : undefined,
+				},
+			},
+		);
+		return {
+			items: result.items.map(mapBackendCareerTrackListItem),
+			meta: result.meta,
+		};
+	},
 
-	search: (query: string): Promise<CareerTrackSearchItem[]> =>
-		isMockMode
-			? careerTrackService.search(query)
-			: httpRequest<CareerTrackSearchItem[]>(
-					`/api/v1/career-tracks?q=${encodeURIComponent(query.trim())}`,
-				),
+	list: async (
+		options: ListCareerTracksOptions = {},
+	): Promise<CareerTrackSummary[]> => {
+		const { items } = await careerTrackClient.listPaginated(options);
+		return items;
+	},
 
-	getBySlug: (slug: string): Promise<CareerTrack> =>
-		isMockMode
-			? careerTrackService.getBySlug(slug)
-			: httpRequest<CareerTrack>(
-					`/api/v1/career-tracks/${encodeURIComponent(slug)}`,
-				),
+	search: async (
+		query: string,
+		options: SearchCareerTracksOptions = {},
+	): Promise<CareerTrackSearchItem[]> => {
+		const trimmed = query.trim();
+		if (trimmed.length === 0) return [];
+		const result = await httpRequestPaginated<BackendCareerTrackListItem>(
+			"/api/v1/career-tracks",
+			{
+				method: "GET",
+				baseUrl: options.baseUrl,
+				query: {
+					q: trimmed,
+					requireQuery: "true",
+					selectableOnly: options.selectableOnly === false ? undefined : "true",
+					limit: options.limit ?? 50,
+				},
+			},
+		);
+		return result.items.map(mapBackendCareerTrackSearchItem);
+	},
 
-	getStaticSlugs: (): string[] =>
-		isMockMode ? careerTracks.map((track) => track.slug) : [],
-
-	getMetaTitle: (slug: string): string | null => {
-		if (!isMockMode) return null;
-		return careerTracks.find((item) => item.slug === slug)?.title ?? null;
+	getBySlug: async (
+		slugOrId: string,
+		options?: { baseUrl?: string },
+	): Promise<CareerTrack> => {
+		const data = await httpRequest<BackendCareerTrackDetail>(
+			`/api/v1/career-tracks/${encodeURIComponent(slugOrId.trim())}`,
+			{
+				method: "GET",
+				baseUrl: options?.baseUrl,
+			},
+		);
+		return mapBackendCareerTrackDetail(data);
 	},
 };

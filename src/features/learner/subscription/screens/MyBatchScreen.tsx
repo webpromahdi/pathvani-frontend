@@ -15,6 +15,10 @@ import { Progress } from "@/components/ui/progress";
 import { LEARNER_ROUTES } from "@/config/routes";
 import { useLearnerJourney } from "@/features/learner/shared/hooks/use-learner-queries";
 import AccountSectionShell from "@/features/learner/subscription/components/AccountSectionShell";
+import {
+	useMyBatch,
+	useSubscriptionStatus,
+} from "@/features/learner/subscription/hooks/use-subscription";
 import { getBatchStatusLabel } from "@/features/learner/subscription/lib/payment-labels";
 import {
 	formatCalendarDate,
@@ -23,11 +27,36 @@ import {
 
 export default function MyBatchView() {
 	const journey = useLearnerJourney();
+	const enrollment = journey.data?.enrollment ?? null;
+	const enrollmentId = enrollment?.id ?? journey.data?.enrollmentId ?? null;
 
-	if (journey.isPending) return <LoadingState label="Loading Batch details" />;
+	const batchQuery = useMyBatch(enrollmentId, Boolean(enrollmentId));
+	const subscriptionQuery = useSubscriptionStatus(
+		enrollmentId,
+		Boolean(enrollmentId),
+	);
+
+	if (
+		journey.isPending ||
+		(Boolean(enrollmentId) &&
+			(batchQuery.isPending || subscriptionQuery.isPending))
+	) {
+		return <LoadingState label="Loading Batch details" />;
+	}
 	if (journey.isError) return <ErrorState onRetry={() => journey.refetch()} />;
+	if (enrollmentId && batchQuery.isError) {
+		return <ErrorState onRetry={() => batchQuery.refetch()} />;
+	}
+	if (enrollmentId && subscriptionQuery.isError) {
+		return <ErrorState onRetry={() => subscriptionQuery.refetch()} />;
+	}
 
-	const { enrollment, subscription, batch } = journey.data;
+	const subscription = subscriptionQuery.data ?? null;
+	const batch = batchQuery.data ?? subscription?.batch ?? null;
+	const trackName =
+		journey.data?.careerTrack?.title ??
+		subscription?.careerTrack?.name ??
+		"your Career Track";
 
 	if (!enrollment) {
 		return (
@@ -56,6 +85,7 @@ export default function MyBatchView() {
 
 	if (!batch) {
 		const pendingPayment = subscription?.pendingPayment ?? null;
+		const isRiskHeld = pendingPayment?.riskReviewRequired === true;
 		return (
 			<AccountSectionShell
 				title="My Batch"
@@ -69,14 +99,18 @@ export default function MyBatchView() {
 						/>
 						<div className="flex flex-col gap-1.5">
 							<h2 className="text-lg font-semibold text-foreground">
-								{pendingPayment
-									? "Batch placement awaits payment verification"
-									: "No Batch assigned yet"}
+								{isRiskHeld
+									? "Batch placement awaits manual risk review"
+									: pendingPayment
+										? "Batch placement awaits payment verification"
+										: "No Batch assigned yet"}
 							</h2>
 							<p className="text-sm/relaxed text-muted-foreground">
-								{pendingPayment
-									? `Transaction ${pendingPayment.providerRef} is still pending verification. Once verified, Pathvani will automatically place you into an eligible open Batch for ${journey.data.careerTrack?.title ?? "your Career Track"}.`
-									: `Pathvani automatically assigns you to an eligible open Batch for ${journey.data.careerTrack?.title ?? "your Career Track"} once your 3-Month Pass payment is verified. Learners do not manually create or select Batches during checkout.`}
+								{isRiskHeld && pendingPayment
+									? `Transaction ${pendingPayment.providerRef} is currently under manual risk review by Pathvani. Once approved, you will be automatically placed into an eligible open Batch for ${trackName}.`
+									: pendingPayment
+										? `Transaction ${pendingPayment.providerRef} is still pending verification. Once verified, Pathvani will automatically place you into an eligible open Batch for ${trackName}.`
+										: `Pathvani automatically assigns you to an eligible open Batch for ${trackName} once your 3-Month Pass payment is verified. Learners do not manually create or select Batches during checkout.`}
 							</p>
 						</div>
 					</div>
@@ -84,7 +118,7 @@ export default function MyBatchView() {
 						{pendingPayment ? (
 							<Button asChild size="xl">
 								<AppLink href={LEARNER_ROUTES.subscription}>
-									Check Payment Status
+									{isRiskHeld ? "Check Review Status" : "Check Payment Status"}
 									<ArrowRightIcon data-icon="inline-end" />
 								</AppLink>
 							</Button>
@@ -151,7 +185,7 @@ export default function MyBatchView() {
 						<div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-center sm:justify-between">
 							<dt className="text-muted-foreground">Career Track</dt>
 							<dd className="font-medium text-foreground">
-								{batch.careerTrackName}
+								{batch.careerTrackName || trackName}
 							</dd>
 						</div>
 						<div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-center sm:justify-between">

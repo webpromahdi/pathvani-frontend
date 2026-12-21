@@ -47,6 +47,8 @@ export default function SubscriptionSummaryView({
 	const [detailsOpen, setDetailsOpen] = useState(true);
 
 	const isExpired = subscription.isPassExpired;
+	const canRepurchase = subscription.canRepurchasePass !== false;
+	const preservedOnExpiry = subscription.preservedOnExpiry;
 	const isTestMode = subscription.activePlanOffer.isTestMode;
 	const planName = subscription.activePlanOffer.planName;
 
@@ -113,6 +115,7 @@ export default function SubscriptionSummaryView({
 						<Button
 							type="button"
 							size="xl"
+							disabled={!canRepurchase}
 							onClick={onPurchaseAgain}
 							className="h-11 w-full sm:w-auto sm:px-7"
 						>
@@ -185,17 +188,53 @@ export default function SubscriptionSummaryView({
 
 			{/* Expired-only preserved records notice */}
 			{isExpired ? (
-				<div className="flex items-start gap-3 bg-surface p-4 text-xs/relaxed text-muted-foreground sm:text-[13px] dark:bg-surface-strong/60">
-					<InfoIcon
-						className="mt-0.5 size-4 shrink-0 text-primary"
-						aria-hidden="true"
-					/>
-					<p>
-						Your diagnostic results, score history, achievements, valid
-						Readiness Passports, and separately eligible Verified Jobs access
-						remain preserved. Purchase another 3-Month Pass to resume paid
-						preparation features.
-					</p>
+				<div className="flex flex-col gap-3 bg-surface p-4 text-xs/relaxed text-muted-foreground sm:text-[13px] dark:bg-surface-strong/60">
+					<div className="flex items-start gap-3">
+						<InfoIcon
+							className="mt-0.5 size-4 shrink-0 text-primary"
+							aria-hidden="true"
+						/>
+						<p>
+							Your diagnostic results, score history, achievements, valid
+							Readiness Passports, and separately eligible Verified Jobs access
+							remain preserved.{" "}
+							{canRepurchase
+								? "Purchase another 3-Month Pass to resume paid preparation features."
+								: "Repurchasing is paused while an existing renewal transaction is pending."}
+						</p>
+					</div>
+					{preservedOnExpiry ? (
+						<dl className="grid gap-2 border-t border-border pt-3 text-xs sm:grid-cols-2">
+							<div className="flex items-center justify-between gap-2">
+								<dt>Diagnostic results</dt>
+								<dd className="font-semibold text-foreground">
+									{preservedOnExpiry.diagnosticResultsAvailable
+										? "Available"
+										: "Not yet taken"}
+								</dd>
+							</div>
+							<div className="flex items-center justify-between gap-2">
+								<dt>Score history</dt>
+								<dd className="font-semibold text-foreground">Preserved</dd>
+							</div>
+							<div className="flex items-center justify-between gap-2">
+								<dt>Valid Readiness Passports</dt>
+								<dd className="font-semibold text-foreground">
+									{preservedOnExpiry.validPassportsPreserved
+										? "Retained"
+										: "None active"}
+								</dd>
+							</div>
+							<div className="flex items-center justify-between gap-2">
+								<dt>Verified Jobs access</dt>
+								<dd className="font-semibold text-foreground">
+									{preservedOnExpiry.verifiedJobsEligible
+										? "Eligible"
+										: "Separate eligibility"}
+								</dd>
+							</div>
+						</dl>
+					) : null}
 				</div>
 			) : null}
 

@@ -44,12 +44,16 @@ const kindLabels: Record<
 	peer_interview: "Peer Mock Interview",
 	peer_interviewer: "Interviewer Activity",
 	mentor_interview: "Professional Mock Interview",
+	diagnostic_review: "Diagnostic Review",
 };
 
 function getOverviewTaskHref(
 	task: LearnerProgress["todaysSprint"][number],
 ): string | null {
 	if (!task.availableInCurrentPhase) return null;
+	if (task.kind === "diagnostic_review") {
+		return `${LEARNER_ROUTES.report}?tab=skill-map`;
+	}
 	if (task.referenceId) {
 		return `${LEARNER_ROUTES.careerQuestMission(task.referenceId)}?sprintTaskId=${encodeURIComponent(task.id)}`;
 	}

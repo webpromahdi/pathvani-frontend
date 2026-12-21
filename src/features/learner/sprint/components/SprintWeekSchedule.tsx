@@ -5,6 +5,7 @@ import {
 	CheckIcon,
 	CircleDotIcon,
 	ClockIcon,
+	MinusIcon,
 	MoonIcon,
 	PauseCircleIcon,
 } from "lucide-react";
@@ -79,6 +80,14 @@ function DayStatusGlyph({
 			/>
 		);
 	}
+	if (day.dayVisualState === "past_unenrolled") {
+		return (
+			<MinusIcon
+				className="size-4 stroke-[1.75] text-muted-foreground/50"
+				aria-label="Before setup"
+			/>
+		);
+	}
 	return <span className="size-4" aria-hidden="true" />;
 }
 
@@ -88,6 +97,9 @@ function getRowSummaryText(day: SprintDayView, isToday: boolean): string {
 		if (day.dayVisualState === "paused") return `Today · ${day.daySummary}`;
 		if (day.dayVisualState === "pending_pause") return "Today · Pause pending";
 		return "Today";
+	}
+	if (day.dayVisualState === "past_unenrolled") {
+		return day.daySummary || "Before setup";
 	}
 	return day.daySummary;
 }
@@ -139,7 +151,8 @@ export function SprintWeekSchedule({
 					const showDuration =
 						day.plannedMinutes > 0 &&
 						day.dayVisualState !== "rest" &&
-						day.dayVisualState !== "paused";
+						day.dayVisualState !== "paused" &&
+						day.dayVisualState !== "past_unenrolled";
 
 					return (
 						<button
@@ -170,7 +183,8 @@ export function SprintWeekSchedule({
 									isToday || isSelected
 										? "font-medium text-foreground"
 										: day.dayVisualState === "rest" ||
-												day.dayVisualState === "paused"
+												day.dayVisualState === "paused" ||
+												day.dayVisualState === "past_unenrolled"
 											? "text-muted-foreground"
 											: "text-foreground/90",
 								)}
@@ -247,7 +261,8 @@ export function SprintMobileDayBar({
 										: day.dayVisualState === "paused" ||
 												day.dayVisualState === "pending_pause"
 											? "bg-warning"
-											: day.dayVisualState === "rest"
+											: day.dayVisualState === "rest" ||
+													day.dayVisualState === "past_unenrolled"
 												? "bg-muted-foreground/35"
 												: isToday
 													? "bg-highlight"

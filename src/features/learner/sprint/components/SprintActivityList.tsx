@@ -7,6 +7,7 @@ import {
 	CalendarCheck2Icon,
 	CheckIcon,
 	Code2Icon,
+	CompassIcon,
 	DatabaseIcon,
 	InfoIcon,
 	MessagesSquareIcon,
@@ -42,6 +43,7 @@ interface SprintActivityListProps {
 	tasks: PlannedTaskItem[];
 	isReadOnly: boolean;
 	interviewEligibility: SprintInterviewEligibilitySummary;
+	recommendedNextActivityId?: string | null;
 }
 
 function getActivityIcon(task: PlannedTaskItem) {
@@ -60,6 +62,8 @@ function getActivityIcon(task: PlannedTaskItem) {
 			return UsersIcon;
 		case "mentor_interview":
 			return UserRoundCheckIcon;
+		case "diagnostic_review":
+			return CompassIcon;
 		case "quest_mission": {
 			const lower = `${task.title} ${task.skillName}`.toLowerCase();
 			if (
@@ -75,8 +79,19 @@ function getActivityIcon(task: PlannedTaskItem) {
 	}
 }
 
+function isSafeInternalPath(path: string | null | undefined): path is string {
+	if (!path) return false;
+	return path.startsWith("/") && !path.startsWith("//");
+}
+
 function getActivityHref(task: PlannedTaskItem): string | null {
 	if (!task.availableInCurrentPhase) return null;
+	if (isSafeInternalPath(task.destinationRef)) {
+		return task.destinationRef;
+	}
+	if (task.taskType === "diagnostic_review") {
+		return `${LEARNER_ROUTES.report}?tab=skill-map`;
+	}
 	if (task.referenceId) {
 		const params = new URLSearchParams({ sprintTaskId: task.id });
 		if (task.completed) {
@@ -117,9 +132,17 @@ export default function SprintActivityList({
 	tasks,
 	isReadOnly,
 	interviewEligibility,
+	recommendedNextActivityId,
 }: SprintActivityListProps) {
 	const [inspectTask, setInspectTask] = useState<PlannedTaskItem | null>(null);
-	const recommendedId = isReadOnly ? null : resolveRecommendedActivityId(tasks);
+	const serverRecommendedInDay =
+		recommendedNextActivityId &&
+		tasks.some((t) => t.id === recommendedNextActivityId && !t.completed)
+			? recommendedNextActivityId
+			: null;
+	const recommendedId = isReadOnly
+		? null
+		: (serverRecommendedInDay ?? resolveRecommendedActivityId(tasks));
 
 	return (
 		<>
@@ -282,8 +305,14 @@ export default function SprintActivityList({
 							<div className="flex flex-col gap-3 text-sm/relaxed text-muted-foreground">
 								<p>
 									{inspectTask.availabilityNote ??
-										"This interview module opens in an upcoming Pathvani release."}
+										"This activity module launches in an upcoming Pathvani release."}
 								</p>
+
+								{inspectTask.prerequisiteNote ? (
+									<p className="text-xs text-foreground">
+										Prerequisite: {inspectTask.prerequisiteNote}
+									</p>
+								) : null}
 
 								{inspectTask.taskType === "mentor_interview" ? (
 									<div className="flex items-start gap-2.5 border border-border bg-surface p-3 text-xs text-foreground">

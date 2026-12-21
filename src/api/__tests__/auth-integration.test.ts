@@ -88,7 +88,7 @@ describe("Phase 01 — Auth Environment & Demo Accounts Security", () => {
 	it("resolves non-auth API mode cleanly while restricting Demo Accounts to opted-in local dev", () => {
 		assert.equal(resolveApiMode("mock"), "mock");
 		assert.equal(resolveApiMode("http"), "http");
-		assert.equal(resolveApiMode(undefined), "mock");
+		assert.equal(resolveApiMode(undefined), "http");
 
 		// Production ALWAYS disables Demo Accounts even if ENABLE_DEMO_ACCOUNTS=true
 		const prodEnv = {

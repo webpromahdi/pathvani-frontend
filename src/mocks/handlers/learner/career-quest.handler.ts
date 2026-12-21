@@ -56,15 +56,12 @@ import {
 } from "@/mocks/engines/review-queue-engine";
 import {
 	buildScoringConfiguration,
+	computeEnrollmentStreak,
 	computeFullScoringEvaluation,
+	isSprintDayActive,
 } from "@/mocks/engines/scoring-engine";
 import { requireEnrollment } from "@/mocks/engines/shared";
-import {
-	computeEnrollmentStreak,
-	isSprintDayActive,
-} from "@/mocks/engines/sprint-engine";
 import { apiFail, mockApi } from "@/mocks/runtime";
-import { batchStore } from "@/mocks/stores/batch-store";
 import {
 	type LearnerRecord,
 	learnerStore,
@@ -246,10 +243,10 @@ function buildDailyQuestSummary(
 	asOfDate: Date,
 ): DailyQuestSummary {
 	const todayDhaka = toDhakaDateString(asOfDate);
-	const batchView = batchStore.getLearnerBatchView(
-		enrollment.batchId,
-		enrollment.batchJoinedAt ?? enrollment.passStartedAt,
-	);
+	const batchCode = enrollment.batchId
+		? enrollment.batchId.toUpperCase()
+		: null;
+	const batchName = enrollment.batchId ? `Batch ${batchCode}` : null;
 	const mission = getDailyQuestForBatchAndDate(
 		enrollment.careerTrackSlug,
 		enrollment.batchId,
@@ -270,8 +267,8 @@ function buildDailyQuestSummary(
 
 	return {
 		dateDhaka: todayDhaka,
-		batchCode: batchView?.code ?? null,
-		batchName: batchView?.name ?? null,
+		batchCode,
+		batchName,
 		mission,
 		latestAttempt,
 		completedToday: Boolean(completedAttempt),
@@ -279,7 +276,7 @@ function buildDailyQuestSummary(
 			? buildDailyQuestShareSummary({
 					trackName: pack.careerTrackName,
 					dateDhaka: todayDhaka,
-					batchCode: batchView?.code ?? null,
+					batchCode,
 					attempt: completedAttempt,
 				})
 			: null,

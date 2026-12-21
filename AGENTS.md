@@ -20,7 +20,7 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 
 Pathvani is an AI-powered career preparation, skill assessment, professional verification, and employment readiness web app targeting technology roles (BDT currency, `Asia/Dhaka` / UTC+6 calendar).
 
-Authentication always uses the real Pathvani backend (`NEXT_PUBLIC_API_URL` / `API_INTERNAL_URL`; see `.env.example`), while unfinished non-auth modules default to `"mock"` via `NEXT_PUBLIC_API_MODE`. Also note that `README.md` contains outdated pre-refactor file paths; treat the codebase and this guide as the source of truth.
+Authentication and all integrated public & learner modules (Career Track Discovery through Weekly Sprint Management & Rollover — Tasks 01–19) always use the real Pathvani backend (`NEXT_PUBLIC_API_URL` / `API_INTERNAL_URL`; see `.env.example`). `NEXT_PUBLIC_API_MODE` defaults to `"http"`; setting `"mock"` only activates local mock handlers for deferred Career Quest and Scoring modules. Also note that `README.md` contains outdated pre-refactor file paths; treat the codebase and this guide as the source of truth.
 
 ---
 
@@ -29,31 +29,35 @@ Authentication always uses the real Pathvani backend (`NEXT_PUBLIC_API_URL` / `A
 ### Implemented
 - **Auth — Phase 01 Real Backend Integration (`src/app/(auth)`, `src/app/auth/google/callback`, `src/app/api/auth/demo-login`, `src/app/(protected)/change-password`)**: Exclusively backed by the live Express REST API (all mock auth handlers/fixtures removed): Register (optional phone), Email OTP Verification & Resend OTP, Login, Google OAuth 2.0 (`/api/v1/auth/google` + `/auth/google/callback`), Session Retrieval (`/api/v1/auth/me`), Single-Flight Refresh Token Rotation (`/api/v1/auth/refresh-token`), Logout & Logout All Devices, Forgot/Reset Password (OTP-based), Change Password (forced when `mustChangePassword` is true; triggers re-auth), and Accept Invite (`/accept-invite?email=...&token=...`). Local-dev-only **Demo Accounts** (`ENABLE_DEMO_ACCOUNTS=true` + server-only `DEMO_*_PASSWORD` env vars, strictly disabled in production) authenticate seeded backend accounts via `POST /api/auth/demo-login` without exposing credentials to the browser. All auth forms use **TanStack Form** (`@tanstack/react-form`) + Zod v4 + TanStack Query + shadcn/ui `Field` primitives.
 - **Server Auth Layer (`src/proxy.ts`, `src/server/auth-core.ts`, `src/server/session.ts`, `src/server/dal.ts`, `src/server/auth-gate.tsx`, `src/server/demo-accounts.ts`)**: Optimistic cookie checks (`accessToken` / `refreshToken`) in Next.js 16 Proxy (zero API calls) paired with authoritative `GET /api/v1/auth/me` verification, RBAC, and `mustChangePassword` enforcement in Server Components behind `<Suspense>` (`cacheComponents: true` compatible).
-- **Public (`src/app/(public)`)**: Landing page (`/`), Career Tracks directory & detail (`/career-tracks`, `/career-tracks/[slug]`), Pricing (`/pricing`).
-- **Learner Onboarding, Diagnostics & Workspace (Mock-Backed via `NEXT_PUBLIC_API_MODE=mock`)**:
-  - Track selection, Intake profile, CV upload (`/learner/onboarding/*`); Skill Test player & AI Skill-Gap Report (`/learner/diagnose`, `/diagnose/assessment`, `/diagnose/report`).
-  - Overview (`/learner`), My Career Track (`/learner/career-track`), Settings (`/learner/settings`).
-  - Subscription & SSLCommerz Mock Payment Flow (`/learner/subscription` — unified checkout, inline processing/pending/failed/cancelled states, payment success, active & expired subscription), Payment History & Refund Requests (`/learner/account/payments`), My Batch (`/learner/account/batch`). `/learner/account` redirects to `/learner/subscription`.
-  - Weekly Sprint Planner, Schedule & Pace, Rest Days & Pauses (`/learner/sprint/*`).
+- **Public (`src/app/(public)`)**: Landing page (`/`), live-API Career Tracks directory & detail (`/career-tracks`, `/career-tracks/[slug]` via `GET /api/v1/career-tracks` & `GET /api/v1/career-tracks/:id`), and dynamic Pricing (`/pricing` via `GET /api/v1/payments/plans`).
+- **Learner Onboarding, Journey, Diagnostics, Subscription/Payments, Batches & Weekly Sprint (Live Backend Integrated — Tasks 01–19)**:
+  - Career Track onboarding search, enrollment creation (`POST /api/v1/enrollments`), pre-diagnostic track switching (`PATCH /api/v1/enrollments/:id/career-track`), and enrollment listing (`GET /api/v1/enrollments/me`, `GET /api/v1/enrollments/:id`) via `careerTrackClient` and `enrollmentClient` + enrollment-scoped `useMyEnrollments` / `useActiveEnrollment` hooks.
+  - Candidate Profile debounced draft autosave (`PATCH /api/v1/enrollments/:id/intake-profile/draft`), profile completion (`PUT /api/v1/enrollments/:id/intake-profile`), preparation preferences (`PATCH /api/v1/enrollments/:id/intake-profile`), and learner account settings (`PATCH /api/v1/users/me` syncing auth & learner caches).
+  - Real multipart `FormData` (`cv` field) CV upload (`POST /api/v1/diagnose/enrollments/:enrollmentId/cv`), metadata & expiry lookup (`GET .../cv`), and deletion (`DELETE .../cv`), replacing `useSimulatedUpload`.
+  - Authoritative Learner Journey (`GET /api/v1/learner/journey`) and My Career Track Overview (`GET /api/v1/enrollments/:enrollmentId/career-track-overview`) supporting `diagnostic_processing`/`diagnostic_failed` stages, server `assessmentCoverage`/`expectedOutcomes`/`diagnosticSummary`, all 6 `nextPreparationAction` states, safe `DashboardRightRail` track metadata, and Sprint-hydrated `PaidLearnerOverview`.
+  - Complete Skill Test & AI Diagnostic Results lifecycle (`/learner/diagnose`, `/diagnose/assessment`, `/diagnose/report`): `GET .../status`, `GET .../session`, `POST .../start`, serialized `PATCH .../draft` with `currentStage` + `expectedVersion` (`409 DRAFT_VERSION_CONFLICT` / `ATTEMPT_VERSION_CONFLICT` reload recovery), `GET .../review`, `POST .../submit` (`confirmFinalSubmission: true`), live `GET .../analysis-status` polling & `POST .../retry-analysis` (no `sleep()` timers), and 3-tab `GET .../report`, `GET .../skill-map`, and `GET .../priorities`.
+  - Live 3-Month Pass plans (`GET /api/v1/payments/plans`), enrollment subscription status/eligibility (`GET /api/v1/payments/enrollments/:enrollmentId/subscription`), SSLCommerz hosted checkout initiation (`POST /api/v1/payments/checkout` browser redirect to `checkout.gatewayUrl`), callback reconciliation (`GET/POST /api/v1/payments/sslcommerz/callback` -> `/learner/subscription?...` inside `<Suspense>` -> authoritative `POST /api/v1/payments/:id/verify`), pending recovery & `under_review`/`riskReviewRequired` manual risk-hold UI, paginated Payment History (`GET /api/v1/payments/me`), Receipt Detail (`GET /api/v1/payments/:id`), Refund Requests (`POST /api/v1/payments/:id/refund-request`), and Automatic Batch View (`/learner/account/batch` unwrapping `{ batch }` from `GET /api/v1/batches/enrollments/:enrollmentId` or `/api/v1/batches/me`). `/learner/account` redirects to `/learner/subscription`.
+  - Live Weekly Sprint Planner (`/learner/sprint`): setup preferences (`GET`/`PUT /api/v1/sprints/enrollments/:enrollmentId/preferences`), persisted Sprint generation & refresh-safe stage polling/recovery (`POST .../generate`, `GET .../generations/latest`, `GET .../generations/:generationId` — no artificial timers), current & multi-week rollover navigation (`GET .../current`, `GET .../weeks/:weekNumber`, `GET .../days`), daily activity logging (`POST .../activity` with `409 ACTIVITY_MODULE_NOT_AVAILABLE` handling for deferred modules), schedule rebalancing & pending next-week changes (`PATCH .../schedule`), self-declared & extended pause requests (`GET .../pauses/summary`, `POST .../pauses`, `DELETE .../pauses/:calendarDate`, `POST`/`GET .../extended-pauses` including `"holiday"` category), and early resumption / pending-or-scheduled cancellation (`POST .../pauses/:pauseId/resume` & `/pauses/resume`).
+- **Deferred Learner Modules (Mock-Backed only when `NEXT_PUBLIC_API_MODE=mock`)**:
   - Career Quest Overview, Skill/Chapter Pathways, unified 5-stage Mission Player (`/learner/career-quest/missions/[missionId]`), Daily Quest, Targeted Review Queue (`/learner/career-quest/*`).
   - Skill Map (`/learner/skill-map`), Readiness Score & Append-Only Score Ledger (`/learner/readiness/*`), Achievements & Career Road (`/learner/achievements`).
-- **Dev Tools (`src/app/dev/scenarios`)**: Learner scenario switcher, failure-injection toggles, and scoring preset toggle (gated by `env.enableDevTools`).
+- **Dev Tools (`src/app/dev/scenarios`)**: Deferred Phase 04 (Career Quest & Scoring) scenario switcher and scoring weight preset toggle (gated by `env.enableDevTools`; all in-scope simulation controls removed).
 
 ### Planned / Placeholder (Do Not Assume Implemented)
 - **Upcoming Learner Modules** (`status: "upcoming"` in `src/features/learner/shared/navigation.ts`, no routes yet): Peer Mock Interviews, Professional Mock Interviews, Readiness Passport, AI Coach, CV Studio, Verified Jobs.
 - **Role Workspaces**: `/mentor`, `/admin`, `/recruiter` render `WorkspacePlaceholderScreen` inside `RoleWorkspaceShell`. Legacy `/workspace/[role]` redirects to dedicated role routes.
 - **Legal/Contact Pages**: `/terms`, `/privacy`, `/contact` render `ContentPendingView`.
-- **Non-Auth Live Backend Modules**: Career Tracks, Enrollment, Diagnostics, Payments, Sprint, Career Quest, and Scoring remain mock-backed while `NEXT_PUBLIC_API_MODE=mock`.
+- **Deferred Live Backend Modules**: Career Quest and Scoring still require backend integration and only activate mock data when `NEXT_PUBLIC_API_MODE=mock`.
 
 ---
 
 ## 2. Non-Negotiable Domain Rules
 
-- **Learner Stages (`src/lib/learner-stage.ts`)**: Always derive stage via `deriveLearnerStage` (`select_track` → `profile` → `cv` → `diagnostic_ready` → `diagnostic_in_progress` → `diagnosed` → `paid_new` → `paid_active` → `paid_expired`).
-- **Free vs 3-Month Pass**: Free tier includes 1 Skill Test, 1 Skill-Gap Report, and read-only Skill Map. The 3-Month Pass is a one-time, non-auto-renewing 3-month pass (`pricePoisha: 149900` / configurable mock price ৳1,499 BDT in `src/mocks/config/policy-defaults.ts`, SSLCommerz Hosted Checkout), up to 13 pro interviews (max 1/week, 10 min), with refund eligibility only below 3 completed pro interviews.
-- **Verification-Gated Activation**: Simulated SSLCommerz handoff, URL params, or redirects must **never** activate `paid_pass`. Only `paymentClient.verifyPayment` (with matching transaction reference & validation token) or authoritative `paymentClient.checkPaymentStatus` settles payment, activates the pass (`+3 calendar months` in `Asia/Dhaka`), and places the learner in a Batch (`defaultCapacity: 60`, auto-creating overflow batches). Repeated verify/submit calls must be idempotent.
+- **Learner Stages (`src/lib/learner-stage.ts`)**: Always derive stage via `deriveLearnerStage` (`select_track` → `profile` → `cv` → `diagnostic_ready` → `diagnostic_in_progress` → `diagnostic_processing` → `diagnostic_failed` → `diagnosed` → `paid_new` → `paid_active` → `paid_expired`).
+- **Free vs 3-Month Pass**: Free tier includes 1 Skill Test, 1 Skill-Gap Report, and read-only Skill Map. The 3-Month Pass is a one-time, non-auto-renewing 3-month pass priced dynamically from backend configuration (`GET /api/v1/payments/plans`, SSLCommerz Hosted Checkout), up to 13 pro interviews (max 1/week, 10 min), with refund eligibility only below 3 completed pro interviews.
+- **Verification-Gated Activation**: URL callback parameters or redirects must **never** activate `paid_pass`. Only authoritative `POST /api/v1/payments/:id/verify` (`paymentClient.verifyPayment` / `paymentClient.checkPaymentStatus`) settles payment, activates the pass (`+3 calendar months` in `Asia/Dhaka`), and places the learner in an open Batch (`defaultCapacity: 60`, auto-creating overflow batches). Payments flagged by SSLCommerz (`risk_level >= 1`) enter `outcome: "under_review"` (`riskReviewRequired: true`) without pass activation until reviewed by Platform Admin. Repeated verify/submit calls must be idempotent.
 - **Asia/Dhaka Dates (`src/lib/dhaka-date.ts`)**: All Sprint weeks (Monday–Sunday, anchored to `passStartedAt ?? enrolledAt`), Daily Quests, and daily XP caps MUST use `src/lib/dhaka-date.ts` helpers — never browser-local timezone date math.
-- **Sprint & Pauses**: Limits are configured in `src/mocks/config/policy-defaults.ts` (2 self-rest days/week, 14 exam days/pass, 7 holiday days/pass; >7 consecutive days require admin approval). Extended pause requests start as `open` (Pending) and never exclude Consistency or suspend freshness decay until approved. Pauses never extend pass expiry.
+- **Sprint & Pauses**: Limits come from backend `pause_limits` configuration returned in `GET /api/v1/sprints/enrollments/:enrollmentId/pauses/summary` (default 2 self-rest days/week, 14 exam days/pass, 7 holiday days/pass; >7 consecutive days require admin approval). Extended pause requests start as `open` (Pending) and never exclude Consistency or suspend freshness decay until approved. Pauses never extend pass expiry.
 - **Career Quest & Scoring Integrity**:
   - Unified 5-stage flow (`Brief → Discover → Challenge → Feedback → Summary`).
   - Assisted attempts (`usedHint`, `usedWorkedExample`, `usedReview`, `usedSimplerPractice`) set `isIndependent: false` / `isScoringEligible: false` and never establish Mastery. Chapter Checkpoints reject mid-attempt hints/examples (`ASSISTANCE_RESTRICTED_FOR_CHECKPOINT`).
@@ -101,13 +105,13 @@ src/
 │   ├── shared/            # Domain-agnostic reusables (AppLink, QueryState, SubmitButton, FormErrorAlert, PrototypeNote)
 │   └── shells/            # Layout shells (AppShell, FocusedFlowShell, PublicShell, AuthSplitShell, AuthCenteredShell)
 ├── api/
-│   ├── contracts/         # Shared TypeScript DTOs, BackendAuthUser mapper & ApiResponse<T> envelope
-│   ├── clients/           # Transport facades (auth is real HTTP; unfinished modules branch on isMockMode)
+│   ├── contracts/         # Shared TypeScript DTOs, strict payload builders, backend mappers & ApiResponse<T> envelope
+│   ├── clients/           # Transport facades (auth + tasks 01–19 are pure HTTP; deferred career-quest/scoring branch on isMockMode)
 │   ├── auth-session-store.ts # In-memory-only HTTP session store + BroadcastChannel cross-tab sync (zero browser storage)
-│   ├── http-client.ts     # fetch wrapper (credentials: "include"), single-flight 401 refresh deduplication, ApiResponse unwrapping
+│   ├── http-client.ts     # fetch wrapper (credentials: "include", FormData + pagination support), single-flight 401 refresh, ApiResponse unwrapping
 │   ├── errors.ts          # ServiceError (status, details map, fieldErrors), getErrorMessage, getErrorCode, getFieldErrors
-│   └── __tests__/         # Phase 01 auth transport, refresh deduplication, DAL, demo-accounts & schema tests
-├── mocks/                 # Isolated mock backend for unfinished non-auth modules (config, data, engines, handlers, seeders, stores, __tests__)
+│   └── __tests__/         # HTTP contract, refresh deduplication, DAL, onboarding, diagnostics, payments/batch & sprint tests
+├── mocks/                 # Isolated mock backend ONLY for deferred Career Quest & Scoring modules (data, engines, handlers, seeders, stores, __tests__)
 ├── server/                # Server auth layer (auth-core.ts, session.ts, dal.ts, auth-gate.tsx, demo-accounts.ts)
 ├── config/                # env.ts, routes.ts, auth.ts, learner.ts, options.ts, roles.ts, site.ts
 ├── hooks/                 # Generic client hooks (use-countdown, use-debounced-callback, use-scroll-to-hash)
@@ -155,7 +159,7 @@ src/
 
 ## 7. API Integration, Mock Isolation, Auth & State
 
-- **API Mode (`src/config/env.ts`)**: Authentication always routes through `httpRequest<T>` (`src/api/http-client.ts`) against `NEXT_PUBLIC_API_URL` (server DAL supports `API_INTERNAL_URL` override via `getServerApiBaseUrl()`) with `credentials: "include"`. `env.apiMode` (`NEXT_PUBLIC_API_MODE`) defaults to `"mock"` solely for unfinished non-auth domain modules.
+- **API Mode (`src/config/env.ts`)**: Authentication and all integrated public & learner modules (Career Tracks, Pricing, Enrollment, Profile, CV, Journey, Diagnostics, Subscription/Payments, Batches, Weekly Sprint) always route through `httpRequest<T>` (`src/api/http-client.ts`) against `NEXT_PUBLIC_API_URL` (server DAL supports `API_INTERNAL_URL` override via `getServerApiBaseUrl()`) with `credentials: "include"`. `env.apiMode` (`NEXT_PUBLIC_API_MODE`) defaults to `"http"` and only toggles local mocks for deferred Career Quest and Scoring clients.
 - **Client Contract & Centralized Refresh**: Every client in `src/api/clients/**` returns unwrapped `Promise<T>` and throws `ServiceError` on failure. `src/api/http-client.ts` deduplicates concurrent `401` refresh attempts (`TOKEN_EXPIRED`, `UNAUTHENTICATED`, `INVALID_TOKEN`) through a single in-flight `POST /api/v1/auth/refresh-token` promise (preventing OWASP refresh-token reuse detection), retries once, never refreshes on credential errors (`INVALID_CREDENTIALS`, `INVALID_CURRENT_PASSWORD`), and invokes registered session-expiry cleanup on terminal refresh failure.
 - **Session & Mock Isolation**:
   - **Never store authentication credentials or JWTs in browser storage.** `accessToken` and `refreshToken` live solely in backend-managed `HttpOnly` cookies; `src/api/auth-session-store.ts` holds only an in-memory `Session | null` + `BroadcastChannel("pathvani-auth-sync")` cross-tab sign-out signals.
@@ -197,7 +201,7 @@ npm run typecheck   # tsc --noEmit
 npm test            # Node v24+ native TS test runner via scripts/ts-alias-loader.mjs
 npm run build       # Full Next.js production build (catches cacheComponents / Suspense errors)
 ```
-- `npm test` runs `src/mocks/__tests__/phase4-regression.test.ts`, `src/mocks/__tests__/sslcommerz-subscription.test.ts`, and `src/api/__tests__/auth-integration.test.ts`. When adding new test files, update the `test` script in `package.json`.
+- `npm test` runs `src/mocks/__tests__/phase4-regression.test.ts`, `src/api/__tests__/auth-integration.test.ts`, `src/api/__tests__/tracks-pricing-enrollment.test.ts`, `src/api/__tests__/learner-profile-cv-diagnostic-subscription.test.ts`, and `src/api/__tests__/payments-batch-sprint-integration.test.ts`. When adding new test files, update the `test` script in `package.json`.
 
 ### Common Pitfalls
 - Importing `@/mocks/*` in features/components/pages (blocked by Biome `noRestrictedImports`).

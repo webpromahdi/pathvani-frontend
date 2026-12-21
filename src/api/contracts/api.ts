@@ -1,9 +1,20 @@
+export interface PaginationMeta {
+	page: number;
+	limit: number;
+	total: number;
+}
+
+export interface PaginatedResult<T> {
+	items: T[];
+	meta: PaginationMeta;
+}
+
 /** Response envelopes mirroring the Pathvani REST contract (`sendResponse` + `errorHandler`). */
 export interface ApiSuccess<T> {
 	success: true;
 	message: string;
 	data: T;
-	meta?: { page: number; limit: number; total: number };
+	meta?: PaginationMeta;
 }
 
 export interface ApiErrorDetail {

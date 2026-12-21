@@ -1,7 +1,8 @@
 "use client";
 
 import { ArrowRightIcon } from "lucide-react";
-import { useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import AppLink from "@/components/shared/AppLink";
 import { ErrorState, LoadingState } from "@/components/shared/QueryState";
 import { Button } from "@/components/ui/button";
@@ -13,25 +14,75 @@ import SubscriptionSummaryView from "@/features/learner/subscription/components/
 import {
 	usePassPlan,
 	useSslCommerzCheckout,
+	useSubscriptionStatus,
 } from "@/features/learner/subscription/hooks/use-subscription";
 import {
 	evaluateCheckoutEligibility,
 	resolveCheckoutPaymentState,
+	resolvePassBenefits,
 	resolveSubscriptionDisplayMode,
 } from "@/features/learner/subscription/lib/subscription-selectors";
 
 export default function SubscriptionScreen() {
-	const journey = useLearnerJourney();
+	const router = useRouter();
+	const searchParams = useSearchParams();
+	const callbackPaymentId = searchParams.get("paymentId");
+	const callbackTranId = searchParams.get("tranId");
+	const callbackStatus = searchParams.get("callbackStatus");
+	const callbackEnrollmentId = searchParams.get("enrollmentId");
+
+	const journey = useLearnerJourney(true, callbackEnrollmentId);
 	const enrollment = journey.data?.enrollment ?? null;
+	const enrollmentId =
+		enrollment?.id ?? journey.data?.enrollmentId ?? callbackEnrollmentId;
 	const careerTrack = journey.data?.careerTrack ?? null;
-	const subscription = journey.data?.subscription ?? null;
 	const hasGeneratedSprint = journey.data?.hasGeneratedSprint ?? false;
 
+	const subscriptionQuery = useSubscriptionStatus(
+		enrollmentId,
+		Boolean(enrollmentId),
+	);
 	const plan = usePassPlan(enrollment?.careerTrackSlug);
 	const checkout = useSslCommerzCheckout();
 	const [isRepurchasing, setIsRepurchasing] = useState(false);
 
-	if (journey.isPending || plan.isPending) {
+	// Reconcile SSLCommerz redirect returns through authoritative POST /api/v1/payments/:id/verify.
+	// Never trust callback query parameters to activate or assume pass status.
+	const processedCallbackKeyRef = useRef<string | null>(null);
+	const { reconcileCallback } = checkout;
+	useEffect(() => {
+		if (!callbackPaymentId && !callbackStatus) return;
+		const key = `${callbackPaymentId ?? ""}|${callbackTranId ?? ""}|${callbackStatus ?? ""}`;
+		if (processedCallbackKeyRef.current === key) return;
+		processedCallbackKeyRef.current = key;
+
+		let active = true;
+		void reconcileCallback({
+			paymentId: callbackPaymentId,
+			providerRef: callbackTranId,
+			callbackStatus,
+		}).finally(() => {
+			if (active) {
+				router.replace(LEARNER_ROUTES.subscription, { scroll: false });
+			}
+		});
+
+		return () => {
+			active = false;
+		};
+	}, [
+		callbackPaymentId,
+		callbackTranId,
+		callbackStatus,
+		reconcileCallback,
+		router,
+	]);
+
+	if (
+		journey.isPending ||
+		plan.isPending ||
+		(Boolean(enrollmentId) && subscriptionQuery.isPending)
+	) {
 		return <LoadingState label="Loading subscription" />;
 	}
 	if (journey.isError) {
@@ -40,6 +91,11 @@ export default function SubscriptionScreen() {
 	if (plan.isError) {
 		return <ErrorState onRetry={() => plan.refetch()} />;
 	}
+	if (enrollmentId && subscriptionQuery.isError) {
+		return <ErrorState onRetry={() => subscriptionQuery.refetch()} />;
+	}
+
+	const subscription = subscriptionQuery.data ?? null;
 
 	const displayMode = resolveSubscriptionDisplayMode({
 		enrollment,
@@ -101,9 +157,6 @@ export default function SubscriptionScreen() {
 						receiptPayment.expiresAt
 					}
 					isTestMode={subscription.activePlanOffer.isTestMode}
-					onContinueToSprint={() => {
-						void checkout.clearDevHint();
-					}}
 				/>
 			);
 		}
@@ -119,7 +172,11 @@ export default function SubscriptionScreen() {
 				subscription={subscription}
 				hasGeneratedSprint={hasGeneratedSprint}
 				receiptPayment={subscription.latestCompletedPayment}
-				onPurchaseAgain={() => setIsRepurchasing(true)}
+				onPurchaseAgain={() => {
+					if (subscription.canRepurchasePass !== false) {
+						setIsRepurchasing(true);
+					}
+				}}
 			/>
 		);
 	}
@@ -136,11 +193,14 @@ export default function SubscriptionScreen() {
 		flowState: effectiveState,
 	});
 
+	const includedBenefits = resolvePassBenefits(plan.data, subscription);
+
 	return (
 		<SslCommerzCheckoutView
 			careerTrackName={trackName}
 			careerTrackCategory={trackCategory}
 			plan={plan.data}
+			includedBenefits={includedBenefits}
 			paymentState={effectiveState}
 			activePayment={checkout.terminalPayment ?? activePayment}
 			eligibility={eligibility}

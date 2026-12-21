@@ -9,7 +9,6 @@ import type {
 import { getTrackPack } from "@/mocks/data/career-quest";
 import { computeFullScoringEvaluation } from "@/mocks/engines/scoring-engine";
 import { requireEnrollment } from "@/mocks/engines/shared";
-import { getEffectiveSprintNow } from "@/mocks/handlers/learner/sprint.handler";
 import { mockApi } from "@/mocks/runtime";
 import {
 	learnerStore,
@@ -40,7 +39,7 @@ export const scoringService = {
 					persistedAchievements: record.persistedAchievements,
 					dailyHistory: record.dailyScoreHistory,
 					scoringConfigMode: record.scoringConfigMode,
-					asOfDate: getEffectiveSprintNow(record),
+					asOfDate: new Date(),
 				});
 
 				return {
@@ -69,7 +68,7 @@ export const scoringService = {
 					persistedAchievements: record.persistedAchievements,
 					dailyHistory: record.dailyScoreHistory,
 					scoringConfigMode: record.scoringConfigMode,
-					asOfDate: getEffectiveSprintNow(record),
+					asOfDate: new Date(),
 				});
 				return evaluation.skillMap;
 			},
@@ -167,7 +166,7 @@ export const scoringService = {
 					persistedAchievements: record.persistedAchievements,
 					dailyHistory: record.dailyScoreHistory,
 					scoringConfigMode: record.scoringConfigMode,
-					asOfDate: getEffectiveSprintNow(record),
+					asOfDate: new Date(),
 				});
 				return evaluation.achievementsAndRoad;
 			},

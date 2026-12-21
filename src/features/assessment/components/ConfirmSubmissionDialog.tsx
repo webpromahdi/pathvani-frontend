@@ -19,6 +19,7 @@ type ConfirmSubmissionDialogProps = {
 	totalQuestions: number;
 	unansweredNumbers: number[];
 	flaggedNumbers: number[];
+	warningMessage?: string;
 	isSubmitting: boolean;
 	submitError: string | null;
 	onConfirm: () => void;
@@ -72,6 +73,7 @@ export default function ConfirmSubmissionDialog({
 	totalQuestions,
 	unansweredNumbers,
 	flaggedNumbers,
+	warningMessage,
 	isSubmitting,
 	submitError,
 	onConfirm,
@@ -116,8 +118,8 @@ export default function ConfirmSubmissionDialog({
 						aria-hidden="true"
 					/>
 					<p>
-						This is your only free attempt. You can&apos;t edit your answers or
-						retake the test after submitting.
+						{warningMessage ||
+							"This is your only free attempt. You can't edit your answers or retake the test after submitting."}
 					</p>
 				</div>
 

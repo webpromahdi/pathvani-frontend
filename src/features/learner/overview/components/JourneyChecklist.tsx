@@ -12,6 +12,13 @@ interface ChecklistItem {
 
 export function buildChecklist(journey: LearnerJourney): ChecklistItem[] {
 	const onboarding = journey.enrollment?.onboarding;
+	const cvDone =
+		journey.onboarding?.cvUploaded ??
+		Boolean(onboarding?.cvUploadedAt && !journey.enrollment?.cv?.isExpired);
+	const diagnosticDone =
+		journey.diagnostic.lifecycleStatus === "completed" ||
+		(journey.diagnostic.status === "submitted" &&
+			journey.diagnostic.analysisStatus === "completed");
 	return [
 		{ label: "Create your account", done: true },
 		{ label: "Verify your email", done: journey.learner.emailVerified },
@@ -22,17 +29,19 @@ export function buildChecklist(journey: LearnerJourney): ChecklistItem[] {
 		},
 		{
 			label: "Complete your candidate profile",
-			done: Boolean(onboarding?.profileCompletedAt),
+			done:
+				journey.onboarding?.profileComplete ??
+				Boolean(onboarding?.profileCompletedAt),
 			href: LEARNER_ROUTES.onboardingProfile,
 		},
 		{
 			label: "Upload your CV",
-			done: Boolean(onboarding?.cvUploadedAt),
+			done: cvDone,
 			href: LEARNER_ROUTES.onboardingCv,
 		},
 		{
 			label: "Take your free Skill Test",
-			done: journey.diagnostic.status === "submitted",
+			done: diagnosticDone,
 			href: LEARNER_ROUTES.diagnose,
 		},
 	];

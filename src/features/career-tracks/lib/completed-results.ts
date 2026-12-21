@@ -1,5 +1,6 @@
 import type { CareerTrack } from "@/api/contracts/career-track";
 import type { SkillGapReport } from "@/api/contracts/learner/diagnostic";
+import type { DiagnosticSummaryDto } from "@/api/contracts/learner/learner";
 import { LEARNER_ROUTES } from "@/config/routes";
 
 export type SkillTestResultRowId = "report" | "skill-map" | "priorities";
@@ -9,6 +10,31 @@ export interface SkillTestResultRow {
 	title: string;
 	description: string;
 	href: string;
+}
+
+export function buildSkillTestResultRowsFromSummary(
+	summary: DiagnosticSummaryDto,
+): SkillTestResultRow[] {
+	return [
+		{
+			id: "report",
+			title: "Skill-Gap Report",
+			description: summary.summaryLines.report,
+			href: LEARNER_ROUTES.reportTab("report"),
+		},
+		{
+			id: "skill-map",
+			title: "Initial Skill Map",
+			description: summary.summaryLines.skillMap,
+			href: LEARNER_ROUTES.reportTab("skill-map"),
+		},
+		{
+			id: "priorities",
+			title: "Preparation Priorities",
+			description: summary.summaryLines.priorities,
+			href: LEARNER_ROUTES.reportTab("priorities"),
+		},
+	];
 }
 
 const NUMBER_WORDS: Record<number, string> = {

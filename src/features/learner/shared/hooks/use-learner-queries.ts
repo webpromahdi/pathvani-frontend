@@ -2,34 +2,136 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { diagnosticClient } from "@/api/clients/learner/diagnostic.client";
+import { enrollmentClient } from "@/api/clients/learner/enrollment.client";
 import { learnerJourneyClient } from "@/api/clients/learner/journey.client";
 import type { ListMyPaymentsFilters } from "@/api/clients/learner/payment.client";
+import { selectPrimaryEnrollment } from "@/api/contracts/learner/enrollment";
 import { useSession } from "@/features/auth/hooks/use-session";
 
-/** Query keys are scoped by learner id so cached data never leaks between accounts. */
+/** Query keys are scoped by learner id (and enrollment id where applicable) so cached data never leaks between accounts or enrollments. */
 export const learnerKeys = {
 	all: (learnerId: string) => ["learner", learnerId] as const,
-	journey: (learnerId: string) => ["learner", learnerId, "journey"] as const,
-	diagnostic: (learnerId: string) =>
-		["learner", learnerId, "diagnostic"] as const,
-	report: (learnerId: string) => ["learner", learnerId, "report"] as const,
+	enrollments: (learnerId: string) =>
+		["learner", learnerId, "enrollments"] as const,
+	enrollment: (learnerId: string, enrollmentId: string) =>
+		["learner", learnerId, "enrollment", enrollmentId] as const,
+	careerTrackOverview: (learnerId: string, enrollmentId: string) =>
+		["learner", learnerId, "career-track-overview", enrollmentId] as const,
+	journey: (learnerId: string, enrollmentId?: string | null) =>
+		enrollmentId
+			? (["learner", learnerId, "journey", enrollmentId] as const)
+			: (["learner", learnerId, "journey"] as const),
+	cv: (learnerId: string, enrollmentId?: string | null) =>
+		enrollmentId
+			? (["learner", learnerId, "cv", enrollmentId] as const)
+			: (["learner", learnerId, "cv"] as const),
+	diagnosticStatus: (learnerId: string, enrollmentId?: string | null) =>
+		enrollmentId
+			? (["learner", learnerId, "diagnostic-status", enrollmentId] as const)
+			: (["learner", learnerId, "diagnostic-status"] as const),
+	diagnostic: (learnerId: string, enrollmentId?: string | null) =>
+		enrollmentId
+			? (["learner", learnerId, "diagnostic", enrollmentId] as const)
+			: (["learner", learnerId, "diagnostic"] as const),
+	diagnosticReview: (learnerId: string, enrollmentId?: string | null) =>
+		enrollmentId
+			? (["learner", learnerId, "diagnostic-review", enrollmentId] as const)
+			: (["learner", learnerId, "diagnostic-review"] as const),
+	diagnosticAnalysisStatus: (
+		learnerId: string,
+		enrollmentId?: string | null,
+	) =>
+		enrollmentId
+			? ([
+					"learner",
+					learnerId,
+					"diagnostic-analysis-status",
+					enrollmentId,
+				] as const)
+			: (["learner", learnerId, "diagnostic-analysis-status"] as const),
+	report: (learnerId: string, enrollmentId?: string | null) =>
+		enrollmentId
+			? (["learner", learnerId, "report", enrollmentId] as const)
+			: (["learner", learnerId, "report"] as const),
+	diagnosticSkillMap: (learnerId: string, enrollmentId?: string | null) =>
+		enrollmentId
+			? (["learner", learnerId, "diagnostic-skill-map", enrollmentId] as const)
+			: (["learner", learnerId, "diagnostic-skill-map"] as const),
+	diagnosticPriorities: (learnerId: string, enrollmentId?: string | null) =>
+		enrollmentId
+			? (["learner", learnerId, "diagnostic-priorities", enrollmentId] as const)
+			: (["learner", learnerId, "diagnostic-priorities"] as const),
 	passPlan: (learnerId: string, trackSlug?: string) =>
 		["learner", learnerId, "pass-plan", trackSlug ?? "default"] as const,
-	subscription: (learnerId: string) =>
-		["learner", learnerId, "subscription"] as const,
+	subscription: (learnerId: string, enrollmentId?: string | null) =>
+		enrollmentId
+			? (["learner", learnerId, "subscription", enrollmentId] as const)
+			: (["learner", learnerId, "subscription"] as const),
 	payments: (learnerId: string, filters?: ListMyPaymentsFilters) =>
 		["learner", learnerId, "payments", filters ?? {}] as const,
 	paymentDetail: (learnerId: string, paymentId: string) =>
 		["learner", learnerId, "payment", paymentId] as const,
-	batch: (learnerId: string) => ["learner", learnerId, "batch"] as const,
-	sprintCurrent: (learnerId: string) =>
-		["learner", learnerId, "sprint", "current"] as const,
-	sprintWeek: (learnerId: string, weekNumber: number) =>
-		["learner", learnerId, "sprint", "week", weekNumber] as const,
-	pauseSummary: (learnerId: string) =>
-		["learner", learnerId, "pauses", "summary"] as const,
-	extendedPauses: (learnerId: string) =>
-		["learner", learnerId, "pauses", "extended"] as const,
+	batch: (learnerId: string, enrollmentId?: string | null) =>
+		enrollmentId
+			? (["learner", learnerId, "batch", enrollmentId] as const)
+			: (["learner", learnerId, "batch"] as const),
+	sprintPreferences: (learnerId: string, enrollmentId?: string | null) =>
+		enrollmentId
+			? (["learner", learnerId, "sprint", enrollmentId, "preferences"] as const)
+			: (["learner", learnerId, "sprint", "preferences"] as const),
+	sprintLatestGeneration: (learnerId: string, enrollmentId?: string | null) =>
+		enrollmentId
+			? ([
+					"learner",
+					learnerId,
+					"sprint",
+					enrollmentId,
+					"generation",
+					"latest",
+				] as const)
+			: (["learner", learnerId, "sprint", "generation", "latest"] as const),
+	sprintGenerationById: (
+		learnerId: string,
+		enrollmentId: string | null | undefined,
+		generationId: string,
+	) =>
+		enrollmentId
+			? ([
+					"learner",
+					learnerId,
+					"sprint",
+					enrollmentId,
+					"generation",
+					generationId,
+				] as const)
+			: (["learner", learnerId, "sprint", "generation", generationId] as const),
+	sprintCurrent: (learnerId: string, enrollmentId?: string | null) =>
+		enrollmentId
+			? (["learner", learnerId, "sprint", enrollmentId, "current"] as const)
+			: (["learner", learnerId, "sprint", "current"] as const),
+	sprintWeek: (
+		learnerId: string,
+		weekNumber: number,
+		enrollmentId?: string | null,
+	) =>
+		enrollmentId
+			? ([
+					"learner",
+					learnerId,
+					"sprint",
+					enrollmentId,
+					"week",
+					weekNumber,
+				] as const)
+			: (["learner", learnerId, "sprint", "week", weekNumber] as const),
+	pauseSummary: (learnerId: string, enrollmentId?: string | null) =>
+		enrollmentId
+			? (["learner", learnerId, "pauses", enrollmentId, "summary"] as const)
+			: (["learner", learnerId, "pauses", "summary"] as const),
+	extendedPauses: (learnerId: string, enrollmentId?: string | null) =>
+		enrollmentId
+			? (["learner", learnerId, "pauses", enrollmentId, "extended"] as const)
+			: (["learner", learnerId, "pauses", "extended"] as const),
 	careerQuestOverview: (learnerId: string) =>
 		["learner", learnerId, "career-quest", "overview"] as const,
 	careerQuestSkill: (learnerId: string, skillId: string) =>
@@ -56,32 +158,247 @@ export function useLearnerId() {
 	return useSession().user?.id ?? "anonymous";
 }
 
-export function useLearnerJourney(enabled = true) {
+export function useMyEnrollments(enabled = true) {
 	const learnerId = useLearnerId();
 	return useQuery({
-		queryKey: learnerKeys.journey(learnerId),
-		queryFn: () => learnerJourneyClient.getJourney(),
-		enabled,
+		queryKey: learnerKeys.enrollments(learnerId),
+		queryFn: () => enrollmentClient.listMyEnrollments({ limit: 20 }),
+		enabled: enabled && learnerId !== "anonymous",
 		staleTime: 30_000,
 	});
 }
 
-export function useDiagnosticSession(enabled = true) {
+export function useActiveEnrollment(enabled = true) {
 	const learnerId = useLearnerId();
 	return useQuery({
-		queryKey: learnerKeys.diagnostic(learnerId),
-		queryFn: () => diagnosticClient.getSession(),
-		enabled,
-		staleTime: Infinity,
+		queryKey: learnerKeys.enrollments(learnerId),
+		queryFn: () => enrollmentClient.listMyEnrollments({ limit: 20 }),
+		select: (result) => selectPrimaryEnrollment(result.items),
+		enabled: enabled && learnerId !== "anonymous",
+		staleTime: 30_000,
 	});
 }
 
-export function useSkillGapReport(enabled = true) {
+export function useActiveEnrollmentId(enabled = true): string | null {
+	return useActiveEnrollment(enabled).data?.id ?? null;
+}
+
+export function useEnrollmentById(enrollmentId: string | null, enabled = true) {
 	const learnerId = useLearnerId();
 	return useQuery({
-		queryKey: learnerKeys.report(learnerId),
-		queryFn: () => diagnosticClient.getReport(),
+		queryKey: learnerKeys.enrollment(learnerId, enrollmentId ?? "none"),
+		queryFn: () => {
+			if (!enrollmentId) {
+				throw new Error("Missing enrollment ID.");
+			}
+			return enrollmentClient.getById(enrollmentId);
+		},
+		enabled:
+			enabled && learnerId !== "anonymous" && Boolean(enrollmentId?.trim()),
+		staleTime: 30_000,
+	});
+}
+
+export function useLearnerJourney(
+	enabled = true,
+	enrollmentId?: string | null,
+) {
+	const learnerId = useLearnerId();
+	return useQuery({
+		queryKey: learnerKeys.journey(learnerId, enrollmentId),
+		queryFn: () =>
+			learnerJourneyClient.getJourney(
+				enrollmentId ? { enrollmentId } : undefined,
+			),
+		enabled: enabled && learnerId !== "anonymous",
+		staleTime: 30_000,
+	});
+}
+
+export function useCareerTrackOverview(
+	enrollmentId: string | null | undefined,
+	enabled = true,
+) {
+	const learnerId = useLearnerId();
+	return useQuery({
+		queryKey: learnerKeys.careerTrackOverview(
+			learnerId,
+			enrollmentId ?? "none",
+		),
+		queryFn: () => {
+			if (!enrollmentId) {
+				throw new Error("Missing enrollment ID.");
+			}
+			return learnerJourneyClient.getCareerTrackOverview(enrollmentId);
+		},
+		enabled:
+			enabled && learnerId !== "anonymous" && Boolean(enrollmentId?.trim()),
+		staleTime: 30_000,
+	});
+}
+
+export function useEnrollmentCv(
+	enrollmentId: string | null | undefined,
+	enabled = true,
+) {
+	const learnerId = useLearnerId();
+	return useQuery({
+		queryKey: learnerKeys.cv(learnerId, enrollmentId),
+		queryFn: () => {
+			if (!enrollmentId) {
+				throw new Error("Missing enrollment ID.");
+			}
+			return diagnosticClient.getCv(enrollmentId);
+		},
+		enabled:
+			enabled && learnerId !== "anonymous" && Boolean(enrollmentId?.trim()),
+		staleTime: 30_000,
+	});
+}
+
+export function useDiagnosticStatus(
+	enrollmentId: string | null | undefined,
+	enabled = true,
+) {
+	const learnerId = useLearnerId();
+	return useQuery({
+		queryKey: learnerKeys.diagnosticStatus(learnerId, enrollmentId),
+		queryFn: () => {
+			if (!enrollmentId) {
+				throw new Error("Missing enrollment ID.");
+			}
+			return diagnosticClient.getStatus(enrollmentId);
+		},
+		enabled:
+			enabled && learnerId !== "anonymous" && Boolean(enrollmentId?.trim()),
+		staleTime: 15_000,
+	});
+}
+
+export function useDiagnosticSession(
+	enrollmentId: string | null | undefined,
+	enabled = true,
+) {
+	const learnerId = useLearnerId();
+	return useQuery({
+		queryKey: learnerKeys.diagnostic(learnerId, enrollmentId),
+		queryFn: () => {
+			if (!enrollmentId) {
+				throw new Error("Missing enrollment ID.");
+			}
+			return diagnosticClient.getSession(enrollmentId);
+		},
+		enabled:
+			enabled && learnerId !== "anonymous" && Boolean(enrollmentId?.trim()),
+		staleTime: 30_000,
+	});
+}
+
+export function useDiagnosticReview(
+	enrollmentId: string | null | undefined,
+	enabled = true,
+) {
+	const learnerId = useLearnerId();
+	return useQuery({
+		queryKey: learnerKeys.diagnosticReview(learnerId, enrollmentId),
+		queryFn: () => {
+			if (!enrollmentId) {
+				throw new Error("Missing enrollment ID.");
+			}
+			return diagnosticClient.getReview(enrollmentId);
+		},
+		enabled:
+			enabled && learnerId !== "anonymous" && Boolean(enrollmentId?.trim()),
+		staleTime: 0,
+	});
+}
+
+export function useDiagnosticAnalysisStatus(
+	enrollmentId: string | null | undefined,
+	options?: { enabled?: boolean; poll?: boolean; pollIntervalMs?: number },
+) {
+	const learnerId = useLearnerId();
+	const enabled =
+		(options?.enabled ?? true) &&
+		learnerId !== "anonymous" &&
+		Boolean(enrollmentId?.trim());
+	const poll = options?.poll ?? false;
+	const pollIntervalMs = options?.pollIntervalMs ?? 2000;
+
+	return useQuery({
+		queryKey: learnerKeys.diagnosticAnalysisStatus(learnerId, enrollmentId),
+		queryFn: () => {
+			if (!enrollmentId) {
+				throw new Error("Missing enrollment ID.");
+			}
+			return diagnosticClient.getAnalysisStatus(enrollmentId);
+		},
 		enabled,
+		retry: false,
+		refetchInterval: (query) => {
+			if (!poll) return false;
+			const status = query.state.data?.analysisStatus;
+			if (status === "completed" || status === "failed") {
+				return false;
+			}
+			return pollIntervalMs;
+		},
+	});
+}
+
+export function useSkillGapReport(
+	enrollmentId: string | null | undefined,
+	enabled = true,
+) {
+	const learnerId = useLearnerId();
+	return useQuery({
+		queryKey: learnerKeys.report(learnerId, enrollmentId),
+		queryFn: () => {
+			if (!enrollmentId) {
+				throw new Error("Missing enrollment ID.");
+			}
+			return diagnosticClient.getReport(enrollmentId);
+		},
+		enabled:
+			enabled && learnerId !== "anonymous" && Boolean(enrollmentId?.trim()),
+		retry: false,
+	});
+}
+
+export function useDiagnosticSkillMap(
+	enrollmentId: string | null | undefined,
+	enabled = true,
+) {
+	const learnerId = useLearnerId();
+	return useQuery({
+		queryKey: learnerKeys.diagnosticSkillMap(learnerId, enrollmentId),
+		queryFn: () => {
+			if (!enrollmentId) {
+				throw new Error("Missing enrollment ID.");
+			}
+			return diagnosticClient.getSkillMap(enrollmentId);
+		},
+		enabled:
+			enabled && learnerId !== "anonymous" && Boolean(enrollmentId?.trim()),
+		retry: false,
+	});
+}
+
+export function useDiagnosticPriorities(
+	enrollmentId: string | null | undefined,
+	enabled = true,
+) {
+	const learnerId = useLearnerId();
+	return useQuery({
+		queryKey: learnerKeys.diagnosticPriorities(learnerId, enrollmentId),
+		queryFn: () => {
+			if (!enrollmentId) {
+				throw new Error("Missing enrollment ID.");
+			}
+			return diagnosticClient.getPriorities(enrollmentId);
+		},
+		enabled:
+			enabled && learnerId !== "anonymous" && Boolean(enrollmentId?.trim()),
 		retry: false,
 	});
 }

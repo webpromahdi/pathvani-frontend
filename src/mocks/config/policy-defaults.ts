@@ -1,64 +1,7 @@
 /**
- * Mock backend default configuration payloads.
- * In production HTTP mode, these policies are owned and served by the backend.
+ * Mock default configuration payloads exclusively for deferred Career Quest and
+ * Scoring modules (not yet connected to live backend APIs).
  */
-export const subscriptionPlanConfig = {
-	configId: "cfg_subscription_plans_v1",
-	configVersion: 1,
-	planName: "3-Month Pass",
-	durationMonths: 3,
-	durationDays: 90,
-	/** Stored in integer poisha (1 BDT = 100 poisha), configurable mock price BDT 1,499. */
-	pricePoisha: 149900,
-	priceBdt: 1499,
-	currency: "BDT" as const,
-	paymentGateway: "SSLCommerz" as const,
-	autoRenewal: false as const,
-	/** Commercial pricing has not yet been formally approved and is marked illustrative/test mode. */
-	isIllustrative: true,
-	isTestMode: true,
-	maxProInterviewsTotal: 13,
-	maxProInterviewsPerWeek: 1,
-	interviewDurationMinutes: 10,
-	refundCutoffCompletedProInterviews: 3,
-	idempotencyReuseWindowMs: 30 * 60 * 1000,
-	mockGatewayChannels: [
-		"bKash",
-		"Nagad",
-		"Visa",
-		"Mastercard",
-		"Rocket",
-	] as const,
-} as const;
-
-export const batchConfig = {
-	defaultCapacity: 60,
-	cycleDurationDays: subscriptionPlanConfig.durationDays,
-} as const;
-
-export const pauseLimitsConfig = {
-	configId: "cfg_pause_limits_v1",
-	configVersion: 1,
-	maxSelfDeclaredRestDaysPerWeek: 2,
-	maxSelfDeclaredExamPauseDaysPerPass: 14,
-	maxSelfDeclaredHolidayPauseDaysPerPass: 7,
-	requireAdminApprovalAboveDays: 7,
-	maxSelfPauseSpanDays: 30,
-	maxExtendedPauseSpanDays: 61,
-} as const;
-
-export const sprintPolicyConfig = {
-	configId: "cfg_sprint_planner_v1",
-	configVersion: 1,
-	minDailyMinutes: 10,
-	maxDailyMinutes: 240,
-	defaultDailyMinutes: 45,
-	presetDailyMinutes: [15, 30, 45, 60, 90] as const,
-	defaultStudyDays: [1, 2, 3, 4, 6] as const,
-	defaultPace: "standard" as const,
-	defaultGoal: "balanced" as const,
-} as const;
-
 export const scoringConfig = {
 	configId: "cfg_scoring_weights_v1",
 	configVersion: 1,

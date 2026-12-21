@@ -65,7 +65,10 @@ function getActiveStepIndex(journey: LearnerJourney): number {
 		stage === "paid_new" ||
 		stage === "paid_active" ||
 		stage === "paid_expired" ||
-		diagnostic.status === "submitted"
+		stage === "diagnosed" ||
+		diagnostic.lifecycleStatus === "completed" ||
+		(diagnostic.status === "submitted" &&
+			diagnostic.analysisStatus === "completed")
 	) {
 		return 1;
 	}

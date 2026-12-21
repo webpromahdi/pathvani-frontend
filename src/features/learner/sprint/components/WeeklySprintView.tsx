@@ -6,6 +6,8 @@ import {
 	CalendarClockIcon,
 	CheckCircle2Icon,
 	ChevronDownIcon,
+	ChevronLeftIcon,
+	ChevronRightIcon,
 	ChevronUpIcon,
 	ClockIcon,
 	InfoIcon,
@@ -54,15 +56,23 @@ import {
 
 interface WeeklySprintViewProps {
 	sprint: SprintWeekResponse;
+	selectedWeekNumber?: number | null;
+	onSelectWeek?: (weekNumber: number | null) => void;
+	isSwitchingWeek?: boolean;
 }
 
 /**
  * Main recurring Weekly Sprint dashboard closely matching 03-My-Weekly-Sprint.png.
  * Consolidates weekly progress, today's/selected day's activities, 7-day schedule,
- * Why this Sprint explanation, Edit Schedule dialog, Pause Preparation dialog,
- * and all compact dynamic states within `/learner/sprint`.
+ * week rollover navigation, Why this Sprint explanation, Edit Schedule dialog,
+ * Pause Preparation dialog, and all compact dynamic states within `/learner/sprint`.
  */
-export default function WeeklySprintView({ sprint }: WeeklySprintViewProps) {
+export default function WeeklySprintView({
+	sprint,
+	selectedWeekNumber = null,
+	onSelectWeek,
+	isSwitchingWeek = false,
+}: WeeklySprintViewProps) {
 	const [selectedDateOverride, setSelectedDateOverride] = useState<
 		string | null
 	>(null);
@@ -111,6 +121,25 @@ export default function WeeklySprintView({ sprint }: WeeklySprintViewProps) {
 	const isSelectedDayPaused = selectedDay.dayVisualState === "paused";
 	const isSelectedDayPendingPause =
 		selectedDay.dayVisualState === "pending_pause";
+	const isSelectedDayBeforeSetup =
+		selectedDay.dayVisualState === "past_unenrolled";
+
+	const sortedAvailableWeeks = [...sprint.availableWeekNumbers].sort(
+		(a, b) => a - b,
+	);
+	const currentDisplayedWeek = sprint.week.sprintWeekNumber;
+	const currentWeekIndex = sortedAvailableWeeks.indexOf(currentDisplayedWeek);
+	const previousWeekNumber =
+		currentWeekIndex > 0 ? sortedAvailableWeeks[currentWeekIndex - 1] : null;
+	const nextWeekNumber =
+		currentWeekIndex >= 0 && currentWeekIndex < sortedAvailableWeeks.length - 1
+			? sortedAvailableWeeks[currentWeekIndex + 1]
+			: null;
+	const showWeekNavigation =
+		Boolean(onSelectWeek) &&
+		(sortedAvailableWeeks.length > 1 ||
+			selectedWeekNumber !== null ||
+			!sprint.week.isCurrentWeek);
 
 	const noRemainingPrepDaysThisWeek =
 		sprint.week.isCurrentWeek &&
@@ -136,15 +165,24 @@ export default function WeeklySprintView({ sprint }: WeeklySprintViewProps) {
 
 	const handleResumePreparation = (pauseId?: string) => {
 		if (resumePrep.isPending) return;
-		resumePrep.mutate(pauseId, {
-			onSuccess: () => {
-				toast.success("Preparation resumed. Today's schedule is ready.");
-				setSelectedDateOverride(sprint.todayDate);
+		resumePrep.mutate(
+			{ enrollmentId: sprint.enrollmentId, pauseId },
+			{
+				onSuccess: (result) => {
+					const wasCancelled =
+						result.pauseRecord?.lifecycleState === "cancelled";
+					toast.success(
+						wasCancelled
+							? "Pause request cancelled and schedule restored."
+							: "Preparation resumed. Today's schedule is ready.",
+					);
+					setSelectedDateOverride(sprint.todayDate);
+				},
+				onError: (error) => {
+					toast.error(getErrorMessage(error));
+				},
 			},
-			onError: (error) => {
-				toast.error(getErrorMessage(error));
-			},
-		});
+		);
 	};
 
 	const weekRangeLabel = formatSprintWeekRange(
@@ -156,13 +194,15 @@ export default function WeeklySprintView({ sprint }: WeeklySprintViewProps) {
 		? "Today's preparation"
 		: `${selectedDay.dayName}'s preparation`;
 
-	const daySectionMeta = isSelectedDayRest
-		? `${formatDayHeadingDate(selectedDay.calendarDate)} · Rest day`
-		: isSelectedDayPaused
-			? `${formatDayHeadingDate(selectedDay.calendarDate)} · ${selectedDay.daySummary}`
-			: selectedDay.plannedMinutes > 0
-				? `${formatDayHeadingDate(selectedDay.calendarDate)} · ${selectedDay.plannedMinutes} min planned`
-				: `${formatDayHeadingDate(selectedDay.calendarDate)} · No activities scheduled`;
+	const daySectionMeta = isSelectedDayBeforeSetup
+		? `${formatDayHeadingDate(selectedDay.calendarDate)} · Before Sprint setup`
+		: isSelectedDayRest
+			? `${formatDayHeadingDate(selectedDay.calendarDate)} · Rest day`
+			: isSelectedDayPaused
+				? `${formatDayHeadingDate(selectedDay.calendarDate)} · ${selectedDay.daySummary}`
+				: selectedDay.plannedMinutes > 0
+					? `${formatDayHeadingDate(selectedDay.calendarDate)} · ${selectedDay.plannedMinutes} min planned`
+					: `${formatDayHeadingDate(selectedDay.calendarDate)} · No activities scheduled`;
 
 	const nextPlannedDayThisWeek = sprint.days.find(
 		(d) =>
@@ -180,50 +220,111 @@ export default function WeeklySprintView({ sprint }: WeeklySprintViewProps) {
 						My Weekly Sprint
 					</h1>
 					<p className="mt-1 text-sm text-muted-foreground sm:text-base">
-						{weekRangeLabel} · {sprint.careerTrackName}
+						Week {sprint.week.sprintWeekNumber} · {weekRangeLabel} ·{" "}
+						{sprint.careerTrackName}
 					</p>
 				</div>
 
-				{isActivePaid ? (
-					<DropdownMenu>
-						<DropdownMenuTrigger asChild>
+				<div className="flex flex-wrap items-center gap-2">
+					{showWeekNavigation && onSelectWeek ? (
+						<nav
+							aria-label="Sprint week navigation"
+							className="inline-flex items-center border border-input bg-card"
+						>
 							<Button
 								type="button"
-								variant="outline"
-								size="lg"
-								className="h-10 w-full justify-between border-input bg-card px-4 text-sm font-medium text-foreground sm:w-auto sm:justify-center"
+								variant="ghost"
+								size="sm"
+								disabled={previousWeekNumber === null || isSwitchingWeek}
+								aria-label="Previous Sprint week"
+								onClick={() => {
+									if (previousWeekNumber !== null) {
+										setSelectedDateOverride(null);
+										onSelectWeek(previousWeekNumber);
+									}
+								}}
+								className="h-10 px-2.5"
 							>
-								<span className="inline-flex items-center gap-2">
-									<SlidersHorizontalIcon
-										className="size-4 text-primary"
+								<ChevronLeftIcon className="size-4" aria-hidden="true" />
+							</Button>
+							<span className="border-x border-border px-3 font-mono text-xs font-medium text-foreground tabular-nums">
+								Week {currentDisplayedWeek}
+							</span>
+							<Button
+								type="button"
+								variant="ghost"
+								size="sm"
+								disabled={nextWeekNumber === null || isSwitchingWeek}
+								aria-label="Next Sprint week"
+								onClick={() => {
+									if (nextWeekNumber !== null) {
+										setSelectedDateOverride(null);
+										onSelectWeek(nextWeekNumber);
+									}
+								}}
+								className="h-10 px-2.5"
+							>
+								<ChevronRightIcon className="size-4" aria-hidden="true" />
+							</Button>
+							{!sprint.week.isCurrentWeek ? (
+								<Button
+									type="button"
+									variant="ghost"
+									size="sm"
+									disabled={isSwitchingWeek}
+									onClick={() => {
+										setSelectedDateOverride(null);
+										onSelectWeek(null);
+									}}
+									className="h-10 border-l border-border px-3 text-xs font-semibold text-primary"
+								>
+									Current
+								</Button>
+							) : null}
+						</nav>
+					) : null}
+
+					{isActivePaid ? (
+						<DropdownMenu>
+							<DropdownMenuTrigger asChild>
+								<Button
+									type="button"
+									variant="outline"
+									size="lg"
+									className="h-10 w-full justify-between border-input bg-card px-4 text-sm font-medium text-foreground sm:w-auto sm:justify-center"
+								>
+									<span className="inline-flex items-center gap-2">
+										<SlidersHorizontalIcon
+											className="size-4 text-primary"
+											aria-hidden="true"
+										/>
+										<span>Manage Schedule</span>
+									</span>
+									<ChevronDownIcon
+										className="size-4 text-muted-foreground"
 										aria-hidden="true"
 									/>
-									<span>Manage Schedule</span>
-								</span>
-								<ChevronDownIcon
-									className="size-4 text-muted-foreground"
-									aria-hidden="true"
-								/>
-							</Button>
-						</DropdownMenuTrigger>
-						<DropdownMenuContent align="end" className="w-52 p-1">
-							<DropdownMenuItem
-								onSelect={() => setEditDialogOpen(true)}
-								className="cursor-pointer py-2.5 text-sm"
-							>
-								<SlidersHorizontalIcon className="size-4 text-primary" />
-								<span>Edit schedule</span>
-							</DropdownMenuItem>
-							<DropdownMenuItem
-								onSelect={() => setPauseDialogOpen(true)}
-								className="cursor-pointer py-2.5 text-sm"
-							>
-								<PauseCircleIcon className="size-4 text-primary" />
-								<span>Pause preparation</span>
-							</DropdownMenuItem>
-						</DropdownMenuContent>
-					</DropdownMenu>
-				) : null}
+								</Button>
+							</DropdownMenuTrigger>
+							<DropdownMenuContent align="end" className="w-52 p-1">
+								<DropdownMenuItem
+									onSelect={() => setEditDialogOpen(true)}
+									className="cursor-pointer py-2.5 text-sm"
+								>
+									<SlidersHorizontalIcon className="size-4 text-primary" />
+									<span>Edit schedule</span>
+								</DropdownMenuItem>
+								<DropdownMenuItem
+									onSelect={() => setPauseDialogOpen(true)}
+									className="cursor-pointer py-2.5 text-sm"
+								>
+									<PauseCircleIcon className="size-4 text-primary" />
+									<span>Pause preparation</span>
+								</DropdownMenuItem>
+							</DropdownMenuContent>
+						</DropdownMenu>
+					) : null}
+				</div>
 			</header>
 
 			{/* Compact contextual banners (only rendered when applicable) */}
@@ -315,7 +416,7 @@ export default function WeeklySprintView({ sprint }: WeeklySprintViewProps) {
 							{formatPauseDisplayDate(firstScheduledPause.resumeDate)}).
 						</p>
 					</div>
-					{firstScheduledPause.canResumeEarly ? (
+					{firstScheduledPause.canCancel ? (
 						<Button
 							type="button"
 							variant="outline"
@@ -324,7 +425,7 @@ export default function WeeklySprintView({ sprint }: WeeklySprintViewProps) {
 							onClick={() => handleResumePreparation(firstScheduledPause.id)}
 							className="w-fit shrink-0 text-xs"
 						>
-							Cancel Pause
+							{resumePrep.isPending ? "Cancelling…" : "Cancel Pause"}
 						</Button>
 					) : null}
 				</div>
@@ -333,21 +434,35 @@ export default function WeeklySprintView({ sprint }: WeeklySprintViewProps) {
 			{isActivePaid && firstPendingPause ? (
 				<div
 					role="status"
-					className="flex items-start gap-2.5 border border-warning/40 bg-surface px-4 py-3 text-xs/relaxed text-foreground sm:px-5 sm:text-[13px]"
+					className="flex flex-col gap-2 border border-warning/40 bg-surface px-4 py-3 text-xs/relaxed text-foreground sm:flex-row sm:items-center sm:justify-between sm:px-5 sm:text-[13px]"
 				>
-					<ClockIcon
-						className="mt-0.5 size-4 shrink-0 text-warning"
-						aria-hidden="true"
-					/>
-					<p>
-						<strong className="font-semibold">
-							Pause approval pending ({firstPendingPause.reasonLabel}):
-						</strong>{" "}
-						{formatPauseDisplayDate(firstPendingPause.startDate)} –{" "}
-						{formatPauseDisplayDate(firstPendingPause.endDate)} (
-						{firstPendingPause.calendarDays} days). Your regular preparation and
-						scoring stay active until approved.
-					</p>
+					<div className="flex items-start gap-2.5">
+						<ClockIcon
+							className="mt-0.5 size-4 shrink-0 text-warning"
+							aria-hidden="true"
+						/>
+						<p>
+							<strong className="font-semibold">
+								Pause approval pending ({firstPendingPause.reasonLabel}):
+							</strong>{" "}
+							{formatPauseDisplayDate(firstPendingPause.startDate)} –{" "}
+							{formatPauseDisplayDate(firstPendingPause.endDate)} (
+							{firstPendingPause.calendarDays} days). Your regular preparation
+							and scoring stay active until approved.
+						</p>
+					</div>
+					{firstPendingPause.canCancel ? (
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							disabled={resumePrep.isPending}
+							onClick={() => handleResumePreparation(firstPendingPause.id)}
+							className="w-fit shrink-0 text-xs"
+						>
+							{resumePrep.isPending ? "Cancelling…" : "Cancel Request"}
+						</Button>
+					) : null}
 				</div>
 			) : null}
 
@@ -610,8 +725,27 @@ export default function WeeklySprintView({ sprint }: WeeklySprintViewProps) {
 							</div>
 						) : null}
 
-						{/* Day content: Rest / Paused / No available days / Activity list */}
-						{isSelectedDayPaused ? (
+						{/* Day content: Before setup / Paused / Rest / Activity list */}
+						{isSelectedDayBeforeSetup ? (
+							<div className="flex flex-col gap-3 border border-border bg-card p-5">
+								<div className="flex items-start gap-3">
+									<InfoIcon
+										className="mt-0.5 size-5 shrink-0 text-muted-foreground"
+										aria-hidden="true"
+									/>
+									<div className="flex flex-col gap-1">
+										<p className="text-sm font-semibold text-foreground">
+											Before Sprint setup
+										</p>
+										<p className="text-sm/relaxed text-muted-foreground">
+											This date occurred before your weekly Sprint was set up.
+											No activities were scheduled and it does not count as
+											missed.
+										</p>
+									</div>
+								</div>
+							</div>
+						) : isSelectedDayPaused ? (
 							<div className="flex flex-col gap-4 border border-border bg-card p-5">
 								<div className="flex items-start gap-3">
 									<PauseCircleIcon
@@ -697,6 +831,9 @@ export default function WeeklySprintView({ sprint }: WeeklySprintViewProps) {
 								tasks={selectedDay.plannedTasks}
 								isReadOnly={!isActivePaid}
 								interviewEligibility={sprint.interviewEligibility}
+								recommendedNextActivityId={
+									sprint.recommendedNextActivity?.id ?? null
+								}
 							/>
 						) : (
 							<div className="flex flex-col gap-3 border border-border bg-card p-5">
@@ -740,54 +877,56 @@ export default function WeeklySprintView({ sprint }: WeeklySprintViewProps) {
 					</section>
 
 					{/* E. WHY THIS SPRINT */}
-					<Collapsible
-						open={whyOpen}
-						onOpenChange={setWhyOpen}
-						className="border border-border bg-card"
-					>
-						<CollapsibleTrigger className="flex w-full items-center justify-between gap-3 px-5 py-3.5 text-left transition-colors hover:bg-surface/60">
-							<span className="inline-flex items-center gap-2.5 text-base font-bold tracking-tight text-foreground">
-								<span
-									aria-hidden="true"
-									className="size-2 shrink-0 bg-highlight"
-								/>
-								<span>Why this Sprint?</span>
-							</span>
-							{whyOpen ? (
-								<ChevronUpIcon
-									className="size-4 text-muted-foreground"
-									aria-hidden="true"
-								/>
-							) : (
-								<ChevronDownIcon
-									className="size-4 text-muted-foreground"
-									aria-hidden="true"
-								/>
-							)}
-						</CollapsibleTrigger>
+					{sprint.whyThisSprint ? (
+						<Collapsible
+							open={whyOpen}
+							onOpenChange={setWhyOpen}
+							className="border border-border bg-card"
+						>
+							<CollapsibleTrigger className="flex w-full items-center justify-between gap-3 px-5 py-3.5 text-left transition-colors hover:bg-surface/60">
+								<span className="inline-flex items-center gap-2.5 text-base font-bold tracking-tight text-foreground">
+									<span
+										aria-hidden="true"
+										className="size-2 shrink-0 bg-highlight"
+									/>
+									<span>Why this Sprint?</span>
+								</span>
+								{whyOpen ? (
+									<ChevronUpIcon
+										className="size-4 text-muted-foreground"
+										aria-hidden="true"
+									/>
+								) : (
+									<ChevronDownIcon
+										className="size-4 text-muted-foreground"
+										aria-hidden="true"
+									/>
+								)}
+							</CollapsibleTrigger>
 
-						<CollapsibleContent className="border-t border-border px-5 py-4">
-							<p className="text-sm/relaxed text-foreground">
-								{sprint.whyThisSprint.summary}
-							</p>
-							{sprint.whyThisSprint.reasons.length > 1 ? (
-								<ul className="mt-2 flex flex-col gap-1 text-xs/relaxed text-muted-foreground">
-									{sprint.whyThisSprint.reasons.slice(1, 3).map((reason) => (
-										<li key={reason}>· {reason}</li>
-									))}
-								</ul>
-							) : null}
-							<div className="mt-3">
-								<AppLink
-									href={LEARNER_ROUTES.skillMap}
-									className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary underline-offset-4 hover:underline"
-								>
-									<span>View Skill Map</span>
-									<ArrowRightIcon className="size-4" aria-hidden="true" />
-								</AppLink>
-							</div>
-						</CollapsibleContent>
-					</Collapsible>
+							<CollapsibleContent className="border-t border-border px-5 py-4">
+								<p className="text-sm/relaxed text-foreground">
+									{sprint.whyThisSprint.summary}
+								</p>
+								{sprint.whyThisSprint.reasons.length > 1 ? (
+									<ul className="mt-2 flex flex-col gap-1 text-xs/relaxed text-muted-foreground">
+										{sprint.whyThisSprint.reasons.slice(1, 3).map((reason) => (
+											<li key={reason}>· {reason}</li>
+										))}
+									</ul>
+								) : null}
+								<div className="mt-3">
+									<AppLink
+										href={LEARNER_ROUTES.skillMap}
+										className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary underline-offset-4 hover:underline"
+									>
+										<span>View Skill Map</span>
+										<ArrowRightIcon className="size-4" aria-hidden="true" />
+									</AppLink>
+								</div>
+							</CollapsibleContent>
+						</Collapsible>
+					) : null}
 				</div>
 
 				{/* D. RIGHT COLUMN: THIS WEEK (desktop sticky + stacked below agenda on mobile) */}

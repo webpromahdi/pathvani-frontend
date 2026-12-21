@@ -6,7 +6,9 @@ import {
 	AwardIcon,
 	BanIcon,
 	CalendarDaysIcon,
+	CheckCircle2Icon,
 	ClockIcon,
+	ExternalLinkIcon,
 	FileTextIcon,
 	Gamepad2Icon,
 	InfoIcon,
@@ -14,6 +16,7 @@ import {
 	LockIcon,
 	type LucideIcon,
 	RefreshCwIcon,
+	ShieldAlertIcon,
 	ShieldCheckIcon,
 	SparklesIcon,
 	UsersIcon,
@@ -49,12 +52,12 @@ import CopyTransactionIdButton from "@/features/learner/subscription/components/
 import TestModeBadge from "@/features/learner/subscription/components/TestModeBadge";
 import {
 	type CheckoutEligibilityResult,
-	PASS_INCLUDED_BENEFITS,
-	type PassBenefitIconId,
+	type PassIncludedBenefit,
+	resolvePassBenefits,
 } from "@/features/learner/subscription/lib/subscription-selectors";
 import { formatCurrency } from "@/lib/format";
 
-const BENEFIT_ICONS: Record<PassBenefitIconId, LucideIcon> = {
+const BENEFIT_ICONS: Record<string, LucideIcon> = {
 	sprint: CalendarDaysIcon,
 	career_quest: Gamepad2Icon,
 	ai_coach: SparklesIcon,
@@ -68,6 +71,7 @@ interface SslCommerzCheckoutViewProps {
 	careerTrackName: string;
 	careerTrackCategory: string;
 	plan: PassPlanDisclosure;
+	includedBenefits?: PassIncludedBenefit[];
 	paymentState: PaymentFlowState;
 	activePayment: SanitizedPaymentRecord | null;
 	eligibility: CheckoutEligibilityResult;
@@ -86,7 +90,7 @@ function getInFlightLabel(state: PaymentFlowState): string | null {
 		case "initiating":
 			return "Initializing payment...";
 		case "processing":
-			return "Simulating SSLCommerz checkout...";
+			return "Redirecting to SSLCommerz...";
 		case "verifying":
 			return "Verifying payment...";
 		default:
@@ -98,6 +102,7 @@ export default function SslCommerzCheckoutView({
 	careerTrackName,
 	careerTrackCategory,
 	plan,
+	includedBenefits,
 	paymentState,
 	activePayment,
 	eligibility,
@@ -114,6 +119,11 @@ export default function SslCommerzCheckoutView({
 	const [acceptedTerms, setAcceptedTerms] = useState(false);
 	const [termsDialogOpen, setTermsDialogOpen] = useState(false);
 
+	const benefits =
+		includedBenefits && includedBenefits.length > 0
+			? includedBenefits
+			: resolvePassBenefits(plan);
+
 	const priceBdt = Math.round(plan.pricePoisha / 100);
 	const formattedPrice = formatCurrency(priceBdt, plan.currency);
 	const inFlightLabel = getInFlightLabel(paymentState);
@@ -122,11 +132,24 @@ export default function SslCommerzCheckoutView({
 		paymentState === "processing" ||
 		paymentState === "verifying";
 	const isPendingState = paymentState === "pending" && activePayment !== null;
+	const isUnderReviewState =
+		paymentState === "under_review" && activePayment !== null;
 	const isFailedOrCancelled =
 		paymentState === "failed" || paymentState === "cancelled";
 
 	const canSubmit =
-		acceptedTerms && eligibility.eligible && !isInFlight && !isPendingState;
+		acceptedTerms &&
+		eligibility.eligible &&
+		!isInFlight &&
+		!isPendingState &&
+		!isUnderReviewState;
+
+	const resumableGatewayUrl =
+		activePayment?.gatewayUrl &&
+		(activePayment.gatewayUrl.startsWith("https://") ||
+			activePayment.gatewayUrl.startsWith("http://"))
+			? activePayment.gatewayUrl
+			: null;
 
 	return (
 		<div className="mx-auto flex w-full max-w-5xl flex-col gap-6 py-2 sm:py-4">
@@ -178,32 +201,34 @@ export default function SslCommerzCheckoutView({
 
 					<hr className="my-6 border-border" />
 
-					<section aria-labelledby="whats-included-heading">
-						<h2
-							id="whats-included-heading"
-							className="text-xl font-bold tracking-tight text-foreground"
-						>
-							What&apos;s included
-						</h2>
+					{benefits.length > 0 ? (
+						<section aria-labelledby="whats-included-heading">
+							<h2
+								id="whats-included-heading"
+								className="text-xl font-bold tracking-tight text-foreground"
+							>
+								What&apos;s included
+							</h2>
 
-						<ul className="mt-5 flex flex-col gap-4">
-							{PASS_INCLUDED_BENEFITS.map((benefit) => {
-								const Icon = BENEFIT_ICONS[benefit.id];
-								return (
-									<li
-										key={benefit.id}
-										className="flex items-center gap-3.5 text-sm text-foreground sm:text-[15px]"
-									>
-										<Icon
-											className="size-5 shrink-0 stroke-[1.6] text-primary"
-											aria-hidden="true"
-										/>
-										<span>{benefit.label}</span>
-									</li>
-								);
-							})}
-						</ul>
-					</section>
+							<ul className="mt-5 flex flex-col gap-4">
+								{benefits.map((benefit) => {
+									const Icon = BENEFIT_ICONS[benefit.id] ?? CheckCircle2Icon;
+									return (
+										<li
+											key={benefit.id}
+											className="flex items-center gap-3.5 text-sm text-foreground sm:text-[15px]"
+										>
+											<Icon
+												className="size-5 shrink-0 stroke-[1.6] text-primary"
+												aria-hidden="true"
+											/>
+											<span>{benefit.label}</span>
+										</li>
+									);
+								})}
+							</ul>
+						</section>
+					) : null}
 
 					<div className="mt-7 flex items-start gap-3 bg-surface p-4 text-xs/relaxed text-muted-foreground sm:text-[13px] dark:bg-surface-strong/60">
 						<InfoIcon
@@ -390,8 +415,115 @@ export default function SslCommerzCheckoutView({
 										? "Checking payment status..."
 										: "Check Payment Status"}
 								</Button>
+								{resumableGatewayUrl ? (
+									<Button
+										type="button"
+										variant="outline"
+										size="lg"
+										className="w-full"
+										disabled={isCheckingStatus}
+										onClick={() => window.location.assign(resumableGatewayUrl)}
+									>
+										Resume SSLCommerz Checkout
+										<ExternalLinkIcon
+											data-icon="inline-end"
+											aria-hidden="true"
+										/>
+									</Button>
+								) : null}
 								<p className="text-center text-xs text-muted-foreground">
 									Need assistance?{" "}
+									<AppLink
+										href={ROUTES.contact}
+										className="font-medium text-primary underline underline-offset-4 hover:text-primary/80"
+									>
+										Contact support
+									</AppLink>
+								</p>
+							</div>
+						</div>
+					) : null}
+
+					{/* Inline Payment Under Risk Review panel (persists across refresh, blocks new attempts) */}
+					{isUnderReviewState ? (
+						<div
+							role="status"
+							aria-live="polite"
+							className="mt-5 flex flex-col gap-4 border border-warning/50 bg-surface p-4 sm:p-5"
+						>
+							<div className="flex items-start gap-3">
+								{isCheckingStatus ? (
+									<Loader2Icon
+										className="mt-0.5 size-5 shrink-0 animate-spin text-primary"
+										aria-hidden="true"
+									/>
+								) : (
+									<ShieldAlertIcon
+										className="mt-0.5 size-5 shrink-0 text-warning"
+										aria-hidden="true"
+									/>
+								)}
+								<div className="min-w-0 flex-1">
+									<p className="text-sm font-semibold text-foreground">
+										Payment under manual risk review
+									</p>
+									<p className="mt-1 text-xs/relaxed text-muted-foreground">
+										SSLCommerz flagged this transaction for manual verification.
+										Pathvani Platform Admin will review it before activating
+										your 3-Month Pass. Starting a new payment is paused while
+										this review is in progress.
+									</p>
+									{activePayment.riskTitle ? (
+										<p className="mt-1.5 text-xs font-medium text-warning">
+											Review reason: {activePayment.riskTitle}
+										</p>
+									) : null}
+								</div>
+							</div>
+
+							<div className="flex flex-wrap items-center justify-between gap-2 border-y border-border py-2.5 text-xs">
+								<span className="text-muted-foreground">
+									Transaction reference
+								</span>
+								<div className="flex min-w-0 items-center gap-1.5">
+									<span className="font-mono font-semibold break-all text-foreground">
+										{activePayment.providerRef}
+									</span>
+									<CopyTransactionIdButton
+										transactionId={activePayment.providerRef}
+									/>
+								</div>
+							</div>
+
+							{statusError ? (
+								<p role="alert" className="text-xs/relaxed text-destructive">
+									{statusError}
+								</p>
+							) : statusNote ? (
+								<p className="text-xs/relaxed text-muted-foreground">
+									{statusNote}
+								</p>
+							) : null}
+
+							<div className="flex flex-col gap-2.5">
+								<Button
+									type="button"
+									size="xl"
+									className="w-full"
+									disabled={isCheckingStatus}
+									onClick={() => onCheckPendingStatus(activePayment.id)}
+								>
+									<RefreshCwIcon
+										data-icon="inline-start"
+										className={isCheckingStatus ? "animate-spin" : undefined}
+										aria-hidden="true"
+									/>
+									{isCheckingStatus
+										? "Checking review status..."
+										: "Check Review Status"}
+								</Button>
+								<p className="text-center text-xs text-muted-foreground">
+									Questions about this review?{" "}
 									<AppLink
 										href={ROUTES.contact}
 										className="font-medium text-primary underline underline-offset-4 hover:text-primary/80"
@@ -479,7 +611,7 @@ export default function SslCommerzCheckoutView({
 					<hr className="my-5 border-border" />
 
 					{/* Terms & Conditions acceptance checkbox — always unchecked initially */}
-					{!isPendingState ? (
+					{!isPendingState && !isUnderReviewState ? (
 						<>
 							<div className="flex items-start gap-3">
 								<Checkbox

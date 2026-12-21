@@ -1,7 +1,7 @@
 export type ApiMode = "mock" | "http";
 
 export function resolveApiMode(raw: string | undefined): ApiMode {
-	return raw === "http" ? "http" : "mock";
+	return raw === "mock" ? "mock" : "http";
 }
 
 function normalizeBaseUrl(raw: string | undefined): string {
@@ -13,8 +13,9 @@ const apiBaseUrl = normalizeBaseUrl(process.env.NEXT_PUBLIC_API_URL);
 
 /**
  * Runtime environment configuration shared safely across client and server code.
- * - Authentication always uses the real backend at `apiBaseUrl` / `getServerApiBaseUrl()`.
- * - `apiMode` defaults to `"mock"` for unfinished non-auth domain modules.
+ * - Integrated modules (Auth, Tracks, Pricing, Enrollment, Profile, CV, Diagnostics,
+ *   Subscription/Payments, Batches, and Sprint) always use the real backend at `apiBaseUrl`.
+ * - `apiMode` defaults to `"http"` and only gates deferred Career Quest & Scoring mock clients.
  */
 export const env = {
 	apiMode,
@@ -22,7 +23,7 @@ export const env = {
 	enableDevTools:
 		process.env.NEXT_PUBLIC_ENABLE_DEV_TOOLS !== undefined
 			? process.env.NEXT_PUBLIC_ENABLE_DEV_TOOLS === "true"
-			: process.env.NODE_ENV !== "production" || apiMode !== "http",
+			: process.env.NODE_ENV !== "production",
 } as const;
 
 export const isMockMode = env.apiMode === "mock";

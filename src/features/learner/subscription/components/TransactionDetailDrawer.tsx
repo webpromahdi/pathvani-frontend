@@ -12,6 +12,7 @@ import {
 	SheetTitle,
 } from "@/components/ui/sheet";
 import { LEARNER_ROUTES } from "@/config/routes";
+import CopyTransactionIdButton from "@/features/learner/subscription/components/CopyTransactionIdButton";
 import PaymentStatusBadge from "@/features/learner/subscription/components/PaymentStatusBadge";
 import RefundRequestSection from "@/features/learner/subscription/components/RefundRequestSection";
 import { usePaymentDetail } from "@/features/learner/subscription/hooks/use-subscription";
@@ -60,27 +61,48 @@ export default function TransactionDetailDrawer({
 							return (
 								<>
 									<div className="flex items-start justify-between gap-4 border bg-surface p-4">
-										<div>
-											<p className="font-mono text-xs text-muted-foreground">
-												{payment.providerRef}
-											</p>
+										<div className="min-w-0">
+											<div className="flex items-center gap-1.5">
+												<p className="font-mono text-xs break-all text-muted-foreground">
+													{payment.providerRef}
+												</p>
+												<CopyTransactionIdButton
+													transactionId={payment.providerRef}
+												/>
+											</div>
 											<p className="mt-1 font-mono text-2xl font-semibold text-foreground">
 												{formatCurrency(amountBdt, payment.currency)}{" "}
 												<span className="text-xs font-normal text-muted-foreground">
 													{payment.currency}
 												</span>
 											</p>
-											{payment.planSnapshot?.isIllustrative ? (
-												<p className="mt-0.5 text-[11px] text-highlight-strong">
-													Illustrative prototype price · One-time payment
-												</p>
-											) : null}
+											<p className="mt-0.5 text-[11px] text-muted-foreground">
+												One-time payment · No auto-renewal
+											</p>
 										</div>
 										<PaymentStatusBadge
 											status={payment.status}
 											cancelledByUser={payment.cancelledByUser}
+											riskReviewRequired={payment.riskReviewRequired}
 										/>
 									</div>
+
+									{payment.status === "pending" &&
+									payment.riskReviewRequired ? (
+										<div
+											role="status"
+											className="border border-warning/40 bg-warning/5 p-3.5 text-xs/relaxed text-foreground"
+										>
+											<p className="font-semibold text-warning">
+												Held for manual risk review
+											</p>
+											<p className="mt-1 text-muted-foreground">
+												{payment.riskTitle
+													? `SSLCommerz flagged this transaction (${payment.riskTitle}). Pathvani Platform Admin will review it before pass activation.`
+													: "Pathvani Platform Admin is reviewing this transaction before pass activation."}
+											</p>
+										</div>
+									) : null}
 
 									<dl className="divide-y border-y text-sm">
 										<div className="flex items-center justify-between gap-4 py-3">
@@ -130,6 +152,24 @@ export default function TransactionDetailDrawer({
 												</dd>
 											</div>
 										) : null}
+										{payment.activatedAt ? (
+											<div className="flex items-center justify-between gap-4 py-3">
+												<dt className="text-muted-foreground">
+													Pass activated
+												</dt>
+												<dd className="font-mono text-xs text-foreground">
+													{formatIsoTimestampInDhaka(payment.activatedAt)}
+												</dd>
+											</div>
+										) : null}
+										{payment.expiresAt ? (
+											<div className="flex items-center justify-between gap-4 py-3">
+												<dt className="text-muted-foreground">Pass expires</dt>
+												<dd className="font-mono text-xs text-foreground">
+													{formatIsoTimestampInDhaka(payment.expiresAt)}
+												</dd>
+											</div>
+										) : null}
 										{payment.batchPlacement ? (
 											<div className="flex items-center justify-between gap-4 py-3">
 												<dt className="text-muted-foreground">
@@ -159,7 +199,9 @@ export default function TransactionDetailDrawer({
 													href={LEARNER_ROUTES.subscription}
 													onClick={() => onOpenChange(false)}
 												>
-													Check Payment Status
+													{payment.riskReviewRequired
+														? "Check Review Status"
+														: "Check Payment Status"}
 													<ArrowRightIcon data-icon="inline-end" />
 												</AppLink>
 											</Button>

@@ -1,18 +1,30 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { toast } from "sonner";
 import type { SkillGapReport } from "@/api/contracts/learner/diagnostic";
+import { getErrorMessage } from "@/api/errors";
 import ClientRedirect from "@/components/shared/ClientRedirect";
 import { ErrorState, LoadingState } from "@/components/shared/QueryState";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { LEARNER_ROUTES } from "@/config/routes";
+import AssessmentAnalysisScreen, {
+	resolveAnalysisStepIndex,
+} from "@/features/assessment/components/AssessmentAnalysisScreen";
 import InitialSkillMapTab from "@/features/learner/diagnose/components/InitialSkillMapTab";
 import PreparationPrioritiesTab from "@/features/learner/diagnose/components/PreparationPrioritiesTab";
 import SkillGapReportTab, {
 	type SkillTestResultsTab,
 } from "@/features/learner/diagnose/components/SkillGapReportTab";
+import { useRetryDiagnosticAnalysis } from "@/features/learner/shared/hooks/use-learner-mutations";
 import {
+	learnerKeys,
+	useDiagnosticAnalysisStatus,
+	useDiagnosticPriorities,
+	useDiagnosticSkillMap,
+	useLearnerId,
 	useLearnerJourney,
 	useSkillGapReport,
 } from "@/features/learner/shared/hooks/use-learner-queries";
@@ -38,6 +50,7 @@ function formatRoleSubject(trackTitle: string): string {
 function resolveTabHeader(
 	tab: SkillTestResultsTab,
 	report: SkillGapReport,
+	prioritiesCount: number,
 ): { title: string; subtitle: string } {
 	switch (tab) {
 		case "skill-map":
@@ -49,9 +62,9 @@ function resolveTabHeader(
 			return {
 				title: "Recommended preparation priorities",
 				subtitle:
-					report.priorities.length >= 3
+					prioritiesCount >= 3
 						? "Start with the first topic, then work through the next two at your own pace."
-						: report.priorities.length > 0
+						: prioritiesCount > 0
 							? "Start with the first topic and work through each priority at your own pace."
 							: "Complete questions across your track to receive ranked preparation priorities.",
 			};
@@ -66,14 +79,68 @@ function resolveTabHeader(
 export default function SkillGapReportView() {
 	const router = useRouter();
 	const searchParams = useSearchParams();
+	const queryClient = useQueryClient();
+	const learnerId = useLearnerId();
 	const journey = useLearnerJourney();
-	const submitted = journey.data?.diagnostic.status === "submitted";
-	const report = useSkillGapReport(submitted);
+	const enrollmentId =
+		journey.data?.enrollment?.id ?? journey.data?.enrollmentId ?? null;
+
+	const diagnostic = journey.data?.diagnostic;
+	const isProcessing =
+		journey.data?.stage === "diagnostic_processing" ||
+		diagnostic?.lifecycleStatus === "processing";
+	const isFailed =
+		journey.data?.stage === "diagnostic_failed" ||
+		diagnostic?.lifecycleStatus === "failed";
+	const isCompleted =
+		!isProcessing &&
+		!isFailed &&
+		(diagnostic?.lifecycleStatus === "completed" ||
+			(diagnostic?.status === "submitted" &&
+				diagnostic.analysisStatus === "completed"));
+	const submitted = isProcessing || isFailed || isCompleted;
 
 	const queryTab = parseTab(searchParams.get("tab"));
 	const [activeTab, setActiveTab] = useState<SkillTestResultsTab>(
 		queryTab ?? "report",
 	);
+
+	const retryMutation = useRetryDiagnosticAnalysis();
+	const analysisStatusQuery = useDiagnosticAnalysisStatus(enrollmentId, {
+		enabled: Boolean(enrollmentId && (isProcessing || isFailed)),
+		poll: Boolean(enrollmentId && isProcessing && !retryMutation.isPending),
+		pollIntervalMs: 2000,
+	});
+
+	const report = useSkillGapReport(
+		enrollmentId,
+		Boolean(enrollmentId && isCompleted),
+	);
+	const skillMapQuery = useDiagnosticSkillMap(
+		enrollmentId,
+		Boolean(enrollmentId && isCompleted && activeTab === "skill-map"),
+	);
+	const prioritiesQuery = useDiagnosticPriorities(
+		enrollmentId,
+		Boolean(enrollmentId && isCompleted && activeTab === "priorities"),
+	);
+
+	useEffect(() => {
+		if (
+			(isProcessing || isFailed) &&
+			analysisStatusQuery.data?.analysisStatus === "completed"
+		) {
+			void queryClient.invalidateQueries({
+				queryKey: learnerKeys.all(learnerId),
+			});
+		}
+	}, [
+		analysisStatusQuery.data?.analysisStatus,
+		isFailed,
+		isProcessing,
+		learnerId,
+		queryClient,
+	]);
 
 	// Sync tab with URL query param or legacy `#priorities` hash links
 	useEffect(() => {
@@ -98,17 +165,67 @@ export default function SkillGapReportView() {
 		router.replace(href, { scroll: false });
 	};
 
-	if (journey.isPending || (submitted && report.isPending)) {
+	if (journey.isPending || (isCompleted && report.isPending)) {
 		return <LoadingState label="Loading your Skill Test results" />;
 	}
 	if (journey.isError) return <ErrorState onRetry={() => journey.refetch()} />;
-	if (!submitted) return <ClientRedirect to={LEARNER_ROUTES.diagnose} />;
+	if (!enrollmentId || !submitted) {
+		return <ClientRedirect to={LEARNER_ROUTES.diagnose} />;
+	}
+
+	if (isProcessing || isFailed) {
+		const liveStatus = analysisStatusQuery.data;
+		const effectiveStatus =
+			!retryMutation.isPending &&
+			(liveStatus?.analysisStatus === "failed" ||
+				(isFailed && liveStatus?.analysisStatus !== "processing"))
+				? "failed"
+				: "processing";
+		return (
+			<AssessmentAnalysisScreen
+				embedded
+				assessmentTitle={
+					journey.data.careerTrack?.title
+						? `${journey.data.careerTrack.title} Skill Test`
+						: "Skill Test"
+				}
+				trackTitle={journey.data.careerTrack?.title ?? ""}
+				answeredCount={
+					liveStatus?.answeredCount ?? diagnostic?.answeredCount ?? 0
+				}
+				activeStep={resolveAnalysisStepIndex(
+					liveStatus?.analysisStage ?? diagnostic?.analysisStage,
+					liveStatus?.analysisStatus ?? diagnostic?.analysisStatus,
+				)}
+				status={effectiveStatus}
+				errorMessage={liveStatus?.error?.message ?? null}
+				isRetrying={retryMutation.isPending}
+				onRetry={() => {
+					retryMutation.mutate(enrollmentId, {
+						onSuccess: () => {
+							toast.success("Diagnostic analysis completed.");
+							void queryClient.invalidateQueries({
+								queryKey: learnerKeys.all(learnerId),
+							});
+						},
+						onError: (err) => {
+							toast.error(getErrorMessage(err));
+							void analysisStatusQuery.refetch();
+						},
+					});
+				}}
+			/>
+		);
+	}
+
 	if (report.isError || !report.data) {
 		return <ErrorState onRetry={() => report.refetch()} />;
 	}
 
 	const data = report.data;
-	const header = resolveTabHeader(activeTab, data);
+	const prioritiesCount =
+		prioritiesQuery.data?.priorities.length ?? data.priorities.length;
+	const header = resolveTabHeader(activeTab, data, prioritiesCount);
 
 	return (
 		<article className="mx-auto flex w-full max-w-5xl flex-col gap-7 py-2 sm:py-4">
@@ -163,14 +280,31 @@ export default function SkillGapReportView() {
 				</TabsContent>
 
 				<TabsContent value="skill-map">
-					<InitialSkillMapTab report={data} onNavigateTab={handleTabChange} />
+					{skillMapQuery.isPending ? (
+						<LoadingState label="Loading your Initial Skill Map" />
+					) : skillMapQuery.isError ? (
+						<ErrorState onRetry={() => skillMapQuery.refetch()} />
+					) : (
+						<InitialSkillMapTab
+							report={data}
+							skillMap={skillMapQuery.data}
+							onNavigateTab={handleTabChange}
+						/>
+					)}
 				</TabsContent>
 
 				<TabsContent value="priorities">
-					<PreparationPrioritiesTab
-						report={data}
-						onNavigateTab={handleTabChange}
-					/>
+					{prioritiesQuery.isPending ? (
+						<LoadingState label="Loading your preparation priorities" />
+					) : prioritiesQuery.isError ? (
+						<ErrorState onRetry={() => prioritiesQuery.refetch()} />
+					) : (
+						<PreparationPrioritiesTab
+							report={data}
+							prioritiesData={prioritiesQuery.data}
+							onNavigateTab={handleTabChange}
+						/>
+					)}
 				</TabsContent>
 			</Tabs>
 		</article>

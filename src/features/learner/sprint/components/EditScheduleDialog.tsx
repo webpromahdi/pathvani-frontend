@@ -84,27 +84,34 @@ export default function EditScheduleDialog({
 
 		updateSchedule.mutate(
 			{
-				weeklyStudyDays: draft.preferredStudyDays.length,
-				preferredStudyDays: draft.preferredStudyDays,
-				dailyMinutes: validation.resolvedDailyMinutes,
-				dailyMinuteOverrides: validation.resolvedOverrides,
-				preferredPace: draft.preferredPace,
-				preparationGoal: draft.preparationGoal,
-				upcomingInterviewDate:
-					draft.preparationGoal === "upcoming_interview" &&
-					draft.upcomingInterviewDate.trim()
-						? draft.upcomingInterviewDate.trim()
-						: null,
-				applyToCurrentWeek: scope === "rest_of_week",
-				applyToNextWeek: scope === "next_week",
+				enrollmentId: sprint.enrollmentId,
+				input: {
+					weeklyStudyDays: draft.preferredStudyDays.length,
+					preferredStudyDays: draft.preferredStudyDays,
+					dailyMinutes: validation.resolvedDailyMinutes,
+					dailyMinuteOverrides: validation.resolvedOverrides,
+					preferredPace: draft.preferredPace,
+					preparationGoal: draft.preparationGoal,
+					upcomingInterviewDate:
+						draft.preparationGoal === "upcoming_interview" &&
+						draft.upcomingInterviewDate.trim()
+							? draft.upcomingInterviewDate.trim()
+							: null,
+					applyToCurrentWeek: scope === "rest_of_week",
+					applyToNextWeek: scope === "next_week",
+				},
 			},
 			{
 				onSuccess: (result) => {
 					if (result.conflicts.length > 0) {
 						toast.info(
-							"Schedule updated. Confirmed interview appointments were kept at their original times.",
+							result.conflicts[0]?.message ||
+								"Schedule updated. Confirmed interview appointments were kept at their original times.",
 						);
-					} else if (scope === "next_week") {
+					} else if (
+						result.scopeApplied === "next_week" ||
+						scope === "next_week"
+					) {
 						toast.success(
 							"Next week's schedule updated. This week's plan remains unchanged.",
 						);

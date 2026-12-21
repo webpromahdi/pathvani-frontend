@@ -1,6 +1,7 @@
 "use client";
 
 import {
+	AlertTriangleIcon,
 	ArrowRightIcon,
 	CheckIcon,
 	CompassIcon,
@@ -8,10 +9,16 @@ import {
 	InfoIcon,
 	LayersIcon,
 	Loader2Icon,
+	type LucideIcon,
 	NetworkIcon,
+	RefreshCwIcon,
 } from "lucide-react";
-import type { CareerTrack } from "@/api/contracts/career-track";
-import type { LearnerJourney } from "@/api/contracts/learner/learner";
+import { toast } from "sonner";
+import type {
+	CareerTrackOverview,
+	OverviewExpectedOutcomeItem,
+} from "@/api/contracts/learner/learner";
+import { getErrorMessage } from "@/api/errors";
 import AppLink from "@/components/shared/AppLink";
 import { ErrorState, LoadingState } from "@/components/shared/QueryState";
 import { Button } from "@/components/ui/button";
@@ -19,13 +26,12 @@ import { LEARNER_ROUTES } from "@/config/routes";
 import AssessmentAreaGrid from "@/features/career-tracks/components/AssessmentAreaGrid";
 import SkillTestCompletedSection from "@/features/career-tracks/components/SkillTestCompletedSection";
 import TrackIcon from "@/features/career-tracks/components/TrackIcon";
-import { useCareerTrack } from "@/features/career-tracks/hooks/use-career-tracks";
 import CareerTrackOnboardingFlow from "@/features/learner/onboarding/components/CareerTrackOnboardingFlow";
+import { useRetryDiagnosticAnalysis } from "@/features/learner/shared/hooks/use-learner-mutations";
 import {
+	useCareerTrackOverview,
 	useLearnerJourney,
-	useSkillGapReport,
 } from "@/features/learner/shared/hooks/use-learner-queries";
-import { hasActivePaidPass, hasCompletedOnboarding } from "@/lib/learner-stage";
 
 interface PreTestCardConfig {
 	eyebrow: string;
@@ -35,118 +41,138 @@ interface PreTestCardConfig {
 	meta: string;
 	ctaLabel: string;
 	ctaHref: string;
+	ctaDisabled: boolean;
 }
 
-function resolvePreTestCard(
-	journey: LearnerJourney,
-	track: CareerTrack,
-): PreTestCardConfig {
-	if (journey.stage === "diagnostic_in_progress") {
+const OUTCOME_ICONS: Record<OverviewExpectedOutcomeItem["id"], LucideIcon> = {
+	"skill-gap-report": FileChartColumnIcon,
+	"initial-skill-map": NetworkIcon,
+	"topics-to-practice": LayersIcon,
+};
+
+function resolvePreTestCard(overview: CareerTrackOverview): PreTestCardConfig {
+	const { diagnostic, careerTrack, entitlement, recommendedAction } = overview;
+
+	if (
+		!entitlement.eligibleForFreeDiagnostic &&
+		entitlement.reasonCode === "FREE_QUOTA_USED_ON_OTHER_TRACK"
+	) {
 		return {
 			eyebrow: "Free Skill Test",
-			statusLabel: "In progress",
-			title: track.assessmentHeadline,
-			description: `You have answered ${journey.diagnostic.answeredCount} of ${journey.diagnostic.totalQuestions} questions${journey.diagnostic.flaggedCount > 0 ? ` (${journey.diagnostic.flaggedCount} flagged)` : ""}. Pick up right where you left off.`,
+			statusLabel: recommendedAction.statusLabel || "Free diagnostic used",
+			title: careerTrack.assessmentHeadline,
+			description:
+				"You have already used your one free diagnostic assessment on another Career Track.",
+			meta: "1 free diagnostic attempt per learner account",
+			ctaLabel: recommendedAction.ctaLabel || "Free Diagnostic Used",
+			ctaHref: LEARNER_ROUTES.diagnose,
+			ctaDisabled: true,
+		};
+	}
+
+	if (overview.stage === "diagnostic_in_progress") {
+		return {
+			eyebrow: "Free Skill Test",
+			statusLabel: recommendedAction.statusLabel || "In progress",
+			title: careerTrack.assessmentHeadline,
+			description: `You have answered ${diagnostic.answeredCount} of ${diagnostic.totalQuestions} questions${diagnostic.flaggedCount > 0 ? ` (${diagnostic.flaggedCount} flagged)` : ""}. Pick up right where you left off.`,
 			meta: "One free attempt · Draft saved",
-			ctaLabel: "Resume Skill Test",
+			ctaLabel: recommendedAction.ctaLabel || "Resume Skill Test",
 			ctaHref: LEARNER_ROUTES.assessment,
+			ctaDisabled: !recommendedAction.enabled,
 		};
 	}
 
 	return {
 		eyebrow: "Free Skill Test",
-		statusLabel: "Not started",
-		title: track.assessmentHeadline,
+		statusLabel: recommendedAction.statusLabel || "Ready to start",
+		title: careerTrack.assessmentHeadline,
 		description: "Find out what you know and where to focus your practice.",
-		meta: "One free attempt",
-		ctaLabel: "Start Skill Test",
+		meta: `${entitlement.totalFreeAttemptsAllowed} free attempt`,
+		ctaLabel: recommendedAction.ctaLabel || "Start Skill Test",
 		ctaHref: LEARNER_ROUTES.diagnose,
+		ctaDisabled: !recommendedAction.enabled,
 	};
 }
-
-const DELIVERABLES = [
-	{
-		id: "skill-gap-report",
-		label: "Skill-Gap Report",
-		icon: FileChartColumnIcon,
-	},
-	{
-		id: "initial-skill-map",
-		label: "Initial Skill Map",
-		icon: NetworkIcon,
-	},
-	{
-		id: "topics-to-practice",
-		label: "Topics to practice first",
-		icon: LayersIcon,
-	},
-] as const;
 
 export default function MyCareerTrackView() {
 	const journey = useLearnerJourney();
 	const enrollment = journey.data?.enrollment ?? null;
-	const onboardingDone = hasCompletedOnboarding(enrollment);
-	const slug = onboardingDone ? (enrollment?.careerTrackSlug ?? "") : "";
-	const track = useCareerTrack(slug);
+	const enrollmentId = enrollment?.id ?? journey.data?.enrollmentId ?? null;
+	const overviewQuery = useCareerTrackOverview(
+		enrollmentId,
+		Boolean(enrollmentId),
+	);
+	const retryAnalysis = useRetryDiagnosticAnalysis();
 
-	const diagnostic = journey.data?.diagnostic;
-	const isAnalysisComplete =
-		onboardingDone &&
-		diagnostic?.status === "submitted" &&
-		diagnostic.analysisStatus === "completed";
-	const isDiagnosticProcessing =
-		onboardingDone &&
-		diagnostic?.status === "submitted" &&
-		diagnostic.analysisStatus !== "completed";
-
-	const report = useSkillGapReport(isAnalysisComplete);
-
-	if (
-		journey.isPending ||
-		(onboardingDone && slug && track.isPending) ||
-		(isAnalysisComplete && report.isPending)
-	) {
+	if (journey.isPending || (enrollmentId && overviewQuery.isPending)) {
 		return <LoadingState />;
 	}
 	if (journey.isError) {
 		return <ErrorState onRetry={() => journey.refetch()} />;
 	}
-
-	if (!onboardingDone || !enrollment) {
+	if (!enrollment || !enrollmentId) {
 		return <CareerTrackOnboardingFlow journey={journey.data} />;
 	}
-
-	if (track.isError || !track.data) {
-		return <ErrorState onRetry={() => track.refetch()} />;
+	if (overviewQuery.isError || !overviewQuery.data) {
+		return <ErrorState onRetry={() => overviewQuery.refetch()} />;
 	}
 
-	if (isAnalysisComplete && (report.isError || !report.data)) {
-		return <ErrorState onRetry={() => report.refetch()} />;
+	const overview = overviewQuery.data;
+
+	if (!overview.onboarding.onboardingCompleted) {
+		return (
+			<CareerTrackOnboardingFlow
+				journey={{
+					...journey.data,
+					onboarding: overview.onboarding,
+				}}
+				enrollmentOverride={enrollment}
+			/>
+		);
 	}
 
-	const data = track.data;
+	const isAnalysisComplete =
+		overview.diagnostic.lifecycleStatus === "completed" ||
+		overview.diagnostic.analysisStatus === "completed";
+	const isDiagnosticProcessing =
+		overview.stage === "diagnostic_processing" ||
+		overview.diagnostic.lifecycleStatus === "processing";
+	const isDiagnosticFailed =
+		overview.stage === "diagnostic_failed" ||
+		overview.diagnostic.lifecycleStatus === "failed";
+
 	const completionIndicators = [
-		enrollment.onboarding.profileCompletedAt ? "Profile complete" : null,
-		enrollment.onboarding.cvUploadedAt ? "CV uploaded" : null,
+		overview.onboarding.profileComplete ? "Profile complete" : null,
+		overview.onboarding.cvUploaded ? "CV uploaded" : null,
 		isAnalysisComplete ? "Skill Test completed" : null,
 	].filter((label): label is string => Boolean(label));
 
-	const activePass =
-		journey.data.subscription?.hasActivePaidPass ??
-		hasActivePaidPass(enrollment);
-	const upgradeHref = LEARNER_ROUTES.subscription;
+	const handleRetryAnalysis = () => {
+		retryAnalysis.mutate(enrollmentId, {
+			onSuccess: () => {
+				toast.success("Diagnostic analysis completed.");
+				void overviewQuery.refetch();
+			},
+			onError: (err) => toast.error(getErrorMessage(err)),
+		});
+	};
 
 	return (
 		<div className="mx-auto flex w-full max-w-5xl flex-col gap-8 py-2 sm:py-4">
 			<header className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
 				<div className="flex items-center gap-4">
-					<TrackIcon icon={data.icon} size="md" variant="clean" />
+					<TrackIcon
+						icon={overview.careerTrack.icon}
+						size="md"
+						variant="clean"
+					/>
 					<div className="min-w-0">
 						<h1 className="truncate text-2xl font-bold tracking-tight text-foreground sm:text-[1.75rem]">
-							{data.title}
+							{overview.careerTrack.title}
 						</h1>
 						<p className="mt-0.5 text-sm text-muted-foreground">
-							{data.category}
+							{overview.careerTrack.category}
 						</p>
 					</div>
 				</div>
@@ -172,13 +198,69 @@ export default function MyCareerTrackView() {
 				) : null}
 			</header>
 
-			{isAnalysisComplete && report.data ? (
+			{isAnalysisComplete && overview.diagnosticSummary ? (
 				<SkillTestCompletedSection
-					report={report.data}
-					track={data}
-					showUpgradeCta={!activePass}
-					upgradeHref={upgradeHref}
+					diagnosticSummary={overview.diagnosticSummary}
+					nextPreparationAction={overview.nextPreparationAction}
 				/>
+			) : isDiagnosticFailed ? (
+				<section
+					role="alert"
+					aria-labelledby="skill-test-failed-heading"
+					className="flex flex-col gap-5 border border-destructive/35 bg-destructive/5 p-6 sm:px-8 sm:py-7 lg:flex-row lg:items-center lg:justify-between"
+				>
+					<div className="flex items-start gap-4">
+						<AlertTriangleIcon
+							className="mt-1 size-5 shrink-0 text-destructive"
+							aria-hidden="true"
+						/>
+						<div className="flex flex-col gap-1.5">
+							<p className="font-mono text-xs font-semibold tracking-[0.14em] text-destructive uppercase">
+								Free Skill Test · Analysis failed
+							</p>
+							<h2
+								id="skill-test-failed-heading"
+								className="text-xl font-bold tracking-tight text-foreground sm:text-2xl"
+							>
+								{overview.nextPreparationAction?.heading ??
+									"Finish analyzing your Skill Test"}
+							</h2>
+							<p className="text-sm/relaxed text-muted-foreground sm:text-[15px]">
+								{overview.nextPreparationAction?.description ??
+									"Your answers are saved, but analysis could not complete. Retry analysis to generate your Skill-Gap Report."}
+							</p>
+						</div>
+					</div>
+
+					<div className="flex shrink-0 flex-wrap items-center gap-3">
+						<Button
+							type="button"
+							size="xl"
+							className="w-full sm:w-auto sm:px-6"
+							disabled={retryAnalysis.isPending}
+							onClick={handleRetryAnalysis}
+						>
+							{retryAnalysis.isPending ? (
+								<Loader2Icon
+									data-icon="inline-start"
+									className="animate-spin"
+									aria-hidden="true"
+								/>
+							) : (
+								<RefreshCwIcon data-icon="inline-start" aria-hidden="true" />
+							)}
+							{retryAnalysis.isPending ? "Retrying…" : "Retry Analysis"}
+						</Button>
+						<Button
+							asChild
+							variant="outline"
+							size="xl"
+							className="w-full sm:w-auto"
+						>
+							<AppLink href={LEARNER_ROUTES.report}>View details</AppLink>
+						</Button>
+					</div>
+				</section>
 			) : isDiagnosticProcessing ? (
 				<section
 					role="status"
@@ -202,28 +284,36 @@ export default function MyCareerTrackView() {
 								Analyzing your Skill Test answers
 							</h2>
 							<p className="text-sm/relaxed text-muted-foreground sm:text-[15px]">
-								Your {journey.data.diagnostic.answeredCount} of{" "}
-								{journey.data.diagnostic.totalQuestions} submitted answers are
-								being reviewed. Your Skill-Gap Report, Initial Skill Map, and
+								Your {overview.diagnostic.answeredCount} of{" "}
+								{overview.diagnostic.totalQuestions} submitted answers are being
+								reviewed. Your Skill-Gap Report, Initial Skill Map, and
 								Preparation Priorities will appear here as soon as analysis
 								finishes.
 							</p>
 						</div>
 					</div>
 
-					<Button
-						type="button"
-						variant="outline"
-						size="xl"
-						className="w-full shrink-0 sm:w-auto"
-						onClick={() => journey.refetch()}
-					>
-						Check status
-					</Button>
+					<div className="flex shrink-0 flex-wrap items-center gap-3">
+						<Button asChild size="xl" className="w-full sm:w-auto sm:px-6">
+							<AppLink href={LEARNER_ROUTES.report}>
+								View Analysis Status
+								<ArrowRightIcon data-icon="inline-end" aria-hidden="true" />
+							</AppLink>
+						</Button>
+						<Button
+							type="button"
+							variant="outline"
+							size="xl"
+							className="w-full sm:w-auto"
+							onClick={() => overviewQuery.refetch()}
+						>
+							Check status
+						</Button>
+					</div>
 				</section>
 			) : (
 				(() => {
-					const card = resolvePreTestCard(journey.data, data);
+					const card = resolvePreTestCard(overview);
 					return (
 						<>
 							<section
@@ -261,19 +351,33 @@ export default function MyCareerTrackView() {
 									</p>
 								</div>
 
-								<Button
-									asChild
-									size="xl"
-									className="w-full shrink-0 sm:w-auto sm:px-7"
-								>
-									<AppLink href={card.ctaHref}>
+								{card.ctaDisabled ? (
+									<Button
+										type="button"
+										size="xl"
+										disabled
+										className="w-full shrink-0 sm:w-auto sm:px-7"
+									>
 										{card.ctaLabel}
-										<ArrowRightIcon data-icon="inline-end" aria-hidden="true" />
-									</AppLink>
-								</Button>
+									</Button>
+								) : (
+									<Button
+										asChild
+										size="xl"
+										className="w-full shrink-0 sm:w-auto sm:px-7"
+									>
+										<AppLink href={card.ctaHref}>
+											{card.ctaLabel}
+											<ArrowRightIcon
+												data-icon="inline-end"
+												aria-hidden="true"
+											/>
+										</AppLink>
+									</Button>
+								)}
 							</section>
 
-							{data.assessmentAreas.length > 0 ? (
+							{overview.assessmentCoverage.length > 0 ? (
 								<section
 									aria-labelledby="test-covers-heading"
 									className="flex flex-col gap-4"
@@ -284,40 +388,43 @@ export default function MyCareerTrackView() {
 									>
 										What the test covers
 									</h2>
-									<AssessmentAreaGrid areas={data.assessmentAreas} />
+									<AssessmentAreaGrid areas={overview.assessmentCoverage} />
 								</section>
 							) : null}
 
-							<section
-								aria-labelledby="what-you-get-heading"
-								className="flex flex-col gap-4"
-							>
-								<h2
-									id="what-you-get-heading"
-									className="text-lg font-bold tracking-tight text-foreground sm:text-xl"
+							{overview.expectedOutcomes.length > 0 ? (
+								<section
+									aria-labelledby="what-you-get-heading"
+									className="flex flex-col gap-4"
 								>
-									What you&apos;ll get
-								</h2>
-								<ul className="grid gap-4 sm:grid-cols-3 sm:gap-0 sm:divide-x sm:divide-border">
-									{DELIVERABLES.map((item) => {
-										const Icon = item.icon;
-										return (
-											<li
-												key={item.id}
-												className="flex items-center gap-3.5 py-1.5 sm:px-6 sm:first:pl-0 sm:last:pr-0"
-											>
-												<Icon
-													className="size-6 shrink-0 stroke-[1.6] text-primary"
-													aria-hidden="true"
-												/>
-												<span className="text-sm font-medium text-foreground sm:text-[15px]">
-													{item.label}
-												</span>
-											</li>
-										);
-									})}
-								</ul>
-							</section>
+									<h2
+										id="what-you-get-heading"
+										className="text-lg font-bold tracking-tight text-foreground sm:text-xl"
+									>
+										What you&apos;ll get
+									</h2>
+									<ul className="grid gap-4 sm:grid-cols-3 sm:gap-0 sm:divide-x sm:divide-border">
+										{overview.expectedOutcomes.map((item) => {
+											const Icon =
+												OUTCOME_ICONS[item.id] ?? FileChartColumnIcon;
+											return (
+												<li
+													key={item.id}
+													className="flex items-center gap-3.5 py-1.5 sm:px-6 sm:first:pl-0 sm:last:pr-0"
+												>
+													<Icon
+														className="size-6 shrink-0 stroke-[1.6] text-primary"
+														aria-hidden="true"
+													/>
+													<span className="text-sm font-medium text-foreground sm:text-[15px]">
+														{item.label}
+													</span>
+												</li>
+											);
+										})}
+									</ul>
+								</section>
+							) : null}
 						</>
 					);
 				})()

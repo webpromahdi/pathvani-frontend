@@ -8,6 +8,7 @@ import type {
 	PlannedTaskItem,
 	SprintConfirmedAppointmentSummary,
 	SprintDayView,
+	SprintPreferencesDto,
 	SprintWeekResponse,
 } from "@/api/contracts/learner/sprint";
 import {
@@ -113,6 +114,37 @@ export interface SprintDraftValidation {
 	};
 	resolvedDailyMinutes: number;
 	resolvedOverrides: Partial<Record<number, number>>;
+}
+
+export function createScheduleDraftFromPreferences(
+	prefs: SprintPreferencesDto,
+): SprintScheduleDraft {
+	const sourceDays =
+		prefs.preferredStudyDays.length > 0
+			? prefs.preferredStudyDays
+			: [1, 2, 3, 4, 5];
+	const sourceMinutes = prefs.dailyMinutes;
+	const isPreset = (DAILY_MINUTE_PRESETS as readonly number[]).includes(
+		sourceMinutes,
+	);
+	const dayOverrideInputs: Partial<Record<number, string>> = {};
+	for (const day of sourceDays) {
+		const ov = prefs.dailyMinuteOverrides[day];
+		if (typeof ov === "number") {
+			dayOverrideInputs[day] = String(ov);
+		}
+	}
+
+	return {
+		preferredStudyDays: [...sourceDays].sort((a, b) => a - b),
+		dailyMinutes: sourceMinutes,
+		isCustomDailyMinutes: !isPreset,
+		customDailyMinutesText: isPreset ? "" : String(sourceMinutes),
+		dayOverrideInputs,
+		preferredPace: prefs.preferredPace,
+		preparationGoal: prefs.preparationGoal,
+		upcomingInterviewDate: prefs.upcomingInterviewDate ?? "",
+	};
 }
 
 export function createScheduleDraftFromSprint(

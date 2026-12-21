@@ -54,3 +54,19 @@ export function getFlaggedQuestionNumbers(
 
 export const countWords = (text: string) =>
 	text.trim().split(/\s+/).filter(Boolean).length;
+
+export function resolveAnalysisStepIndex(
+	analysisStage?: string | null,
+	analysisStatus?: string | null,
+): number {
+	if (analysisStatus === "completed" || analysisStage === "completed") {
+		return 3;
+	}
+	if (analysisStage === "building_skill_map") {
+		return 2;
+	}
+	if (analysisStage === "evaluating_responses") {
+		return 1;
+	}
+	return 0;
+}

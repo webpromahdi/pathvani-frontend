@@ -5,7 +5,10 @@ import { ErrorState, LoadingState } from "@/components/shared/QueryState";
 import { LEARNER_ROUTES } from "@/config/routes";
 import CareerTrackOnboardingFlow from "@/features/learner/onboarding/components/CareerTrackOnboardingFlow";
 import type { OnboardingStepId } from "@/features/learner/onboarding/steps";
-import { useLearnerJourney } from "@/features/learner/shared/hooks/use-learner-queries";
+import {
+	useActiveEnrollment,
+	useLearnerJourney,
+} from "@/features/learner/shared/hooks/use-learner-queries";
 
 const ROUTE_BY_STEP: Record<OnboardingStepId, string> = {
 	"career-track": LEARNER_ROUTES.onboardingTrack,
@@ -16,13 +19,24 @@ const ROUTE_BY_STEP: Record<OnboardingStepId, string> = {
 export default function OnboardingCareerTrackView() {
 	const router = useRouter();
 	const journey = useLearnerJourney();
+	const activeEnrollment = useActiveEnrollment();
 
-	if (journey.isPending) return <LoadingState />;
-	if (journey.isError) return <ErrorState onRetry={() => journey.refetch()} />;
+	if (journey.isPending || activeEnrollment.isLoading) return <LoadingState />;
+	if (journey.isError || activeEnrollment.isError) {
+		return (
+			<ErrorState
+				onRetry={() => {
+					if (journey.isError) void journey.refetch();
+					if (activeEnrollment.isError) void activeEnrollment.refetch();
+				}}
+			/>
+		);
+	}
 
 	return (
 		<CareerTrackOnboardingFlow
 			journey={journey.data}
+			enrollmentOverride={activeEnrollment.data}
 			forcedStep="career-track"
 			onNavigateStep={(step) => router.push(ROUTE_BY_STEP[step])}
 			onCompleted={() => router.push(LEARNER_ROUTES.careerTrack)}

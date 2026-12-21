@@ -5,7 +5,7 @@ import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 import type { Learner } from "@/api/contracts/learner/learner";
-import { getErrorMessage } from "@/api/errors";
+import { getErrorMessage, getFieldErrors } from "@/api/errors";
 import InitialsAvatar from "@/components/shared/InitialsAvatar";
 import SubmitButton from "@/components/shared/SubmitButton";
 import {
@@ -25,34 +25,79 @@ const schema = z.object({
 	phone: z
 		.string()
 		.trim()
-		.regex(/^[+\d\s-]{0,20}$/, "Use digits, spaces, + or - only.")
+		.refine(
+			(val) => val.length === 0 || /^\+?[0-9\s\-()]{7,32}$/.test(val),
+			"Enter a valid phone number (7–32 digits, spaces, +, -, or parentheses).",
+		)
 		.optional(),
-	city: z.string().trim().max(60, "Keep this under 60 characters.").optional(),
+	city: z
+		.string()
+		.trim()
+		.max(120, "Keep this under 120 characters.")
+		.optional(),
 });
 
 type Values = z.infer<typeof schema>;
 
 export default function ProfileSettingsForm({ learner }: { learner: Learner }) {
 	const update = useUpdateLearnerProfile();
+	const initialPhone = learner.personal.phone ?? "";
+	const initialCity = learner.personal.city ?? "";
+
 	const form = useForm<Values>({
 		resolver: zodResolver(schema),
 		defaultValues: {
 			fullName: learner.fullName,
-			phone: learner.personal.phone ?? "",
-			city: learner.personal.city ?? "",
+			phone: initialPhone,
+			city: initialCity,
 		},
 	});
 	const { errors, isDirty } = form.formState;
 
-	const onSubmit = form.handleSubmit((values) =>
-		update.mutate(values, {
-			onSuccess: () => {
-				form.reset(values);
+	const onSubmit = form.handleSubmit((values) => {
+		const trimmedPhone = (values.phone ?? "").trim();
+		const trimmedCity = (values.city ?? "").trim();
+		const payload: {
+			fullName: string;
+			phone?: string | null;
+			city: string;
+		} = {
+			fullName: values.fullName.trim(),
+			city: trimmedCity,
+		};
+
+		if (trimmedPhone.length > 0) {
+			payload.phone = trimmedPhone;
+		} else if (initialPhone.length > 0) {
+			payload.phone = null;
+		}
+
+		update.mutate(payload, {
+			onSuccess: (result) => {
+				form.reset({
+					fullName: result.user.fullName,
+					phone: result.user.phone ?? "",
+					city: trimmedCity,
+				});
 				toast.success("Profile updated.");
 			},
-			onError: (error) => toast.error(getErrorMessage(error)),
-		}),
-	);
+			onError: (error) => {
+				const fieldErrors = getFieldErrors(error);
+				if (fieldErrors.fullName) {
+					form.setError("fullName", { message: fieldErrors.fullName });
+				}
+				if (fieldErrors.phone) {
+					form.setError("phone", { message: fieldErrors.phone });
+				}
+				if (fieldErrors["profile.city"] || fieldErrors.city) {
+					form.setError("city", {
+						message: fieldErrors["profile.city"] ?? fieldErrors.city,
+					});
+				}
+				toast.error(getErrorMessage(error));
+			},
+		});
+	});
 
 	return (
 		<form
@@ -101,7 +146,7 @@ export default function ProfileSettingsForm({ learner }: { learner: Learner }) {
 					</FieldLabel>
 					<Input id="settings-email" value={learner.email} readOnly disabled />
 					<FieldDescription className="text-[13px]">
-						Your sign-in email can&apos;t be changed in this prototype.
+						Your sign-in email cannot be changed here.
 					</FieldDescription>
 				</Field>
 				<div className="grid gap-5 sm:grid-cols-2">
@@ -120,6 +165,7 @@ export default function ProfileSettingsForm({ learner }: { learner: Learner }) {
 							id="settings-phone"
 							type="tel"
 							autoComplete="tel"
+							aria-invalid={errors.phone ? true : undefined}
 							{...form.register("phone")}
 						/>
 						{errors.phone ? (
@@ -142,6 +188,7 @@ export default function ProfileSettingsForm({ learner }: { learner: Learner }) {
 						<Input
 							id="settings-city"
 							autoComplete="address-level2"
+							aria-invalid={errors.city ? true : undefined}
 							{...form.register("city")}
 						/>
 						{errors.city ? (

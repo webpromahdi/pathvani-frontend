@@ -9,7 +9,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { LEARNER_ROUTES, ROUTES } from "@/config/routes";
 import { useDiagnosticHref } from "@/features/auth/hooks/use-diagnostic-href";
 import { useSession } from "@/features/auth/hooks/use-session";
-import { useLearnerJourney } from "@/features/learner/shared/hooks/use-learner-queries";
+import {
+	useActiveEnrollment,
+	useLearnerJourney,
+} from "@/features/learner/shared/hooks/use-learner-queries";
 import PlanCard from "@/features/pricing/components/PlanCard";
 import PlanComparisonTable from "@/features/pricing/components/PlanComparisonTable";
 import PricingFaqSection from "@/features/pricing/components/PricingFaqSection";
@@ -24,9 +27,10 @@ export default function PricingView() {
 	const { user } = useSession();
 	const isLearner = user?.role === "learner";
 	const journey = useLearnerJourney(isLearner);
+	const activeEnrollment = useActiveEnrollment(isLearner);
 	const diagnosticHref = useDiagnosticHref();
 
-	const enrollment = journey.data?.enrollment ?? null;
+	const enrollment = activeEnrollment.data ?? journey.data?.enrollment ?? null;
 	const activePaid = journey.data?.subscription?.hasActivePaidPass ?? false;
 	const expiredPaid = journey.data?.subscription?.isPassExpired ?? false;
 

@@ -1,6 +1,11 @@
 "use client";
 
-import { ArrowRightIcon, ReceiptTextIcon } from "lucide-react";
+import {
+	ArrowRightIcon,
+	ChevronLeftIcon,
+	ChevronRightIcon,
+	ReceiptTextIcon,
+} from "lucide-react";
 import { useState } from "react";
 import AppLink from "@/components/shared/AppLink";
 import { ErrorState, LoadingState } from "@/components/shared/QueryState";
@@ -17,10 +22,23 @@ import {
 import { formatIsoTimestampInDhaka } from "@/lib/dhaka-date";
 import { formatCurrency } from "@/lib/format";
 
+const PAGE_LIMIT = 20;
+
 export default function PaymentHistoryView() {
-	const payments = useMyPayments();
+	const [page, setPage] = useState(1);
+	const payments = useMyPayments({ page, limit: PAGE_LIMIT });
 	const [selectedPaymentId, setSelectedPaymentId] = useState<string | null>(
 		null,
+	);
+
+	const totalPages = payments.data
+		? Math.max(
+				1,
+				Math.ceil(payments.data.meta.total / payments.data.meta.limit),
+			)
+		: 1;
+	const hasPagination = Boolean(
+		payments.data && payments.data.meta.total > payments.data.meta.limit,
 	);
 
 	return (
@@ -123,6 +141,7 @@ export default function PaymentHistoryView() {
 													<PaymentStatusBadge
 														status={tx.status}
 														cancelledByUser={tx.cancelledByUser}
+														riskReviewRequired={tx.riskReviewRequired}
 													/>
 													{tx.refundRequest ? (
 														<span className="font-mono text-[10px] text-warning">
@@ -168,6 +187,7 @@ export default function PaymentHistoryView() {
 										<PaymentStatusBadge
 											status={tx.status}
 											cancelledByUser={tx.cancelledByUser}
+											riskReviewRequired={tx.riskReviewRequired}
 										/>
 									</div>
 
@@ -202,10 +222,45 @@ export default function PaymentHistoryView() {
 						})}
 					</ul>
 
+					{hasPagination ? (
+						<div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+							<p className="font-mono text-xs text-muted-foreground">
+								Page {payments.data.meta.page} of {totalPages} (
+								{payments.data.meta.total} total)
+							</p>
+							<div className="flex items-center gap-2">
+								<Button
+									type="button"
+									variant="outline"
+									size="sm"
+									disabled={page <= 1}
+									onClick={() => setPage((prev) => Math.max(1, prev - 1))}
+								>
+									<ChevronLeftIcon
+										data-icon="inline-start"
+										aria-hidden="true"
+									/>
+									Previous
+								</Button>
+								<Button
+									type="button"
+									variant="outline"
+									size="sm"
+									disabled={page >= totalPages}
+									onClick={() =>
+										setPage((prev) => Math.min(totalPages, prev + 1))
+									}
+								>
+									Next
+									<ChevronRightIcon data-icon="inline-end" aria-hidden="true" />
+								</Button>
+							</div>
+						</div>
+					) : null}
+
 					<p className="text-xs text-muted-foreground">
-						Prices shown are illustrative prototype values in BDT. Select any
-						transaction to inspect verification details or submit an eligible
-						refund request.
+						Select any transaction to inspect verification details, receipt
+						dates, or submit an eligible refund request.
 					</p>
 				</div>
 			)}

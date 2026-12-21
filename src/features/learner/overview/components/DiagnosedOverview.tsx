@@ -33,7 +33,8 @@ export default function DiagnosedOverview({
 }: {
 	journey: LearnerJourney;
 }) {
-	const report = useSkillGapReport(true);
+	const enrollmentId = journey.enrollment?.id ?? journey.enrollmentId ?? null;
+	const report = useSkillGapReport(enrollmentId, Boolean(enrollmentId));
 	if (report.isPending) return <LoadingState />;
 	if (report.isError || !report.data) {
 		return <ErrorState onRetry={() => report.refetch()} />;

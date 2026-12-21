@@ -1,13 +1,19 @@
-import type { DiagnosticAttempt } from "@/api/contracts/learner/diagnostic";
+import type {
+	DiagnosticAnalysisStatus,
+	DiagnosticAttempt,
+} from "@/api/contracts/learner/diagnostic";
 import type { Enrollment } from "@/api/contracts/learner/enrollment";
-import type { LearnerStage } from "@/api/contracts/learner/learner";
+import type {
+	LearnerStage,
+	OverviewOnboardingSummary,
+} from "@/api/contracts/learner/learner";
 import { LEARNER_ROUTES } from "@/config/routes";
 
 export function hasActivePaidPass(
 	enrollment: Enrollment | null,
 	now?: Date,
 ): boolean {
-	if (!enrollment || enrollment.accessTier !== "paid_pass") return false;
+	if (enrollment?.accessTier !== "paid_pass") return false;
 	if (enrollment.status === "expired") return false;
 	if (!enrollment.passExpiresAt) return false;
 	const referenceMs = (now ?? new Date()).getTime();
@@ -18,7 +24,7 @@ export function isPassExpired(
 	enrollment: Enrollment | null,
 	now?: Date,
 ): boolean {
-	if (!enrollment || enrollment.accessTier !== "paid_pass") return false;
+	if (enrollment?.accessTier !== "paid_pass") return false;
 	if (enrollment.status === "expired") return true;
 	if (!enrollment.passExpiresAt) return true;
 	const referenceMs = (now ?? new Date()).getTime();
@@ -31,18 +37,26 @@ export function deriveLearnerStage(
 	attempt: DiagnosticAttempt | null,
 	hasGeneratedSprint = true,
 	now?: Date,
+	analysisStatus?: DiagnosticAnalysisStatus | null,
 ): LearnerStage {
-	if (attempt?.status === "submitted") {
+	if (analysisStatus === "processing") return "diagnostic_processing";
+	if (analysisStatus === "failed") return "diagnostic_failed";
+
+	if (attempt?.status === "submitted" || attempt?.status === "evaluated") {
 		if (enrollment?.accessTier === "paid_pass") {
 			if (isPassExpired(enrollment, now)) return "paid_expired";
 			return hasGeneratedSprint ? "paid_active" : "paid_new";
 		}
 		return "diagnosed";
 	}
-	if (attempt?.status === "draft") return "diagnostic_in_progress";
+	if (attempt?.status === "draft" || attempt?.status === "in_progress") {
+		return "diagnostic_in_progress";
+	}
 	if (!enrollment) return "select_track";
 	if (!enrollment.onboarding.profileCompletedAt) return "profile";
-	if (!enrollment.onboarding.cvUploadedAt) return "cv";
+	if (!enrollment.onboarding.cvUploadedAt || enrollment.cv?.isExpired) {
+		return "cv";
+	}
 	return "diagnostic_ready";
 }
 
@@ -62,10 +76,17 @@ export function getOnboardingRoute(stage: LearnerStage) {
 	return LEARNER_ROUTES.onboardingTrack;
 }
 
-export function hasCompletedOnboarding(enrollment: Enrollment | null) {
+export function hasCompletedOnboarding(
+	enrollment: Enrollment | null,
+	onboarding?: OverviewOnboardingSummary | null,
+) {
+	if (onboarding) {
+		return onboarding.onboardingCompleted;
+	}
 	return Boolean(
 		enrollment?.onboarding.careerTrackSelectedAt &&
 			enrollment.onboarding.profileCompletedAt &&
-			enrollment.onboarding.cvUploadedAt,
+			enrollment.onboarding.cvUploadedAt &&
+			!enrollment.cv?.isExpired,
 	);
 }
