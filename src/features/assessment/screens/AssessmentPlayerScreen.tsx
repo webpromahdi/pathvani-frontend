@@ -281,11 +281,12 @@ function AssessmentPlayer({
 			if (versionConflictRef.current) {
 				return Promise.resolve();
 			}
+			// Increment synchronously so reviewQuery waits for this save before fetching.
+			if (mountedRef.current) {
+				setInFlightSaves((count) => count + 1);
+			}
 			const task = saveQueueRef.current.then(async () => {
 				if (versionConflictRef.current) return;
-				if (mountedRef.current) {
-					setInFlightSaves((count) => count + 1);
-				}
 				try {
 					const saved = await saveDraftAsync({
 						enrollmentId,
@@ -347,6 +348,12 @@ function AssessmentPlayer({
 		player.reviewing && inFlightSaves === 0 && !versionConflict,
 	);
 
+	useEffect(() => {
+		if (player.reviewing || player.index >= 0) {
+			window.scrollTo({ top: 0, behavior: "instant" });
+		}
+	}, [player.reviewing, player.index]);
+
 	const handleReloadAfterConflict = async () => {
 		setIsReloadingSession(true);
 		try {
@@ -372,19 +379,16 @@ function AssessmentPlayer({
 		}
 	};
 
-	const total = reviewQuery.data?.totalQuestions ?? assessment.questions.length;
-	const answered =
-		player.reviewing && reviewQuery.data
-			? reviewQuery.data.answeredCount
-			: countAnswered(assessment.questions, player.responses);
-	const unansweredNumbers =
-		player.reviewing && reviewQuery.data
-			? reviewQuery.data.unansweredQuestionNumbers
-			: getUnansweredQuestionNumbers(assessment.questions, player.responses);
-	const flaggedNumbers =
-		player.reviewing && reviewQuery.data
-			? reviewQuery.data.flaggedQuestionNumbers
-			: getFlaggedQuestionNumbers(assessment.questions, player.flaggedIds);
+	const total = assessment.questions.length;
+	const answered = countAnswered(assessment.questions, player.responses);
+	const unansweredNumbers = getUnansweredQuestionNumbers(
+		assessment.questions,
+		player.responses,
+	);
+	const flaggedNumbers = getFlaggedQuestionNumbers(
+		assessment.questions,
+		player.flaggedIds,
+	);
 	const isSaving = inFlightSaves > 0 || player.hasPendingSave;
 
 	const [isExiting, setIsExiting] = useState(false);
@@ -414,7 +418,6 @@ function AssessmentPlayer({
 			snapshot.responses,
 		);
 		setSubmitError(null);
-		setConfirmOpen(false);
 
 		try {
 			const result = await submit.mutateAsync({
@@ -427,6 +430,7 @@ function AssessmentPlayer({
 				},
 			});
 			if (!mountedRef.current) return;
+			setConfirmOpen(false);
 
 			if (result.analysisStatus === "completed" && result.reportAvailable) {
 				router.replace(LEARNER_ROUTES.report);
@@ -439,8 +443,10 @@ function AssessmentPlayer({
 			const code = getErrorCode(error);
 			if (
 				code === "DIAGNOSTIC_ANALYSIS_FAILED" ||
-				code === "ANALYSIS_FAILED_USE_RETRY"
+				code === "ANALYSIS_FAILED_USE_RETRY" ||
+				code === "AI_OUTPUT_VALIDATION_FAILED"
 			) {
+				setConfirmOpen(false);
 				onEnterAnalysis(answeredCount, getErrorMessage(error));
 				return;
 			}

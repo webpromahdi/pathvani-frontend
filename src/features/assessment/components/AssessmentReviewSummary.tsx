@@ -33,34 +33,27 @@ export default function AssessmentReviewSummary({
 	isSyncingReview = false,
 	onEdit,
 }: AssessmentReviewSummaryProps) {
-	const answered =
-		reviewSummary?.answeredCount ?? countAnswered(questions, responses);
-	const totalQuestions = reviewSummary?.totalQuestions ?? questions.length;
-	const unanswered =
-		reviewSummary?.unansweredCount ?? totalQuestions - answered;
 	const flaggedSet = new Set(flaggedIds);
-	const flaggedCount =
-		reviewSummary?.flaggedCount ??
-		questions.filter((q) => flaggedSet.has(q.id)).length;
+	const answered = countAnswered(questions, responses);
+	const totalQuestions = questions.length;
+	const unanswered = totalQuestions - answered;
+	const flaggedCount = questions.filter((q) => flaggedSet.has(q.id)).length;
 
-	const rows =
-		reviewSummary && reviewSummary.questions.length > 0
-			? reviewSummary.questions.map((item, idx) => ({
-					key: item.questionId,
-					questionNumber: item.questionNumber,
-					index: idx,
-					done: item.answered,
-					flagged: item.flagged,
-					topic: item.topic,
-				}))
-			: questions.map((question, idx) => ({
-					key: question.id,
-					questionNumber: idx + 1,
-					index: idx,
-					done: isAnswered(responses[question.id]),
-					flagged: flaggedSet.has(question.id),
-					topic: question.topic,
-				}));
+	const reviewById = new Map(
+		(reviewSummary?.questions ?? []).map((item) => [item.questionId, item]),
+	);
+
+	const rows = questions.map((question, idx) => {
+		const reviewItem = reviewById.get(question.id);
+		return {
+			key: question.id,
+			questionNumber: idx + 1,
+			index: idx,
+			done: isAnswered(responses[question.id]),
+			flagged: flaggedSet.has(question.id),
+			topic: reviewItem?.topic ?? question.topic,
+		};
+	});
 
 	return (
 		<section aria-labelledby="review-title" className="flex flex-col">

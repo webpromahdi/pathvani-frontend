@@ -246,6 +246,9 @@ export function useSaveAssessmentDraft() {
 			void queryClient.invalidateQueries({
 				queryKey: learnerKeys.careerTrackOverview(learnerId, enrollmentId),
 			});
+			void queryClient.invalidateQueries({
+				queryKey: learnerKeys.diagnosticReview(learnerId, enrollmentId),
+			});
 		},
 	});
 }
