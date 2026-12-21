@@ -1,7 +1,7 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import AppLink from "@/components/shared/AppLink";
 import { Button } from "@/components/ui/button";
 import { ROUTES } from "@/config/routes";
@@ -13,6 +13,12 @@ export default function ResetPasswordView() {
 	const params = useSearchParams();
 	const defaultEmail = params.get("email") ?? "";
 	const [completedEmail, setCompletedEmail] = useState<string | null>(null);
+
+	useLayoutEffect(() => {
+		return () => {
+			setCompletedEmail(null);
+		};
+	}, []);
 
 	if (completedEmail !== null) {
 		const loginHref = completedEmail

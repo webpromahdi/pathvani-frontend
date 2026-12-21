@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import type { Session } from "@/api/contracts/auth";
 import AppLink from "@/components/shared/AppLink";
 import ClientRedirect from "@/components/shared/ClientRedirect";
@@ -31,7 +31,20 @@ export default function VerifyEmailView() {
 	const emailFromQuery = params.get("email")?.trim().toLowerCase() ?? "";
 	const targetEmail = pending?.email ?? emailFromQuery;
 
-	if (verified) {
+	// Reset transient verified state when Next.js Activity hides this route so a
+	// subsequent registration does not restore a stale "Email verified" panel.
+	useLayoutEffect(() => {
+		return () => {
+			setVerified(null);
+		};
+	}, []);
+
+	const isCurrentEmailVerified =
+		verified !== null &&
+		user !== null &&
+		(!targetEmail || verified.user.email.toLowerCase() === targetEmail);
+
+	if (isCurrentEmailVerified) {
 		return (
 			<AuthStatusPanel
 				tone="success"
@@ -42,6 +55,7 @@ export default function VerifyEmailView() {
 					size="xl"
 					className="w-full"
 					onClick={() => {
+						setVerified(null);
 						router.replace(LEARNER_ROUTES.onboardingTrack);
 						router.refresh();
 					}}
@@ -90,6 +104,7 @@ export default function VerifyEmailView() {
 				}
 			/>
 			<OtpVerificationForm
+				key={targetEmail}
 				email={targetEmail}
 				initialCooldownSeconds={initialCooldownSeconds}
 				onVerified={setVerified}

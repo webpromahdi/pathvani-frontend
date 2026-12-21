@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import type { ForgotPasswordResult } from "@/api/contracts/auth";
 import AppLink from "@/components/shared/AppLink";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,12 @@ import ForgotPasswordForm from "@/features/auth/components/ForgotPasswordForm";
 
 export default function ForgotPasswordView() {
 	const [submitted, setSubmitted] = useState<ForgotPasswordResult | null>(null);
+
+	useLayoutEffect(() => {
+		return () => {
+			setSubmitted(null);
+		};
+	}, []);
 
 	if (submitted) {
 		const expiryMinutes = Math.max(

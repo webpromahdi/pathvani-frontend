@@ -62,7 +62,10 @@ export default function RegisterForm({ onRegistered }: RegisterFormProps) {
 					...(trimmedPhone ? { phone: trimmedPhone } : {}),
 				},
 				{
-					onSuccess: onRegistered,
+					onSuccess: (pending) => {
+						form.reset();
+						onRegistered(pending);
+					},
 					onError: (error) => {
 						const code = getErrorCode(error);
 						const fieldMap = { ...getFieldErrors(error) };
