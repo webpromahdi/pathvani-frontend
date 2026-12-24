@@ -73,7 +73,7 @@ export default function DiagnosedOverview({
 			label: "Focus Areas",
 			value: `${data.priorities.length}`,
 			icon: SparklesIcon,
-			href: `${LEARNER_ROUTES.report}#priorities`,
+			href: LEARNER_ROUTES.reportSection("priorities"),
 			accent: "primary",
 		},
 		{
@@ -124,13 +124,13 @@ export default function DiagnosedOverview({
 
 				<PrimaryActionPanel
 					eyebrow="Recommended Focus"
-					title={focus?.title ?? "Review your Skill-Gap Report"}
+					title={focus?.title ?? "Review your Skill Test Results"}
 					description={focus ? focus.whatToImprove : data.summary}
 					actions={
 						<>
 							<Button asChild size="xl" className={onPrimaryButton}>
-								<AppLink href={`${LEARNER_ROUTES.report}#priorities`}>
-									View Preparation Plan
+								<AppLink href={LEARNER_ROUTES.reportSection("priorities")}>
+									View Skill Test Results
 									<ArrowRightIcon data-icon="inline-end" />
 								</AppLink>
 							</Button>
@@ -221,33 +221,41 @@ export default function DiagnosedOverview({
 								Top Preparation Priorities
 							</h2>
 							<AppLink
-								href={`${LEARNER_ROUTES.report}#priorities`}
+								href={LEARNER_ROUTES.reportSection("priorities")}
 								className="text-xs font-medium text-primary underline-offset-4 hover:underline"
 							>
 								View All
 							</AppLink>
 						</div>
-						<ol className="flex flex-1 flex-col divide-y divide-border">
-							{data.priorities.slice(0, 3).map((item) => (
-								<li
-									key={item.id}
-									className="flex items-start gap-3 px-5 py-3.5"
-								>
-									<span
-										aria-hidden="true"
-										className="mt-1.5 size-2 shrink-0 bg-highlight"
-									/>
-									<div className="min-w-0 flex-1">
-										<p className="text-sm font-medium text-foreground">
-											{item.title}
-										</p>
-										<p className="mt-0.5 text-xs/relaxed text-muted-foreground">
-											{item.practiceNext}
-										</p>
-									</div>
-								</li>
-							))}
-						</ol>
+						{data.priorities.length > 0 ? (
+							<ol className="flex flex-1 flex-col divide-y divide-border">
+								{data.priorities.slice(0, 3).map((item) => (
+									<li
+										key={item.id}
+										className="flex items-start gap-3 px-5 py-3.5"
+									>
+										<span
+											aria-hidden="true"
+											className="mt-1.5 size-2 shrink-0 bg-highlight"
+										/>
+										<div className="min-w-0 flex-1">
+											<p className="text-sm font-medium text-foreground">
+												{item.title}
+											</p>
+											<p className="mt-0.5 text-xs/relaxed text-muted-foreground">
+												{item.practiceNext}
+											</p>
+										</div>
+									</li>
+								))}
+							</ol>
+						) : (
+							<p className="flex-1 px-5 py-4 text-xs/relaxed text-muted-foreground">
+								{data.answeredCount === 0
+									? "No questions were answered, so no preparation priorities were ranked."
+									: "Open your Skill Test Results to review assessed coverage and any unassessed areas."}
+							</p>
+						)}
 						<div className="border-t border-border bg-surface/50 px-5 py-3">
 							<AppLink
 								href={passCtaHref}

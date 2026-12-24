@@ -8,6 +8,7 @@ import {
 	CircleAlertIcon,
 	FileTextIcon,
 	FileUpIcon,
+	InfoIcon,
 	Loader2Icon,
 	Trash2Icon,
 } from "lucide-react";
@@ -22,7 +23,12 @@ import {
 	useUploadCv,
 } from "@/features/learner/shared/hooks/use-learner-mutations";
 import { useEnrollmentCv } from "@/features/learner/shared/hooks/use-learner-queries";
-import { formatFileSize, validateCvFile } from "@/lib/cv-validation";
+import {
+	formatFileSize,
+	getCvExtractionFeedbackMessage,
+	validateCvFile,
+} from "@/lib/cv-validation";
+import { formatIsoTimestampInDhaka } from "@/lib/dhaka-date";
 import { cn } from "@/lib/utils";
 
 type CvUploadStepProps = {
@@ -65,6 +71,22 @@ export default function CvUploadStep({
 				enrollment.cv?.isExpired ??
 				false),
 	);
+	const extractionState = !stagedFile
+		? cvQuery.data?.extractedPlainTextCached !== undefined
+			? cvQuery.data.extractedPlainTextCached
+			: serverCv?.extractionStatus === "extracted"
+				? true
+				: serverCv?.extractionStatus === "unavailable"
+					? false
+					: undefined
+		: undefined;
+	const extractionFeedback = !isServerCvExpired
+		? getCvExtractionFeedbackMessage(extractionState)
+		: null;
+	const expiryLabel =
+		!stagedFile && serverCv?.expiresAt && !isServerCvExpired
+			? formatIsoTimestampInDhaka(serverCv.expiresAt)
+			: null;
 
 	const activePreview = stagedFile
 		? {
@@ -125,9 +147,18 @@ export default function CvUploadStep({
 			{
 				onSuccess: (result) => {
 					setStagedFile(null);
-					toast.success(
-						result.replacedPreviousCv ? "CV replaced." : "CV uploaded.",
+					const feedbackMessage = getCvExtractionFeedbackMessage(
+						result.extractedPlainTextCached,
 					);
+					if (result.extractedPlainTextCached === false && feedbackMessage) {
+						toast.success(feedbackMessage, { duration: 7000 });
+					} else {
+						toast.success(
+							feedbackMessage ??
+								(result.replacedPreviousCv ? "CV replaced." : "CV uploaded."),
+							{ duration: 5000 },
+						);
+					}
 					onComplete();
 				},
 				onError: (err) => {
@@ -287,11 +318,22 @@ export default function CvUploadStep({
 										aria-hidden="true"
 									/>
 									<span>
-										{activePreview.isStaged ? "Ready to upload" : "Uploaded"}
+										{activePreview.isStaged
+											? "Ready to upload"
+											: extractionState === true
+												? "Uploaded · Text extracted"
+												: extractionState === false
+													? "Uploaded · Text unavailable"
+													: "Uploaded"}
 									</span>
 									{activePreview.fileSize > 0 ? (
 										<span className="hidden font-mono text-xs sm:inline">
 											· {formatFileSize(activePreview.fileSize)}
+										</span>
+									) : null}
+									{expiryLabel ? (
+										<span className="hidden font-mono text-xs md:inline">
+											· Retained until {expiryLabel}
 										</span>
 									) : null}
 								</span>
@@ -315,6 +357,40 @@ export default function CvUploadStep({
 							)}
 						</button>
 					</div>
+				) : null}
+
+				{extractionFeedback && !uploading ? (
+					<div
+						role="status"
+						aria-live="polite"
+						className={cn(
+							"flex items-start gap-2.5 border px-4 py-3 text-xs/relaxed sm:text-[13px]",
+							extractionState === false
+								? "border-warning/40 bg-warning/10 text-foreground"
+								: "border-border bg-surface text-foreground",
+						)}
+					>
+						<InfoIcon
+							className={cn(
+								"mt-0.5 size-4 shrink-0",
+								extractionState === false ? "text-warning" : "text-primary",
+							)}
+							aria-hidden="true"
+						/>
+						<div className="flex flex-col gap-0.5">
+							<p>{extractionFeedback}</p>
+							{expiryLabel ? (
+								<p className="text-xs text-muted-foreground">
+									Stored temporarily until {expiryLabel}.
+								</p>
+							) : null}
+						</div>
+					</div>
+				) : expiryLabel && !uploading ? (
+					<p className="flex items-center gap-2 text-xs text-muted-foreground">
+						<InfoIcon className="size-3.5 shrink-0" aria-hidden="true" />
+						<span>Temporary CV retained until {expiryLabel}.</span>
+					</p>
 				) : null}
 
 				{error && !uploading ? (

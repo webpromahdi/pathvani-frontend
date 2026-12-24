@@ -1,12 +1,6 @@
 "use client";
 
-import {
-	ArrowRightIcon,
-	FileChartColumnIcon,
-	LayersIcon,
-	type LucideIcon,
-	NetworkIcon,
-} from "lucide-react";
+import { ArrowRightIcon } from "lucide-react";
 import type { CareerTrack } from "@/api/contracts/career-track";
 import type { SkillGapReport } from "@/api/contracts/learner/diagnostic";
 import type {
@@ -15,17 +9,11 @@ import type {
 } from "@/api/contracts/learner/learner";
 import AppLink from "@/components/shared/AppLink";
 import { Button } from "@/components/ui/button";
+import { LEARNER_ROUTES } from "@/config/routes";
 import {
-	buildSkillTestResultRows,
-	buildSkillTestResultRowsFromSummary,
-	type SkillTestResultRowId,
+	buildCompletedDiagnosticHighlightsFromReport,
+	buildCompletedDiagnosticHighlightsFromSummary,
 } from "@/features/career-tracks/lib/completed-results";
-
-const RESULT_ROW_ICONS: Record<SkillTestResultRowId, LucideIcon> = {
-	report: FileChartColumnIcon,
-	"skill-map": NetworkIcon,
-	priorities: LayersIcon,
-};
 
 interface SkillTestCompletedSectionProps {
 	diagnosticSummary?: DiagnosticSummaryDto | null;
@@ -42,18 +30,18 @@ export default function SkillTestCompletedSection({
 	report,
 	track,
 	showUpgradeCta = false,
-	upgradeHref = "/learner/subscription",
+	upgradeHref = LEARNER_ROUTES.subscription,
 }: SkillTestCompletedSectionProps) {
-	const rows = diagnosticSummary
-		? buildSkillTestResultRowsFromSummary(diagnosticSummary)
+	const summary = diagnosticSummary
+		? buildCompletedDiagnosticHighlightsFromSummary(diagnosticSummary)
 		: report && track
-			? buildSkillTestResultRows(report, track)
-			: [];
+			? buildCompletedDiagnosticHighlightsFromReport(report, track)
+			: null;
 
-	const answeredCount =
-		diagnosticSummary?.answeredCount ?? report?.answeredCount ?? 0;
-	const totalQuestions =
-		diagnosticSummary?.totalQuestions ?? report?.totalQuestions ?? 0;
+	const answeredCount = summary?.answeredCount ?? 0;
+	const totalQuestions = summary?.totalQuestions ?? 0;
+	const assessedAreasCount = summary?.assessedAreasCount ?? null;
+	const totalAreasCount = summary?.totalAreasCount ?? null;
 
 	const effectiveAction: NextPreparationActionDto | null =
 		nextPreparationAction ??
@@ -73,50 +61,55 @@ export default function SkillTestCompletedSection({
 		<>
 			<section
 				aria-labelledby="skill-test-results-heading"
-				className="flex flex-col gap-4"
+				className="flex flex-col gap-5 border border-border bg-card p-6 sm:p-7"
 			>
-				<div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between">
-					<h2
-						id="skill-test-results-heading"
-						className="text-xl font-bold tracking-tight text-foreground sm:text-[1.375rem]"
+				<div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+					<div className="flex flex-col gap-1">
+						<p className="inline-flex items-center gap-2 font-mono text-xs font-semibold tracking-[0.14em] text-primary uppercase">
+							<span aria-hidden="true" className="size-2 bg-highlight" />
+							Skill Test Complete
+						</p>
+						<h2
+							id="skill-test-results-heading"
+							className="text-xl font-bold tracking-tight text-foreground sm:text-[1.375rem]"
+						>
+							Your diagnostic summary
+						</h2>
+						<p className="text-sm text-muted-foreground">
+							{answeredCount} of {totalQuestions} questions answered
+							{assessedAreasCount !== null &&
+							totalAreasCount !== null &&
+							totalAreasCount > 0
+								? ` · ${assessedAreasCount} of ${totalAreasCount} skill areas assessed`
+								: ""}
+						</p>
+					</div>
+
+					<Button
+						asChild
+						variant={effectiveAction ? "outline" : "default"}
+						size="xl"
+						className="w-full shrink-0 sm:w-auto sm:px-6"
 					>
-						Skill Test results
-					</h2>
-					<p className="text-sm text-muted-foreground">
-						{answeredCount} of {totalQuestions} questions answered
-					</p>
+						<AppLink href={summary?.resultsHref ?? LEARNER_ROUTES.report}>
+							<span>View Skill Test Results</span>
+							<ArrowRightIcon data-icon="inline-end" aria-hidden="true" />
+						</AppLink>
+					</Button>
 				</div>
 
-				<ul className="divide-y divide-border border border-border bg-card">
-					{rows.map((row) => {
-						const Icon = RESULT_ROW_ICONS[row.id];
-						return (
-							<li key={row.id}>
-								<AppLink
-									href={row.href}
-									className="group flex items-center gap-4 px-5 py-5 transition-colors outline-none hover:bg-surface focus-visible:bg-surface focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:gap-5 sm:px-7 sm:py-6"
-								>
-									<Icon
-										className="size-7 shrink-0 stroke-[1.5] text-primary"
-										aria-hidden="true"
-									/>
-									<span className="min-w-0 flex-1">
-										<span className="block text-base font-bold tracking-tight text-foreground sm:text-[17px]">
-											{row.title}
-										</span>
-										<span className="mt-0.5 block text-sm/relaxed text-muted-foreground">
-											{row.description}
-										</span>
-									</span>
-									<ArrowRightIcon
-										className="size-5 shrink-0 text-primary transition-transform group-hover:translate-x-0.5"
-										aria-hidden="true"
-									/>
-								</AppLink>
-							</li>
-						);
-					})}
-				</ul>
+				{summary && summary.highlights.length > 0 ? (
+					<dl className="grid gap-4 border-t border-border pt-5 sm:grid-cols-3 sm:gap-6">
+						{summary.highlights.map((item) => (
+							<div key={item.id} className="flex flex-col gap-1">
+								<dt className="font-mono text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase">
+									{item.label}
+								</dt>
+								<dd className="text-sm/relaxed text-foreground">{item.text}</dd>
+							</div>
+						))}
+					</dl>
+				) : null}
 			</section>
 
 			{effectiveAction ? (
@@ -127,7 +120,7 @@ export default function SkillTestCompletedSection({
 					<div className="flex flex-col gap-2">
 						<p className="inline-flex items-center gap-2 font-mono text-xs font-semibold tracking-[0.14em] text-primary uppercase">
 							<span aria-hidden="true" className="size-2 bg-highlight" />
-							NEXT STEP
+							Next Step
 						</p>
 						<h2
 							id="start-preparation-heading"

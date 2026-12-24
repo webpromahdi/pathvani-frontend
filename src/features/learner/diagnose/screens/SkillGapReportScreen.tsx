@@ -1,83 +1,58 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import type { SkillGapReport } from "@/api/contracts/learner/diagnostic";
 import { getErrorMessage } from "@/api/errors";
 import ClientRedirect from "@/components/shared/ClientRedirect";
 import { ErrorState, LoadingState } from "@/components/shared/QueryState";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { LEARNER_ROUTES } from "@/config/routes";
 import AssessmentAnalysisScreen, {
 	resolveAnalysisStepIndex,
 } from "@/features/assessment/components/AssessmentAnalysisScreen";
-import InitialSkillMapTab from "@/features/learner/diagnose/components/InitialSkillMapTab";
-import PreparationPrioritiesTab from "@/features/learner/diagnose/components/PreparationPrioritiesTab";
-import SkillGapReportTab, {
-	type SkillTestResultsTab,
-} from "@/features/learner/diagnose/components/SkillGapReportTab";
+import CvComparisonCard from "@/features/learner/diagnose/components/CvComparisonCard";
+import DiagnosticResultsSheet from "@/features/learner/diagnose/components/DiagnosticResultsSheet";
+import ExploreResultsCard from "@/features/learner/diagnose/components/ExploreResultsCard";
+import PracticeNextCard from "@/features/learner/diagnose/components/PracticeNextCard";
+import ResultOverviewHeader from "@/features/learner/diagnose/components/ResultOverviewHeader";
+import ResultsNextStepSection from "@/features/learner/diagnose/components/ResultsNextStepSection";
+import StrengthsSection from "@/features/learner/diagnose/components/StrengthsSection";
+import {
+	buildOverviewHeadline,
+	type DiagnosticSheetPanel,
+} from "@/features/learner/diagnose/lib/results-presentation";
+import {
+	buildUnifiedDiagnosticResults,
+	resolveDiagnosticDeepLink,
+} from "@/features/learner/diagnose/lib/unified-results";
 import { useRetryDiagnosticAnalysis } from "@/features/learner/shared/hooks/use-learner-mutations";
 import {
 	learnerKeys,
 	useDiagnosticAnalysisStatus,
 	useDiagnosticPriorities,
+	useDiagnosticSession,
 	useDiagnosticSkillMap,
+	useEnrollmentCv,
 	useLearnerId,
 	useLearnerJourney,
 	useSkillGapReport,
 } from "@/features/learner/shared/hooks/use-learner-queries";
 
-function parseTab(value: string | null): SkillTestResultsTab | null {
-	if (value === "report" || value === "skill-map" || value === "priorities") {
-		return value;
-	}
-	return null;
-}
-
-function formatRoleSubject(trackTitle: string): string {
-	const stripped = trackTitle
-		.replace(
-			/\s+(Developer|Engineer|Analyst|Designer|Tester|Administrator)$/i,
-			"",
-		)
-		.trim()
-		.toLowerCase();
-	return stripped || trackTitle.toLowerCase();
-}
-
-function resolveTabHeader(
-	tab: SkillTestResultsTab,
-	report: SkillGapReport,
-	prioritiesCount: number,
-): { title: string; subtitle: string } {
-	switch (tab) {
-		case "skill-map":
-			return {
-				title: "Initial Skill Map",
-				subtitle: `See which ${formatRoleSubject(report.careerTrackTitle)} skills you demonstrated and where to focus.`,
-			};
-		case "priorities":
-			return {
-				title: "Recommended preparation priorities",
-				subtitle:
-					prioritiesCount >= 3
-						? "Start with the first topic, then work through the next two at your own pace."
-						: prioritiesCount > 0
-							? "Start with the first topic and work through each priority at your own pace."
-							: "Complete questions across your track to receive ranked preparation priorities.",
-			};
-		default:
-			return {
-				title: "AI Skill-Gap Report",
-				subtitle: `Based on ${report.answeredCount} of ${report.totalQuestions} answers. This is an initial estimate, not a verified assessment.`,
-			};
-	}
+function scrollToElementRespectingMotion(elementId: string) {
+	if (typeof window === "undefined") return;
+	const target = document.getElementById(elementId);
+	if (!target) return;
+	const prefersReducedMotion = window.matchMedia(
+		"(prefers-reduced-motion: reduce)",
+	).matches;
+	target.scrollIntoView({
+		behavior: prefersReducedMotion ? "auto" : "smooth",
+		block: "start",
+	});
 }
 
 export default function SkillGapReportView() {
-	const router = useRouter();
 	const searchParams = useSearchParams();
 	const queryClient = useQueryClient();
 	const learnerId = useLearnerId();
@@ -100,11 +75,6 @@ export default function SkillGapReportView() {
 				diagnostic.analysisStatus === "completed"));
 	const submitted = isProcessing || isFailed || isCompleted;
 
-	const queryTab = parseTab(searchParams.get("tab"));
-	const [activeTab, setActiveTab] = useState<SkillTestResultsTab>(
-		queryTab ?? "report",
-	);
-
 	const retryMutation = useRetryDiagnosticAnalysis();
 	const analysisStatusQuery = useDiagnosticAnalysisStatus(enrollmentId, {
 		enabled: Boolean(enrollmentId && (isProcessing || isFailed)),
@@ -112,18 +82,24 @@ export default function SkillGapReportView() {
 		pollIntervalMs: 2000,
 	});
 
-	const report = useSkillGapReport(
-		enrollmentId,
-		Boolean(enrollmentId && isCompleted),
+	const completedReady = Boolean(enrollmentId && isCompleted);
+
+	// Fetch authoritative diagnostic endpoints in parallel with zero waterfall
+	const reportQuery = useSkillGapReport(enrollmentId, completedReady);
+	const skillMapQuery = useDiagnosticSkillMap(enrollmentId, completedReady);
+	const prioritiesQuery = useDiagnosticPriorities(enrollmentId, completedReady);
+	// Optional enrichment queries (non-blocking; verified by matching attemptId)
+	const sessionQuery = useDiagnosticSession(enrollmentId, completedReady);
+	const cvQuery = useEnrollmentCv(enrollmentId, completedReady);
+
+	const [activeSheet, setActiveSheet] = useState<DiagnosticSheetPanel | null>(
+		null,
 	);
-	const skillMapQuery = useDiagnosticSkillMap(
-		enrollmentId,
-		Boolean(enrollmentId && isCompleted && activeTab === "skill-map"),
-	);
-	const prioritiesQuery = useDiagnosticPriorities(
-		enrollmentId,
-		Boolean(enrollmentId && isCompleted && activeTab === "priorities"),
-	);
+	const [expandedQuestions, setExpandedQuestions] = useState<string[]>([]);
+	const [focusedQuestionNumber, setFocusedQuestionNumber] = useState<
+		number | null
+	>(null);
+	const deepLinkHandledRef = useRef<string | null>(null);
 
 	useEffect(() => {
 		if (
@@ -142,30 +118,113 @@ export default function SkillGapReportView() {
 		queryClient,
 	]);
 
-	// Sync tab with URL query param or legacy `#priorities` hash links
+	const handleOpenSheet = useCallback((panel: DiagnosticSheetPanel) => {
+		setFocusedQuestionNumber(null);
+		setActiveSheet(panel);
+	}, []);
+
+	const handleInspectQuestion = useCallback((questionNumber: number) => {
+		const targetValue = `question-${questionNumber}`;
+		setExpandedQuestions((prev) =>
+			prev.includes(targetValue) ? prev : [...prev, targetValue],
+		);
+		setFocusedQuestionNumber(questionNumber);
+		setActiveSheet("qs");
+	}, []);
+
+	const handleRetryOrRepairAnalysis = useCallback(() => {
+		if (!enrollmentId || retryMutation.isPending) return;
+		retryMutation.mutate(enrollmentId, {
+			onSuccess: () => {
+				toast.success("Diagnostic analysis completed.");
+				void queryClient.invalidateQueries({
+					queryKey: learnerKeys.all(learnerId),
+				});
+			},
+			onError: (err) => {
+				toast.error(getErrorMessage(err));
+				void analysisStatusQuery.refetch();
+			},
+		});
+	}, [
+		enrollmentId,
+		retryMutation,
+		queryClient,
+		learnerId,
+		analysisStatusQuery,
+	]);
+
+	const isInitialCoreLoading =
+		journey.isPending ||
+		(completedReady &&
+			(reportQuery.isPending ||
+				skillMapQuery.isPending ||
+				prioritiesQuery.isPending));
+
+	const viewModel = useMemo(() => {
+		if (!reportQuery.data) return null;
+		return buildUnifiedDiagnosticResults({
+			report: reportQuery.data,
+			skillMap: skillMapQuery.data ?? null,
+			priorities: prioritiesQuery.data ?? null,
+			session: sessionQuery.data ?? null,
+			cv: cvQuery.data ?? null,
+			nextPreparationAction: journey.data?.nextPreparationAction ?? null,
+		});
+	}, [
+		reportQuery.data,
+		skillMapQuery.data,
+		prioritiesQuery.data,
+		sessionQuery.data,
+		cvQuery.data,
+		journey.data?.nextPreparationAction,
+	]);
+
+	// Honor legacy `?tab=` and `#hash` deep links once async results are mounted
+	const tabParam = searchParams.get("tab");
 	useEffect(() => {
-		if (queryTab) {
-			setActiveTab(queryTab);
+		if (isInitialCoreLoading || !viewModel || typeof window === "undefined") {
 			return;
 		}
-		if (
-			typeof window !== "undefined" &&
-			window.location.hash === "#priorities"
-		) {
-			setActiveTab("priorities");
+		const hash = window.location.hash;
+		const key = `${viewModel.reportId}:${tabParam ?? ""}:${hash}`;
+		if (deepLinkHandledRef.current === key) return;
+
+		const resolved = resolveDiagnosticDeepLink({ tabParam, hash });
+		if (!resolved) {
+			deepLinkHandledRef.current = key;
+			return;
 		}
-	}, [queryTab]);
 
-	const handleTabChange = (nextTab: SkillTestResultsTab) => {
-		setActiveTab(nextTab);
-		const href =
-			nextTab === "report"
-				? LEARNER_ROUTES.report
-				: `${LEARNER_ROUTES.report}?tab=${nextTab}`;
-		router.replace(href, { scroll: false });
-	};
+		deepLinkHandledRef.current = key;
+		if (resolved.questionNumber !== undefined) {
+			handleInspectQuestion(resolved.questionNumber);
+			return;
+		}
+		if (resolved.sectionId === "skill-map") {
+			handleOpenSheet("map");
+			return;
+		}
+		if (resolved.sectionId === "question-feedback") {
+			handleOpenSheet("qs");
+			return;
+		}
+		if (resolved.sectionId === "assessment-details") {
+			handleOpenSheet("how");
+			return;
+		}
+		window.requestAnimationFrame(() => {
+			scrollToElementRespectingMotion(resolved.sectionId);
+		});
+	}, [
+		isInitialCoreLoading,
+		viewModel,
+		tabParam,
+		handleInspectQuestion,
+		handleOpenSheet,
+	]);
 
-	if (journey.isPending || (isCompleted && report.isPending)) {
+	if (isInitialCoreLoading) {
 		return <LoadingState label="Loading your Skill Test results" />;
 	}
 	if (journey.isError) return <ErrorState onRetry={() => journey.refetch()} />;
@@ -200,113 +259,115 @@ export default function SkillGapReportView() {
 				status={effectiveStatus}
 				errorMessage={liveStatus?.error?.message ?? null}
 				isRetrying={retryMutation.isPending}
+				onRetry={handleRetryOrRepairAnalysis}
+			/>
+		);
+	}
+
+	if (reportQuery.isError || !viewModel) {
+		return (
+			<ErrorState
 				onRetry={() => {
-					retryMutation.mutate(enrollmentId, {
-						onSuccess: () => {
-							toast.success("Diagnostic analysis completed.");
-							void queryClient.invalidateQueries({
-								queryKey: learnerKeys.all(learnerId),
-							});
-						},
-						onError: (err) => {
-							toast.error(getErrorMessage(err));
-							void analysisStatusQuery.refetch();
-						},
-					});
+					void reportQuery.refetch();
+					void skillMapQuery.refetch();
+					void prioritiesQuery.refetch();
 				}}
 			/>
 		);
 	}
 
-	if (report.isError || !report.data) {
-		return <ErrorState onRetry={() => report.refetch()} />;
-	}
-
-	const data = report.data;
-	const prioritiesCount =
-		prioritiesQuery.data?.priorities.length ?? data.priorities.length;
-	const header = resolveTabHeader(activeTab, data, prioritiesCount);
+	const availableQuestionNumbers = new Set(
+		viewModel.questionFeedback.items.map((item) => item.questionNumber),
+	);
+	const unratedQuestionNumbers =
+		viewModel.incompleteReport.missingEvaluationQuestionNumbers;
+	const unratedSet = new Set(unratedQuestionNumbers);
+	const skippedQuestionNumbers = viewModel.questionFeedback.items
+		.filter(
+			(item) =>
+				item.status === "unassessed" && !unratedSet.has(item.questionNumber),
+		)
+		.map((item) => item.questionNumber);
+	const headline = buildOverviewHeadline(viewModel);
+	const showAllStrengthsLink =
+		viewModel.areasToImprove.items.length === 0 &&
+		viewModel.areasToImprove.emptyReason === "no_priority_gaps" &&
+		unratedQuestionNumbers.length === 0;
 
 	return (
-		<article className="mx-auto flex w-full max-w-5xl flex-col gap-7 py-2 sm:py-4">
-			<header className="flex flex-col gap-2">
-				<p className="inline-flex items-center gap-2 font-mono text-xs font-semibold tracking-[0.14em] text-primary uppercase">
-					<span aria-hidden="true" className="size-2 bg-highlight" />
-					{data.careerTrackTitle}
-				</p>
-				<h1 className="text-3xl font-bold tracking-tight text-foreground sm:text-[2.25rem]">
-					{header.title}
-				</h1>
-				<p className="text-sm/relaxed text-muted-foreground sm:text-[15px]">
-					{header.subtitle}
-				</p>
-			</header>
+		<>
+			<article className="mx-auto flex w-full max-w-[1160px] flex-col py-1 sm:py-2">
+				{/* 01 — Skill Test Results overview */}
+				<ResultOverviewHeader
+					overview={viewModel.overview}
+					primaryLine={headline.primaryLine}
+					skippedLine={headline.skippedLine}
+				/>
 
-			<Tabs
-				value={activeTab}
-				onValueChange={(val) => {
-					const parsed = parseTab(val);
-					if (parsed) handleTabChange(parsed);
+				{/* 02–05 — Asymmetric two-column layout (mobile order: Focus -> Strengths -> CV -> Explore) */}
+				<div className="mt-6 grid gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
+					<div className="flex min-w-0 flex-col gap-5">
+						<PracticeNextCard
+							areasToImprove={viewModel.areasToImprove}
+							totalQuestions={viewModel.overview.totalQuestions}
+							totalAreasCount={viewModel.skillCoverage.totalAreasCount}
+							unratedQuestionNumbers={unratedQuestionNumbers}
+							retryIncompleteEligible={viewModel.incompleteReport.retryEligible}
+							isRepairingIncomplete={retryMutation.isPending}
+							onRepairIncomplete={handleRetryOrRepairAnalysis}
+							skippedQuestionNumbers={skippedQuestionNumbers}
+							availableQuestionNumbers={availableQuestionNumbers}
+							onInspectQuestion={handleInspectQuestion}
+							onOpenSheet={handleOpenSheet}
+							prioritiesPartialError={prioritiesQuery.isError}
+							onRetryPriorities={() => void prioritiesQuery.refetch()}
+						/>
+
+						<StrengthsSection
+							strengths={viewModel.strengths}
+							availableQuestionNumbers={availableQuestionNumbers}
+							onInspectQuestion={handleInspectQuestion}
+							onOpenSheet={handleOpenSheet}
+							showAllStrengthsLink={showAllStrengthsLink}
+						/>
+					</div>
+
+					<div className="flex min-w-0 flex-col gap-5">
+						<CvComparisonCard
+							cvStatus={viewModel.assessmentDetails.cvStatus}
+							cvComparison={viewModel.cvComparison}
+							onOpenSheet={handleOpenSheet}
+						/>
+
+						<ExploreResultsCard
+							totalAreasCount={viewModel.skillCoverage.totalAreasCount}
+							totalQuestions={viewModel.overview.totalQuestions}
+							onOpenSheet={handleOpenSheet}
+						/>
+					</div>
+				</div>
+
+				{/* 06 — Next preparation action & footer */}
+				<ResultsNextStepSection action={viewModel.nextStep.action} />
+			</article>
+
+			{/* Slide-over detail drawer for Initial Skill Map, Question Feedback, CV & Assessment Details */}
+			<DiagnosticResultsSheet
+				activePanel={activeSheet}
+				onOpenChange={(open) => {
+					if (!open) {
+						setActiveSheet(null);
+						setFocusedQuestionNumber(null);
+					}
 				}}
-				className="gap-7"
-			>
-				<TabsList
-					variant="line"
-					aria-label="Skill Test result sections"
-					className="w-full justify-start gap-6 border-b border-border p-0 group-data-horizontal/tabs:h-auto sm:gap-8"
-				>
-					<TabsTrigger
-						value="report"
-						className="h-auto flex-none px-1.5 pt-1 pb-3.5 text-sm font-medium text-muted-foreground after:bg-primary hover:text-foreground group-data-horizontal/tabs:after:bottom-[-1px] group-data-horizontal/tabs:after:h-[2.5px] data-active:font-semibold data-active:text-primary sm:text-[15px] dark:data-active:text-primary"
-					>
-						Skill-Gap Report
-					</TabsTrigger>
-					<TabsTrigger
-						value="skill-map"
-						className="h-auto flex-none px-1.5 pt-1 pb-3.5 text-sm font-medium text-muted-foreground after:bg-primary hover:text-foreground group-data-horizontal/tabs:after:bottom-[-1px] group-data-horizontal/tabs:after:h-[2.5px] data-active:font-semibold data-active:text-primary sm:text-[15px] dark:data-active:text-primary"
-					>
-						Initial Skill Map
-					</TabsTrigger>
-					<TabsTrigger
-						value="priorities"
-						className="h-auto flex-none px-1.5 pt-1 pb-3.5 text-sm font-medium text-muted-foreground after:bg-primary hover:text-foreground group-data-horizontal/tabs:after:bottom-[-1px] group-data-horizontal/tabs:after:h-[2.5px] data-active:font-semibold data-active:text-primary sm:text-[15px] dark:data-active:text-primary"
-					>
-						Priorities
-					</TabsTrigger>
-				</TabsList>
-
-				<TabsContent value="report">
-					<SkillGapReportTab report={data} onNavigateTab={handleTabChange} />
-				</TabsContent>
-
-				<TabsContent value="skill-map">
-					{skillMapQuery.isPending ? (
-						<LoadingState label="Loading your Initial Skill Map" />
-					) : skillMapQuery.isError ? (
-						<ErrorState onRetry={() => skillMapQuery.refetch()} />
-					) : (
-						<InitialSkillMapTab
-							report={data}
-							skillMap={skillMapQuery.data}
-							onNavigateTab={handleTabChange}
-						/>
-					)}
-				</TabsContent>
-
-				<TabsContent value="priorities">
-					{prioritiesQuery.isPending ? (
-						<LoadingState label="Loading your preparation priorities" />
-					) : prioritiesQuery.isError ? (
-						<ErrorState onRetry={() => prioritiesQuery.refetch()} />
-					) : (
-						<PreparationPrioritiesTab
-							report={data}
-							prioritiesData={prioritiesQuery.data}
-							onNavigateTab={handleTabChange}
-						/>
-					)}
-				</TabsContent>
-			</Tabs>
-		</article>
+				onSwitchPanel={handleOpenSheet}
+				viewModel={viewModel}
+				expandedQuestions={expandedQuestions}
+				onExpandedQuestionsChange={setExpandedQuestions}
+				focusedQuestionNumber={focusedQuestionNumber}
+				skillMapPartialError={skillMapQuery.isError}
+				onRetrySkillMap={() => void skillMapQuery.refetch()}
+			/>
+		</>
 	);
 }

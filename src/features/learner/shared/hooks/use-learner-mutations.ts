@@ -158,9 +158,12 @@ export function useUploadCv() {
 				enrollmentId: result.enrollmentId,
 				cv: { ...result.cv, isExpired: false },
 				onboardingState: result.onboardingState,
+				extractedPlainTextCached: result.extractedPlainTextCached,
 			});
+			// Invalidate journey/overview/enrollments without wiping the in-memory CV extraction state
 			void queryClient.invalidateQueries({
 				queryKey: learnerKeys.all(learnerId),
+				predicate: (query) => query.queryKey[2] !== "cv",
 			});
 		},
 	});

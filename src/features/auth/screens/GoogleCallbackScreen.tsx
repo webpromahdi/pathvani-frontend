@@ -2,7 +2,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
 	authClient,
 	consumeOAuthRedirectHint,
@@ -27,12 +27,8 @@ export default function GoogleCallbackScreen() {
 	const status = params.get("status");
 	const errorParam = params.get("error");
 	const [errorMessage, setErrorMessage] = useState<string | null>(null);
-	const startedRef = useRef(false);
 
 	useEffect(() => {
-		if (startedRef.current) return;
-		startedRef.current = true;
-
 		if (errorParam || (status && status !== "success")) {
 			setErrorMessage(
 				errorParam ||

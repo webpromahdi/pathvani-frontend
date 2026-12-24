@@ -90,7 +90,7 @@ function getActivityHref(task: PlannedTaskItem): string | null {
 		return task.destinationRef;
 	}
 	if (task.taskType === "diagnostic_review") {
-		return `${LEARNER_ROUTES.report}?tab=skill-map`;
+		return LEARNER_ROUTES.reportSection("skill-map");
 	}
 	if (task.referenceId) {
 		const params = new URLSearchParams({ sprintTaskId: task.id });

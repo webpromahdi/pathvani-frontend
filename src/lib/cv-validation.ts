@@ -47,3 +47,25 @@ export function formatFileSize(bytes: number) {
 	if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
 	return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
+
+export const CV_EXTRACTION_MESSAGES = {
+	extracted: "CV uploaded successfully. Text was extracted.",
+	unavailable:
+		"CV uploaded successfully, but readable text is unavailable. A text-based PDF or DOCX may work better.",
+} as const;
+
+/**
+ * Returns the learner-facing CV extraction status message only when explicitly
+ * known (`true` or `false`). Returns `null` when unknown (e.g., after reload).
+ */
+export function getCvExtractionFeedbackMessage(
+	extractedPlainTextCached: boolean | undefined,
+): string | null {
+	if (extractedPlainTextCached === true) {
+		return CV_EXTRACTION_MESSAGES.extracted;
+	}
+	if (extractedPlainTextCached === false) {
+		return CV_EXTRACTION_MESSAGES.unavailable;
+	}
+	return null;
+}
