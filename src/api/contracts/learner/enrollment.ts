@@ -93,6 +93,7 @@ export interface CvUploadMetadata {
 	/** Temporary storage expiry. Derived from configurable retention settings. */
 	expiresAt: string | null;
 	accessMode?: "authenticated" | "sandbox" | "public_legacy" | null;
+	extractionStatus?: "extracted" | "unavailable" | null;
 	isExpired?: boolean;
 }
 
@@ -103,6 +104,7 @@ export interface DiagnosticCvMetadata {
 	uploadedAt: string;
 	expiresAt: string;
 	accessMode: "authenticated" | "sandbox" | "public_legacy" | null;
+	extractionStatus?: "extracted" | "unavailable" | null;
 	isExpired?: boolean;
 }
 
@@ -121,6 +123,8 @@ export interface GetDiagnosticCvResult {
 	downloadUrl?: string;
 	downloadUrlExpiresAt?: string;
 	onboardingState: OnboardingProgress;
+	/** Present only when known from a live upload response or server metadata; never inferred or persisted in browser storage. */
+	extractedPlainTextCached?: boolean;
 }
 
 export interface DeleteDiagnosticCvResult {
@@ -205,6 +209,7 @@ export interface BackendCvAsset {
 	fileSize?: number;
 	mimeType?: string;
 	accessMode?: "authenticated" | "sandbox" | "public_legacy";
+	extractionStatus?: "extracted" | "unavailable";
 	uploadedAt: string;
 	expiresAt: string;
 }
@@ -434,6 +439,7 @@ export function mapBackendEnrollment(
 				uploadedAt: raw.cvAsset.uploadedAt,
 				expiresAt: raw.cvAsset.expiresAt ?? null,
 				accessMode: raw.cvAsset.accessMode ?? null,
+				extractionStatus: raw.cvAsset.extractionStatus ?? null,
 				isExpired: raw.cvAsset.expiresAt
 					? new Date(raw.cvAsset.expiresAt).getTime() <= Date.now()
 					: false,

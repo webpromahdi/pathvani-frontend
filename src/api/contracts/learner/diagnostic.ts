@@ -183,6 +183,7 @@ export interface DiagnosticSubmissionResult {
 	analysisStage: string;
 	answeredCount: number;
 	totalQuestions: number;
+	missingEvaluationQuestionNumbers?: number[];
 	retryEligible: boolean;
 	reportAvailable: boolean;
 	generatorMode?: "live_ai" | "dev_deterministic_adapter";
@@ -196,6 +197,7 @@ export interface DiagnosticAnalysisStatusView {
 	analysisAttempts: number;
 	answeredCount: number;
 	totalQuestions: number;
+	missingEvaluationQuestionNumbers?: number[];
 	retryEligible: boolean;
 	generatorMode: "live_ai" | "dev_deterministic_adapter";
 	error: { code: string; message: string } | null;
@@ -285,6 +287,72 @@ export interface PreparationRecommendation {
 	isMustHave?: boolean;
 }
 
+export type DiagnosticPriorityEmptyReason =
+	| "none"
+	| "no_answers"
+	| "no_priority_gaps"
+	| "no_rankable_evidence";
+
+export interface DiagnosticQuestionFeedback {
+	questionNumber: number;
+	questionId: string;
+	topic: string;
+	skillNodeId: string | null;
+	areaId: string;
+	status: "assessed" | "unassessed";
+	score: number | null;
+	correctlyExplained: string[];
+	missingOrIncorrect: string[];
+	strengthNote: string | null;
+	improvementNote: string | null;
+	communicationNote: string | null;
+}
+
+export interface DiagnosticSkillHierarchyConcept {
+	conceptNodeId: string;
+	name: string;
+	slug: string;
+}
+
+export interface DiagnosticSkillHierarchyTopic {
+	topicNodeId: string;
+	name: string;
+	slug: string;
+	isCheckpointRequired: boolean;
+	checkpointPassed: boolean;
+	concepts: DiagnosticSkillHierarchyConcept[];
+}
+
+export interface DiagnosticSkillHierarchyItem {
+	skillNodeId: string;
+	name: string;
+	slug: string;
+	weight: number;
+	isMustHave: boolean;
+	status: ProficiencyLevel;
+	assessmentsCount: number;
+	checkpointPassed: boolean;
+	requiredCheckpointTopicsCount: number;
+	passedCheckpointTopicsCount: number;
+	topics: DiagnosticSkillHierarchyTopic[];
+}
+
+export interface DiagnosticReadinessBaseline {
+	overallMastery: number;
+	preMentorScore: number;
+	preMentorMaxPoints: number;
+	readinessScore: number;
+	mentorStatus: "pending" | "final";
+}
+
+export interface DiagnosticRecommendedJourney {
+	currentAccessTier: "free" | "paid_pass";
+	hasActivePaidPass: boolean;
+	nextSteps: string[];
+	prioritySkillIds: string[];
+	requiredCheckpointsRemaining: number;
+}
+
 export interface DiagnosticSkillMapView {
 	enrollmentId: string;
 	attemptId: string | null;
@@ -311,6 +379,7 @@ export interface DiagnosticSkillMapView {
 		unassessedAreasCount: number;
 	};
 	skillMapNodes: InitialSkillMapNode[];
+	hierarchy: DiagnosticSkillHierarchyItem[];
 }
 
 export interface DiagnosticPrioritiesView {
@@ -324,6 +393,9 @@ export interface DiagnosticPrioritiesView {
 		packVersion: string;
 	};
 	generatedAt: string;
+	answeredCount?: number;
+	totalQuestions?: number;
+	emptyReason?: DiagnosticPriorityEmptyReason;
 	priorities: PreparationRecommendation[];
 	unassessedAreas: UnassessedAreaNotice[];
 	unassessedRankingNote: string | null;
@@ -333,22 +405,66 @@ export interface DiagnosticPrioritiesView {
 	};
 }
 
+export type DiagnosticCvComparisonTestResult =
+	| "proficient"
+	| "developing"
+	| "needs_improvement"
+	| "skipped"
+	| "not_tested"
+	| "no_result";
+
+export type DiagnosticCvComparisonStatus =
+	| "compared"
+	| "cv_text_unavailable"
+	| "cv_not_used"
+	| "no_cv_skills_detected"
+	| "legacy_unconfirmed";
+
+export interface DiagnosticCvComparisonItem {
+	skill: string;
+	matchedAreaId: string | null;
+	matchedSkillNodeId: string | null;
+	matchedAreaTitle: string | null;
+	testResult: DiagnosticCvComparisonTestResult;
+	questionNumbers: number[];
+}
+
+export interface DiagnosticCvComparison {
+	status: DiagnosticCvComparisonStatus;
+	cvTextExtracted: boolean | null;
+	cvUsedInAnalysis: boolean | null;
+	items: DiagnosticCvComparisonItem[];
+	note: string;
+}
+
 export interface SkillGapReport {
 	id: string;
 	attemptId: string;
 	enrollmentId: string;
+	careerTrackId?: string;
 	careerTrackSlug: string;
 	careerTrackTitle: string;
 	careerTrackIcon: CareerTrackIcon;
+	packId?: string;
+	packVersion?: string;
 	answeredCount: number;
 	totalQuestions: number;
 	skippedQuestionNumbers: number[];
-	completedAt: string;
+	missingEvaluationQuestionNumbers?: number[];
+	retryEligible?: boolean;
+	overallScore?: number | null;
+	completedAt: string | null;
+	submittedAt?: string | null;
 	generatedAt: string;
 	status: "initial_estimate";
-	generator: "live_ai" | "dev_deterministic_adapter" | "mock_deterministic";
+	generator:
+		| "live_ai"
+		| "dev_deterministic_adapter"
+		| "mock_deterministic"
+		| "unknown";
 	disclaimer?: string;
 	summary: string;
+	questionFeedback?: DiagnosticQuestionFeedback[];
 	skills: SkillAssessment[];
 	skillMapNodes: InitialSkillMapNode[];
 	findings: {
@@ -365,6 +481,17 @@ export interface SkillGapReport {
 	missingKnowledge: string[];
 	communication: string[];
 	priorities: PreparationRecommendation[];
+	cvComparison?: DiagnosticCvComparison | null;
+	readinessBaseline?: DiagnosticReadinessBaseline;
+	recommendedJourney?: DiagnosticRecommendedJourney;
+	cvAsset?: {
+		fileName: string;
+		fileSize?: number;
+		mimeType?: string;
+		extractionStatus?: "extracted" | "unavailable" | null;
+		uploadedAt: string;
+		expiresAt: string;
+	} | null;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -509,6 +636,47 @@ export interface BackendDiagnosticPriority {
 	isMustHave: boolean;
 }
 
+export interface BackendDiagnosticQuestionFeedback {
+	questionNumber: number;
+	questionId: string;
+	topic: string;
+	skillNodeId: string | null;
+	areaId: string;
+	status: "assessed" | "unassessed";
+	score: number | null;
+	correctlyExplained: string[];
+	missingOrIncorrect: string[];
+	strengthNote: string | null;
+	improvementNote: string | null;
+	communicationNote: string | null;
+	referenceExplanation?: string | null;
+}
+
+export interface BackendDiagnosticSkillHierarchyItem {
+	skillNodeId: string;
+	name: string;
+	slug: string;
+	weight?: number;
+	isMustHave?: boolean;
+	status: ProficiencyLevel;
+	assessmentsCount?: number;
+	checkpointPassed?: boolean;
+	requiredCheckpointTopicsCount?: number;
+	passedCheckpointTopicsCount?: number;
+	topics?: Array<{
+		topicNodeId: string;
+		name: string;
+		slug: string;
+		isCheckpointRequired?: boolean;
+		checkpointPassed?: boolean;
+		concepts?: Array<{
+			conceptNodeId: string;
+			name: string;
+			slug: string;
+		}>;
+	}>;
+}
+
 export interface BackendMappedDiagnosticReport {
 	id: string;
 	enrollmentId: string;
@@ -524,11 +692,13 @@ export interface BackendMappedDiagnosticReport {
 	};
 	status: "initial_estimate";
 	isInitialEstimate: true;
-	generatorMode: "live_ai" | "dev_deterministic_adapter";
+	generatorMode?: "live_ai" | "dev_deterministic_adapter" | null;
 	disclaimer: string;
 	answeredCount: number;
 	totalQuestions: number;
 	skippedQuestionNumbers: number[];
+	missingEvaluationQuestionNumbers?: number[];
+	retryEligible?: boolean;
 	overallScore: number | null;
 	summary: string | null;
 	completedAt: string | null;
@@ -543,6 +713,7 @@ export interface BackendMappedDiagnosticReport {
 	unassessedAreas: UnassessedAreaNotice[];
 	unassessedReportNote: string | null;
 	unassessedRankingNote: string | null;
+	questionFeedback?: BackendDiagnosticQuestionFeedback[];
 	skills: Array<{
 		skillNodeId: string;
 		slug: string;
@@ -558,6 +729,7 @@ export interface BackendMappedDiagnosticReport {
 	}>;
 	skillMapNodes: BackendDiagnosticSkillMapNode[];
 	priorities: BackendDiagnosticPriority[];
+	cvComparison?: DiagnosticCvComparison | null;
 	skillGapReport: {
 		strengths: string[];
 		weakConcepts: string[];
@@ -566,6 +738,16 @@ export interface BackendMappedDiagnosticReport {
 		recommendedPriorities: string[];
 		skillSeedScores: Record<string, number>;
 	};
+	readinessBaseline?: DiagnosticReadinessBaseline;
+	recommendedJourney?: DiagnosticRecommendedJourney;
+	cvAsset?: {
+		fileName: string;
+		fileSize?: number;
+		mimeType?: string;
+		extractionStatus?: "extracted" | "unavailable" | null;
+		uploadedAt: string;
+		expiresAt: string;
+	} | null;
 }
 
 export interface BackendDiagnosticSkillMapResponse {
@@ -594,6 +776,7 @@ export interface BackendDiagnosticSkillMapResponse {
 		unassessedAreasCount: number;
 	};
 	skillMapNodes: BackendDiagnosticSkillMapNode[];
+	hierarchy?: BackendDiagnosticSkillHierarchyItem[];
 }
 
 export interface BackendDiagnosticPrioritiesResponse {
@@ -607,6 +790,9 @@ export interface BackendDiagnosticPrioritiesResponse {
 		packVersion: string;
 	};
 	generatedAt: string;
+	answeredCount?: number;
+	totalQuestions?: number;
+	emptyReason?: DiagnosticPriorityEmptyReason;
 	priorities: BackendDiagnosticPriority[];
 	unassessedAreas: UnassessedAreaNotice[];
 	unassessedRankingNote: string | null;
@@ -947,25 +1133,105 @@ export function mapBackendPriority(
 	};
 }
 
+const VALID_PRIORITY_EMPTY_REASONS: ReadonlySet<DiagnosticPriorityEmptyReason> =
+	new Set(["none", "no_answers", "no_priority_gaps", "no_rankable_evidence"]);
+
+export function mapBackendQuestionFeedback(
+	item: BackendDiagnosticQuestionFeedback,
+): DiagnosticQuestionFeedback {
+	// Intentionally omit `referenceExplanation`: backend sandbox copies
+	// `referenceAnswer` into it, so we never expose it to learner views.
+	return {
+		questionNumber: item.questionNumber,
+		questionId: item.questionId,
+		topic: item.topic,
+		skillNodeId: item.skillNodeId ?? null,
+		areaId: item.areaId,
+		status: item.status,
+		score: item.score ?? null,
+		correctlyExplained: Array.isArray(item.correctlyExplained)
+			? item.correctlyExplained.filter(Boolean)
+			: [],
+		missingOrIncorrect: Array.isArray(item.missingOrIncorrect)
+			? item.missingOrIncorrect.filter(Boolean)
+			: [],
+		strengthNote: item.strengthNote ?? null,
+		improvementNote: item.improvementNote ?? null,
+		communicationNote: item.communicationNote ?? null,
+	};
+}
+
+export function mapBackendSkillHierarchyItem(
+	item: BackendDiagnosticSkillHierarchyItem,
+): DiagnosticSkillHierarchyItem {
+	return {
+		skillNodeId: item.skillNodeId,
+		name: item.name,
+		slug: item.slug,
+		weight: item.weight ?? 0,
+		isMustHave: Boolean(item.isMustHave),
+		status: item.status,
+		assessmentsCount: item.assessmentsCount ?? 0,
+		checkpointPassed: Boolean(item.checkpointPassed),
+		requiredCheckpointTopicsCount: item.requiredCheckpointTopicsCount ?? 0,
+		passedCheckpointTopicsCount: item.passedCheckpointTopicsCount ?? 0,
+		topics: (item.topics ?? []).map((topic) => ({
+			topicNodeId: topic.topicNodeId,
+			name: topic.name,
+			slug: topic.slug,
+			isCheckpointRequired: Boolean(topic.isCheckpointRequired),
+			checkpointPassed: Boolean(topic.checkpointPassed),
+			concepts: (topic.concepts ?? []).map((concept) => ({
+				conceptNodeId: concept.conceptNodeId,
+				name: concept.name,
+				slug: concept.slug,
+			})),
+		})),
+	};
+}
+
 export function mapBackendDiagnosticReport(
 	raw: BackendMappedDiagnosticReport,
 ): SkillGapReport {
+	const generator =
+		raw.generatorMode === "live_ai" ||
+		raw.generatorMode === "dev_deterministic_adapter"
+			? raw.generatorMode
+			: "unknown";
+
 	return {
 		id: raw.id,
 		attemptId: raw.attemptId,
 		enrollmentId: raw.enrollmentId,
+		careerTrackId: raw.careerTrack.id,
 		careerTrackSlug: raw.careerTrack.slug,
 		careerTrackTitle: raw.careerTrack.title || raw.careerTrack.name,
 		careerTrackIcon: normalizeCareerTrackIcon(raw.careerTrack.icon),
+		packId: raw.careerTrack.packId,
+		packVersion: raw.careerTrack.packVersion,
 		answeredCount: raw.answeredCount,
 		totalQuestions: raw.totalQuestions,
 		skippedQuestionNumbers: raw.skippedQuestionNumbers ?? [],
-		completedAt: raw.completedAt ?? raw.generatedAt,
+		...(Array.isArray(raw.missingEvaluationQuestionNumbers)
+			? {
+					missingEvaluationQuestionNumbers:
+						raw.missingEvaluationQuestionNumbers,
+				}
+			: {}),
+		...(typeof raw.retryEligible === "boolean"
+			? { retryEligible: raw.retryEligible }
+			: {}),
+		overallScore: raw.overallScore ?? null,
+		completedAt: raw.completedAt ?? null,
+		submittedAt: raw.submittedAt ?? null,
 		generatedAt: raw.generatedAt,
 		status: "initial_estimate",
-		generator: raw.generatorMode,
+		generator,
 		disclaimer: raw.disclaimer,
 		summary: raw.summary ?? "",
+		questionFeedback: (raw.questionFeedback ?? []).map(
+			mapBackendQuestionFeedback,
+		),
 		skills: (raw.skills ?? []).map((skill) => ({
 			skillId: skill.skillNodeId,
 			skillName: skill.name,
@@ -990,6 +1256,10 @@ export function mapBackendDiagnosticReport(
 		missingKnowledge: raw.skillGapReport?.missingKnowledge ?? [],
 		communication: raw.skillGapReport?.communicationNotes ?? [],
 		priorities: (raw.priorities ?? []).map(mapBackendPriority),
+		cvComparison: raw.cvComparison ?? null,
+		readinessBaseline: raw.readinessBaseline,
+		recommendedJourney: raw.recommendedJourney,
+		cvAsset: raw.cvAsset ?? null,
 	};
 }
 
@@ -1013,18 +1283,31 @@ export function mapBackendDiagnosticSkillMap(
 		verificationBoundary: raw.verificationBoundary,
 		summary: raw.summary,
 		skillMapNodes: (raw.skillMapNodes ?? []).map(mapBackendSkillMapNode),
+		hierarchy: (raw.hierarchy ?? []).map(mapBackendSkillHierarchyItem),
 	};
 }
 
 export function mapBackendDiagnosticPriorities(
 	raw: BackendDiagnosticPrioritiesResponse,
 ): DiagnosticPrioritiesView {
+	const emptyReason =
+		raw.emptyReason && VALID_PRIORITY_EMPTY_REASONS.has(raw.emptyReason)
+			? raw.emptyReason
+			: undefined;
+
 	return {
 		enrollmentId: raw.enrollmentId,
 		attemptId: raw.attemptId,
 		reportId: raw.reportId,
 		careerTrack: raw.careerTrack,
 		generatedAt: raw.generatedAt,
+		...(typeof raw.answeredCount === "number"
+			? { answeredCount: raw.answeredCount }
+			: {}),
+		...(typeof raw.totalQuestions === "number"
+			? { totalQuestions: raw.totalQuestions }
+			: {}),
+		...(emptyReason ? { emptyReason } : {}),
 		priorities: (raw.priorities ?? []).map(mapBackendPriority),
 		unassessedAreas: raw.unassessedAreas ?? [],
 		unassessedRankingNote: raw.unassessedRankingNote ?? null,

@@ -3,38 +3,56 @@ import type { SkillGapReport } from "@/api/contracts/learner/diagnostic";
 import type { DiagnosticSummaryDto } from "@/api/contracts/learner/learner";
 import { LEARNER_ROUTES } from "@/config/routes";
 
-export type SkillTestResultRowId = "report" | "skill-map" | "priorities";
-
-export interface SkillTestResultRow {
-	id: SkillTestResultRowId;
-	title: string;
-	description: string;
-	href: string;
+export interface CompletedDiagnosticHighlights {
+	answeredCount: number;
+	totalQuestions: number;
+	assessedAreasCount: number | null;
+	totalAreasCount: number | null;
+	highlights: Array<{
+		id: "strength" | "coverage" | "focus";
+		label: string;
+		text: string;
+	}>;
+	resultsHref: string;
 }
 
-export function buildSkillTestResultRowsFromSummary(
+export function buildCompletedDiagnosticHighlightsFromSummary(
 	summary: DiagnosticSummaryDto,
-): SkillTestResultRow[] {
-	return [
-		{
-			id: "report",
-			title: "Skill-Gap Report",
-			description: summary.summaryLines.report,
-			href: LEARNER_ROUTES.reportTab("report"),
-		},
-		{
-			id: "skill-map",
-			title: "Initial Skill Map",
-			description: summary.summaryLines.skillMap,
-			href: LEARNER_ROUTES.reportTab("skill-map"),
-		},
-		{
-			id: "priorities",
-			title: "Preparation Priorities",
-			description: summary.summaryLines.priorities,
-			href: LEARNER_ROUTES.reportTab("priorities"),
-		},
-	];
+): CompletedDiagnosticHighlights {
+	const highlights: CompletedDiagnosticHighlights["highlights"] = [];
+
+	if (summary.summaryLines.report) {
+		highlights.push({
+			id: "strength",
+			label: "Baseline finding",
+			text: summary.summaryLines.report,
+		});
+	}
+
+	if (summary.summaryLines.skillMap) {
+		highlights.push({
+			id: "coverage",
+			label: "Skill coverage",
+			text: summary.summaryLines.skillMap,
+		});
+	}
+
+	if (summary.summaryLines.priorities) {
+		highlights.push({
+			id: "focus",
+			label: "Focus next",
+			text: summary.summaryLines.priorities,
+		});
+	}
+
+	return {
+		answeredCount: summary.answeredCount,
+		totalQuestions: summary.totalQuestions,
+		assessedAreasCount: summary.skillMapCoverage.assessedAreasCount,
+		totalAreasCount: summary.skillMapCoverage.totalAreasCount,
+		highlights,
+		resultsHref: LEARNER_ROUTES.report,
+	};
 }
 
 const NUMBER_WORDS: Record<number, string> = {
@@ -79,55 +97,58 @@ export function formatAreaCountWord(count: number): string {
 	return NUMBER_WORDS[count] ?? String(count);
 }
 
-export function buildSkillTestResultRows(
+export function buildCompletedDiagnosticHighlightsFromReport(
 	report: SkillGapReport,
 	track: Pick<CareerTrack, "title" | "assessmentAreas">,
-): SkillTestResultRow[] {
+): CompletedDiagnosticHighlights {
 	const strengthHeadline = report.findings.strengths.headline.trim();
-	const reportDescription =
+	const reportLine =
 		report.answeredCount > 0 && strengthHeadline
 			? `Your strongest area is ${formatInlineTopic(strengthHeadline)}.`
 			: "Review your initial skill gaps and written feedback.";
 
-	const areaCount =
+	const totalAreasCount =
 		report.skillMapNodes.length > 0
 			? report.skillMapNodes.length
 			: track.assessmentAreas.length > 0
 				? track.assessmentAreas.length
 				: report.skills.length;
+	const assessedAreasCount =
+		report.skillMapNodes.length > 0
+			? report.skillMapNodes.filter(
+					(node) =>
+						node.proficiency !== "not_assessed" &&
+						node.answeredQuestionNumbers.length > 0,
+				).length
+			: report.skills.filter((s) => s.estimate !== null).length;
+
 	const roleSubject = formatRoleSubject(track.title);
-	const skillMapDescription =
-		areaCount > 0
-			? `See your skill levels across ${formatAreaCountWord(areaCount)} ${roleSubject} ${areaCount === 1 ? "area" : "areas"}.`
-			: `See your initial skill levels across key ${roleSubject} areas.`;
+	const skillMapLine =
+		totalAreasCount > 0
+			? `Initial levels across ${formatAreaCountWord(totalAreasCount)} ${roleSubject} ${totalAreasCount === 1 ? "area" : "areas"} (${assessedAreasCount} of ${totalAreasCount} assessed).`
+			: `Review your initial skill levels across key ${roleSubject} areas.`;
 
 	const firstPriority = report.priorities[0]?.title.trim();
 	const secondPriority = report.priorities[1]?.title.trim();
-	const prioritiesDescription =
+	const prioritiesLine =
 		firstPriority && secondPriority
 			? `Start with ${formatInlineTopic(firstPriority)}, then review ${formatInlineTopic(secondPriority)}.`
 			: firstPriority
 				? `Start with ${formatInlineTopic(firstPriority)}.`
-				: "See which topics to focus on first based on your answers.";
+				: report.answeredCount === 0
+					? "No preparation priorities were ranked because no questions were answered."
+					: "Review your Skill Test Results to see your next focus areas.";
 
-	return [
-		{
-			id: "report",
-			title: "Skill-Gap Report",
-			description: reportDescription,
-			href: LEARNER_ROUTES.reportTab("report"),
-		},
-		{
-			id: "skill-map",
-			title: "Initial Skill Map",
-			description: skillMapDescription,
-			href: LEARNER_ROUTES.reportTab("skill-map"),
-		},
-		{
-			id: "priorities",
-			title: "Preparation Priorities",
-			description: prioritiesDescription,
-			href: LEARNER_ROUTES.reportTab("priorities"),
-		},
-	];
+	return {
+		answeredCount: report.answeredCount,
+		totalQuestions: report.totalQuestions,
+		assessedAreasCount,
+		totalAreasCount,
+		highlights: [
+			{ id: "strength", label: "Baseline finding", text: reportLine },
+			{ id: "coverage", label: "Skill coverage", text: skillMapLine },
+			{ id: "focus", label: "Focus next", text: prioritiesLine },
+		],
+		resultsHref: LEARNER_ROUTES.report,
+	};
 }

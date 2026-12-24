@@ -4,7 +4,7 @@ import { LoadingState } from "@/components/shared/QueryState";
 import SkillGapReportView from "@/features/learner/diagnose/screens/SkillGapReportScreen";
 
 export const metadata: Metadata = {
-	title: "Skill Test results",
+	title: "Skill Test Results",
 };
 
 export default function SkillGapReportPage() {

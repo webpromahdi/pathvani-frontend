@@ -52,7 +52,7 @@ function getOverviewTaskHref(
 ): string | null {
 	if (!task.availableInCurrentPhase) return null;
 	if (task.kind === "diagnostic_review") {
-		return `${LEARNER_ROUTES.report}?tab=skill-map`;
+		return LEARNER_ROUTES.reportSection("skill-map");
 	}
 	if (task.referenceId) {
 		return `${LEARNER_ROUTES.careerQuestMission(task.referenceId)}?sprintTaskId=${encodeURIComponent(task.id)}`;
@@ -424,7 +424,7 @@ export default function PaidLearnerOverview({
 								href={LEARNER_ROUTES.report}
 								className="font-medium text-primary underline-offset-4 hover:underline"
 							>
-								Skill-Gap Report
+								Skill Test Results
 							</AppLink>
 							<AppLink
 								href={LEARNER_ROUTES.subscription}
