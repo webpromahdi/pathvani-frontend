@@ -429,11 +429,21 @@ export interface DiagnosticCvComparisonItem {
 	questionNumbers: number[];
 }
 
+export interface DiagnosticCvExtractedDetails {
+	skills: string[];
+	education: string[];
+	experience: string[];
+	projects: string[];
+	certifications: string[];
+	detectedSections: string[];
+}
+
 export interface DiagnosticCvComparison {
 	status: DiagnosticCvComparisonStatus;
 	cvTextExtracted: boolean | null;
 	cvUsedInAnalysis: boolean | null;
 	items: DiagnosticCvComparisonItem[];
+	extractedDetails?: DiagnosticCvExtractedDetails;
 	note: string;
 }
 

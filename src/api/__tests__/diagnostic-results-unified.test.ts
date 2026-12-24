@@ -21,9 +21,14 @@ import type {
 import { setHttpClientFetchForTests } from "@/api/http-client";
 import { buildCompletedDiagnosticHighlightsFromSummary } from "@/features/career-tracks/lib/completed-results";
 import {
+	buildCvCardSummary,
 	buildOverviewHeadline,
+	buildOverviewSubtitle,
+	buildSkillGapItems,
 	getCvComparisonTestBadge,
 	getSkillMapBadge,
+	getSkillMapLevelIndicator,
+	sortSkillCoverageForPreview,
 } from "@/features/learner/diagnose/lib/results-presentation";
 import {
 	buildUnifiedDiagnosticResults,
@@ -1357,5 +1362,181 @@ describe("CV Extraction Feedback, Deep Links & My Career Track Summary", () => {
 		});
 		assert.equal(legacyVm.cvComparison.status, "legacy_unconfirmed");
 		assert.equal(legacyVm.cvComparison.items.length, 0);
+	});
+
+	it("builds redesigned results presentation helpers (overview subtitle, CV card distinction, skill gaps, and preview skill map ordering)", () => {
+		const report = makeBaseReport({
+			careerTrackTitle: "Machine Learning Engineer",
+			answeredCount: 1,
+			totalQuestions: 8,
+			skippedQuestionNumbers: [2, 3, 4, 5, 6, 7, 8],
+			cvComparison: {
+				status: "compared",
+				cvTextExtracted: true,
+				cvUsedInAnalysis: true,
+				items: [
+					{
+						skill: "JavaScript",
+						matchedAreaId: null,
+						matchedSkillNodeId: null,
+						matchedAreaTitle: null,
+						testResult: "not_tested",
+						questionNumbers: [],
+					},
+					{
+						skill: "TypeScript",
+						matchedAreaId: null,
+						matchedSkillNodeId: null,
+						matchedAreaTitle: null,
+						testResult: "not_tested",
+						questionNumbers: [],
+					},
+					{
+						skill: "React.js",
+						matchedAreaId: null,
+						matchedSkillNodeId: null,
+						matchedAreaTitle: null,
+						testResult: "not_tested",
+						questionNumbers: [],
+					},
+					{
+						skill: "Next.js",
+						matchedAreaId: null,
+						matchedSkillNodeId: null,
+						matchedAreaTitle: null,
+						testResult: "not_tested",
+						questionNumbers: [],
+					},
+					{
+						skill: "Tailwind CSS",
+						matchedAreaId: null,
+						matchedSkillNodeId: null,
+						matchedAreaTitle: null,
+						testResult: "not_tested",
+						questionNumbers: [],
+					},
+				],
+				extractedDetails: {
+					skills: [
+						"JavaScript",
+						"TypeScript",
+						"React.js",
+						"Next.js",
+						"Tailwind CSS",
+					],
+					education: ["B.Sc. in Computer Science"],
+					experience: ["Frontend Developer Intern"],
+					projects: [],
+					certifications: [],
+					detectedSections: ["Skills", "Education", "Experience"],
+				},
+				note: "Skills listed on your CV are compared with your Skill Test answers. Only your test answers determine skill levels.",
+			},
+		});
+
+		const skillMap = makeSkillMap({
+			careerTrack: {
+				id: TRACK_ID,
+				slug: "machine-learning-engineer",
+				name: "Machine Learning Engineer",
+				title: "Machine Learning Engineer",
+				icon: "cpu",
+				packId: PACK_ID,
+				packVersion: "1.0.0",
+			},
+			skillMapNodes: [
+				{
+					areaId: "python-programming",
+					skillId: SKILL_IDS[2] ?? "python-programming",
+					title: "Python programming",
+					icon: "code",
+					proficiency: "not_assessed",
+					estimate: null,
+					questionNumbers: [2],
+					answeredQuestionNumbers: [],
+					unassessedQuestionNumbers: [2],
+				},
+				{
+					areaId: "checking-predictions",
+					skillId: SKILL_IDS[0] ?? "checking-predictions",
+					title: "Checking predictions",
+					icon: "code",
+					proficiency: "developing",
+					estimate: 50,
+					questionNumbers: [1],
+					answeredQuestionNumbers: [1],
+					unassessedQuestionNumbers: [],
+				},
+				{
+					areaId: "defining-prediction-goal",
+					skillId: SKILL_IDS[1] ?? "defining-prediction-goal",
+					title: "Defining the prediction goal",
+					icon: "code",
+					proficiency: "needs_improvement",
+					estimate: 30,
+					questionNumbers: [1],
+					answeredQuestionNumbers: [1],
+					unassessedQuestionNumbers: [],
+				},
+			],
+		});
+
+		const priorities = makePriorities({
+			answeredCount: 1,
+			totalQuestions: 8,
+			emptyReason: "none",
+			priorities: [
+				{
+					id: "rec-1",
+					rank: 1,
+					skillId: SKILL_IDS[1] ?? "",
+					areaId: "defining-prediction-goal",
+					title: "Define a clear prediction goal",
+					whatToImprove:
+						"You didn't specify what the model should predict or how to measure its accuracy.",
+					whyItMatters:
+						"A clear goal helps you choose the right data and measure success.",
+					practiceNext:
+						"For a house price model, write down what you want to predict and how you'll measure the error.",
+					questionNumbers: [1],
+					isMustHave: true,
+				},
+			],
+		});
+
+		const vm = buildUnifiedDiagnosticResults({ report, skillMap, priorities });
+
+		assert.equal(
+			buildOverviewSubtitle(vm),
+			"These results are based on one answer. Skipped questions don't count against you.",
+		);
+
+		const cvSummary = buildCvCardSummary(vm);
+		assert.equal(cvSummary.statusLabel, "CV successfully processed");
+		assert.equal(cvSummary.statusTone, "good");
+		assert.equal(cvSummary.skillsCount, 5);
+		assert.equal(
+			cvSummary.distinctionNote,
+			"These skills were listed on your CV and weren't assessed in this test.",
+		);
+
+		const gaps = buildSkillGapItems(vm);
+		assert.equal(gaps.length, 1);
+		assert.equal(gaps[0]?.title, "Define a clear prediction goal");
+
+		const sorted = sortSkillCoverageForPreview(vm.skillCoverage.rows);
+		const [firstSkill, secondSkill, thirdSkill] = sorted;
+		assert.ok(firstSkill);
+		assert.ok(secondSkill);
+		assert.ok(thirdSkill);
+		assert.equal(firstSkill.title, "Checking predictions");
+		assert.equal(secondSkill.title, "Defining the prediction goal");
+		assert.equal(thirdSkill.title, "Python programming");
+		assert.equal(getSkillMapLevelIndicator(firstSkill).label, "Developing");
+		assert.equal(
+			getSkillMapLevelIndicator(secondSkill).label,
+			"Needs improvement",
+		);
+		assert.equal(getSkillMapLevelIndicator(thirdSkill).label, "Not assessed");
 	});
 });

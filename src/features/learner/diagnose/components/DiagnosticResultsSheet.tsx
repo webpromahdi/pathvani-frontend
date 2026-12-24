@@ -29,7 +29,9 @@ import {
 import ResultStatusBadge from "@/features/learner/diagnose/components/ResultStatusBadge";
 import {
 	type DiagnosticSheetPanel,
-	getSkillMapBadge,
+	getCvComparisonTestBadge,
+	getSkillMapLevelIndicator,
+	sortSkillCoverageForPreview,
 } from "@/features/learner/diagnose/lib/results-presentation";
 import type {
 	UnifiedDiagnosticResultsViewModel,
@@ -37,6 +39,7 @@ import type {
 	UnifiedSkillCoverageRow,
 } from "@/features/learner/diagnose/lib/unified-results";
 import { formatIsoTimestampInDhaka } from "@/lib/dhaka-date";
+import { cn } from "@/lib/utils";
 
 interface DiagnosticResultsSheetProps {
 	activePanel: DiagnosticSheetPanel | null;
@@ -51,21 +54,31 @@ interface DiagnosticResultsSheetProps {
 }
 
 const SHEET_TITLES: Record<DiagnosticSheetPanel, string> = {
-	map: "Initial skill map",
+	map: "Initial Skill Map",
 	qs: "Question feedback",
-	cv: "How your CV fits in",
-	how: "How this was assessed",
+	cv: "Extracted CV details",
+	how: "How your results were assessed",
 };
 
 function SkillMapSheetRow({ row }: { row: UnifiedSkillCoverageRow }) {
-	const badge = getSkillMapBadge(row);
+	const indicator = getSkillMapLevelIndicator(row);
 	const topics = row.hierarchy?.topics ?? [];
+
+	const levelNode = (
+		<span className="inline-flex shrink-0 items-center gap-2 text-xs font-medium text-foreground">
+			<span
+				aria-hidden="true"
+				className={cn("size-2 shrink-0 rounded-full", indicator.dotClassName)}
+			/>
+			<span>{indicator.label}</span>
+		</span>
+	);
 
 	if (topics.length === 0) {
 		return (
 			<div className="flex items-center justify-between gap-3 py-3">
 				<span className="text-sm font-bold text-foreground">{row.title}</span>
-				<ResultStatusBadge label={badge.label} tone={badge.tone} />
+				{levelNode}
 			</div>
 		);
 	}
@@ -82,7 +95,7 @@ function SkillMapSheetRow({ row }: { row: UnifiedSkillCoverageRow }) {
 						{row.title}
 					</span>
 				</CollapsibleTrigger>
-				<ResultStatusBadge label={badge.label} tone={badge.tone} />
+				{levelNode}
 			</div>
 
 			<CollapsibleContent className="mt-2.5 pl-5">
@@ -211,6 +224,29 @@ function QuestionFeedbackAccordionBody({
 	);
 }
 
+function CvDetailsSectionList({
+	title,
+	items,
+}: {
+	title: string;
+	items: readonly string[];
+}) {
+	if (items.length === 0) return null;
+
+	return (
+		<div>
+			<h3 className="text-sm font-bold tracking-tight text-foreground">
+				{title}
+			</h3>
+			<ul className="mt-2 space-y-1.5 border-l border-border pl-3 text-xs/relaxed text-muted-foreground">
+				{items.map((item) => (
+					<li key={item}>{item}</li>
+				))}
+			</ul>
+		</div>
+	);
+}
+
 export default function DiagnosticResultsSheet({
 	activePanel,
 	onOpenChange,
@@ -250,29 +286,33 @@ export default function DiagnosticResultsSheet({
 		return () => window.cancelAnimationFrame(frame);
 	}, [activePanel, focusedQuestionNumber]);
 
+	const sortedSkillRows = sortSkillCoverageForPreview(
+		viewModel.skillCoverage.rows,
+	);
 	const coveredAreasCount = viewModel.skillCoverage.rows.filter(
 		(row) => row.totalQuestions > 0,
 	).length;
 	const { assessmentDetails, overview, areasToImprove, cvComparison } =
 		viewModel;
+	const extractedDetails = cvComparison.extractedDetails;
 	const expiryLabel = assessmentDetails.cvStatus.expiresAt
 		? formatIsoTimestampInDhaka(assessmentDetails.cvStatus.expiresAt)
 		: null;
 
 	const descriptionText =
 		activePanel === "map"
-			? `${viewModel.skillCoverage.totalAreasCount} skills in this track. The test covered ${coveredAreasCount} of them.`
+			? `${viewModel.skillCoverage.totalAreasCount} skills in this track (${viewModel.skillCoverage.assessedAreasCount} assessed · ${coveredAreasCount} covered by test).`
 			: activePanel === "qs"
 				? `${overview.answeredCount} answered · ${overview.skippedCount} skipped`
 				: activePanel === "cv"
-					? "How your uploaded CV relates to this Skill Test."
+					? "Information parsed from your uploaded CV compared with your Skill Test."
 					: activePanel === "how"
-						? "Criteria, evaluation method, and current scope."
+						? "Criteria, evaluation method, and initial estimate scope."
 						: "";
 
 	return (
 		<Sheet open={activePanel !== null} onOpenChange={onOpenChange}>
-			<SheetContent side="right" className="w-full gap-0 p-0 sm:max-w-[510px]">
+			<SheetContent side="right" className="w-full gap-0 p-0 sm:max-w-[520px]">
 				{activePanel ? (
 					<>
 						<SheetHeader className="border-b border-border px-5 py-5 pr-12 sm:px-7">
@@ -309,7 +349,7 @@ export default function DiagnosticResultsSheet({
 									) : null}
 
 									<div className="divide-y divide-border">
-										{viewModel.skillCoverage.rows.map((row) => (
+										{sortedSkillRows.map((row) => (
 											<SkillMapSheetRow
 												key={`${row.areaId}-${row.skillId}`}
 												row={row}
@@ -318,7 +358,9 @@ export default function DiagnosticResultsSheet({
 									</div>
 
 									<p className="mt-4 text-xs/relaxed text-muted-foreground">
-										Skipped, unrated and untested skills have no score.
+										{viewModel.skillCoverage.disclaimer} Skipped and untested
+										skills remain marked as Not assessed and never lower your
+										results.
 									</p>
 								</div>
 							) : null}
@@ -385,48 +427,107 @@ export default function DiagnosticResultsSheet({
 							) : null}
 
 							{activePanel === "cv" ? (
-								<div className="space-y-5">
-									<div>
-										<h3 className="text-[15px] font-bold tracking-tight text-foreground">
-											Your background
-										</h3>
-										<p className="mt-1.5 text-sm/relaxed text-muted-foreground">
-											During setup, your CV provides context about skills you
-											have listed. A skill listed on your CV never earns points
-											or overrides your Skill Test answers.
-										</p>
-									</div>
-
-									<div>
-										<h3 className="text-[15px] font-bold tracking-tight text-foreground">
-											This assessment
-										</h3>
-										<p className="mt-1.5 text-sm/relaxed text-muted-foreground">
-											{cvComparison.note}
-										</p>
-										{assessmentDetails.cvStatus.fileName ? (
-											<p className="mt-2 text-xs text-muted-foreground">
-												Current file:{" "}
-												<strong className="font-semibold text-foreground">
-													{assessmentDetails.cvStatus.fileName}
-												</strong>
-												{assessmentDetails.cvStatus.isExpired
-													? " · Expired"
-													: expiryLabel
-														? ` · Temporarily retained until ${expiryLabel}`
-														: ""}
+								<div className="space-y-6">
+									{assessmentDetails.cvStatus.fileName ? (
+										<div className="border border-border bg-surface px-4 py-3 text-xs text-muted-foreground">
+											<p className="font-semibold text-foreground">
+												{assessmentDetails.cvStatus.fileName}
 											</p>
-										) : null}
-									</div>
+											<p className="mt-1">
+												{assessmentDetails.cvStatus.isExpired
+													? "Temporary file expired"
+													: expiryLabel
+														? `Temporarily retained until ${expiryLabel}`
+														: "Attached to this enrollment"}
+											</p>
+										</div>
+									) : null}
 
-									<div>
-										<h3 className="text-[15px] font-bold tracking-tight text-foreground">
-											CV feedback & privacy
+									{cvComparison.items.length > 0 ? (
+										<div>
+											<h3 className="text-[15px] font-bold tracking-tight text-foreground">
+												Skills extracted from your CV
+											</h3>
+											<p className="mt-1 text-xs/relaxed text-muted-foreground">
+												Skills listed on your CV are separated from your Skill
+												Test proficiency. Only your test answers determine skill
+												levels.
+											</p>
+
+											<div className="mt-3 divide-y divide-border border-y border-border">
+												<div className="flex items-center justify-between gap-2 py-2 text-[11px] font-medium text-muted-foreground uppercase">
+													<span>Listed on CV</span>
+													<span>Skill Test result</span>
+												</div>
+												{cvComparison.items.map((item) => {
+													const badge = getCvComparisonTestBadge(
+														item.testResult,
+													);
+													return (
+														<div
+															key={`${item.skill}-${item.matchedAreaId ?? "unmatched"}`}
+															className="flex items-center justify-between gap-3 py-2.5"
+														>
+															<div className="min-w-0">
+																<p className="text-sm font-semibold text-foreground">
+																	{item.skill}
+																</p>
+																{item.matchedAreaTitle ? (
+																	<p className="text-[11px] text-muted-foreground">
+																		Mapped area: {item.matchedAreaTitle}
+																	</p>
+																) : null}
+															</div>
+															<ResultStatusBadge
+																label={badge.label}
+																tone={badge.tone}
+															/>
+														</div>
+													);
+												})}
+											</div>
+										</div>
+									) : (
+										<div>
+											<h3 className="text-[15px] font-bold tracking-tight text-foreground">
+												CV extraction status
+											</h3>
+											<p className="mt-1.5 text-sm/relaxed text-muted-foreground">
+												{cvComparison.note}
+											</p>
+										</div>
+									)}
+
+									{extractedDetails ? (
+										<>
+											<CvDetailsSectionList
+												title="Education"
+												items={extractedDetails.education}
+											/>
+											<CvDetailsSectionList
+												title="Experience"
+												items={extractedDetails.experience}
+											/>
+											<CvDetailsSectionList
+												title="Projects"
+												items={extractedDetails.projects}
+											/>
+											<CvDetailsSectionList
+												title="Certifications"
+												items={extractedDetails.certifications}
+											/>
+										</>
+									) : null}
+
+									<div className="border-t border-border pt-4">
+										<h3 className="text-sm font-bold tracking-tight text-foreground">
+											CV privacy &amp; assessment separation
 										</h3>
-										<p className="mt-1.5 text-sm/relaxed text-muted-foreground">
-											Uploaded diagnostic CVs expire automatically and raw CV
-											text is never stored permanently in the database. Full CV
-											critique and tailoring belong to CV Studio.
+										<p className="mt-1.5 text-xs/relaxed text-muted-foreground">
+											A skill written on your CV never earns points or overrides
+											your Skill Test answers. Uploaded diagnostic CVs expire
+											automatically and raw CV text is never stored permanently
+											in the database.
 										</p>
 									</div>
 								</div>
@@ -444,7 +545,8 @@ export default function DiagnosticResultsSheet({
 											{assessmentDetails.packVersion
 												? ` (pack v${assessmentDetails.packVersion})`
 												: ""}
-											. Skipped questions do not lower your results.
+											. Skipped questions remain unassessed and never lower your
+											results.
 										</p>
 									</div>
 
@@ -462,21 +564,38 @@ export default function DiagnosticResultsSheet({
 
 									<div>
 										<h3 className="text-[15px] font-bold tracking-tight text-foreground">
-											Scope
+											Initial estimate scope
 										</h3>
 										<p className="mt-1.5 text-sm/relaxed text-muted-foreground">
 											{assessmentDetails.disclaimer}
 										</p>
 									</div>
 
-									<button
-										type="button"
-										onClick={() => onSwitchPanel("cv")}
-										className="inline-flex items-center gap-1.5 text-[13px] font-bold text-primary transition-colors hover:underline hover:underline-offset-4"
-									>
-										<span>How was my CV used?</span>
-										<ArrowUpRightIcon className="size-3.5" aria-hidden="true" />
-									</button>
+									<div className="flex flex-wrap gap-4 border-t border-border pt-4">
+										<button
+											type="button"
+											onClick={() => onSwitchPanel("cv")}
+											className="inline-flex items-center gap-1 text-[13px] font-semibold text-primary transition-colors hover:underline hover:underline-offset-4"
+										>
+											<span>View extracted CV details</span>
+											<ArrowUpRightIcon
+												className="size-3.5"
+												aria-hidden="true"
+											/>
+										</button>
+
+										<button
+											type="button"
+											onClick={() => onSwitchPanel("qs")}
+											className="inline-flex items-center gap-1 text-[13px] font-semibold text-primary transition-colors hover:underline hover:underline-offset-4"
+										>
+											<span>Inspect question feedback</span>
+											<ArrowUpRightIcon
+												className="size-3.5"
+												aria-hidden="true"
+											/>
+										</button>
+									</div>
 								</div>
 							) : null}
 						</div>
