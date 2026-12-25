@@ -317,3 +317,14 @@
 .auth-split-form [data-slot="accordion-trigger"] {
 	min-height: 2.75rem;
 }
+
+/*
+ * Prevent horizontal layout shift when Radix Sheet/Dialog locks body scroll
+ * while `html` already reserves the scrollbar gutter via `scrollbar-gutter: stable`.
+ */
+@supports (scrollbar-gutter: stable) {
+	html body[data-scroll-locked] {
+		margin-right: 0 !important;
+		padding-right: 0 !important;
+	}
+}

@@ -68,7 +68,7 @@ export default function CvComparisonCard({
 							onClick={() => onOpenSheet("cv")}
 							className="inline-flex items-center gap-1 text-[13.5px] font-semibold text-primary transition-colors hover:underline hover:underline-offset-4"
 						>
-							<span>View extracted details</span>
+							<span>Your CV Overview</span>
 							<ArrowUpRightIcon className="size-3.5" aria-hidden="true" />
 						</button>
 					</div>
