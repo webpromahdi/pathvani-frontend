@@ -8,6 +8,7 @@ import type {
 	DiagnosticReadinessBaseline,
 	DiagnosticRecommendedJourney,
 	DiagnosticSession,
+	DiagnosticSkillAssessmentStatus,
 	DiagnosticSkillHierarchyItem,
 	DiagnosticSkillMapView,
 	InitialSkillMapNode,
@@ -86,7 +87,13 @@ export interface UnifiedSkillCoverageRow {
 	areaId: string;
 	skillId: string;
 	title: string;
+	displayName: string;
+	description: string | null;
+	keyTopics: string[];
 	proficiency: ProficiencyLevel;
+	assessmentStatus: DiagnosticSkillAssessmentStatus;
+	feedback: string | null;
+	unassessedReason: string | null;
 	questionNumbers: number[];
 	answeredQuestionNumbers: number[];
 	unassessedQuestionNumbers: number[];
@@ -176,6 +183,7 @@ export interface UnifiedDiagnosticResultsViewModel {
 		assessedAreasCount: number;
 		totalAreasCount: number;
 		unassessedAreasCount: number;
+		coveredAreasCount: number;
 		unassessedReportNote: string | null;
 		disclaimer: string;
 	};
@@ -330,6 +338,141 @@ function dedupeStrings(
 function clampDiagnosticProficiency(level: ProficiencyLevel): ProficiencyLevel {
 	// Diagnostic evidence alone cannot award Mastered status.
 	return level === "mastered" ? "proficient" : level;
+}
+
+function unescapeText(value: string | null | undefined): string {
+	if (!value) return "";
+	return value
+		.replace(/\\+([\\`*_{}[\]()#+\-.!|:<>'&])/g, "$1")
+		.replace(/\s+/g, " ")
+		.trim();
+}
+
+function resolveFallbackAssessmentStatus(params: {
+	proficiency: ProficiencyLevel;
+	estimate: number | null;
+	questionNumbers: readonly number[];
+	answeredQuestionNumbers: readonly number[];
+}): DiagnosticSkillAssessmentStatus {
+	if (
+		params.proficiency !== "not_assessed" &&
+		params.estimate !== null &&
+		params.answeredQuestionNumbers.length > 0
+	) {
+		return "assessed";
+	}
+	if (params.questionNumbers.length === 0) {
+		return "outside_test_coverage";
+	}
+	if (params.answeredQuestionNumbers.length === 0) {
+		return "skipped";
+	}
+	return "insufficient_evidence";
+}
+
+function resolveFallbackUnassessedReason(params: {
+	assessmentStatus: DiagnosticSkillAssessmentStatus;
+	questionNumbers: readonly number[];
+	answeredQuestionNumbers: readonly number[];
+	unassessedQuestionNumbers: readonly number[];
+}): string | null {
+	switch (params.assessmentStatus) {
+		case "assessed":
+			return null;
+		case "outside_test_coverage":
+			return "This area wasn't covered in your initial Skill Test.";
+		case "skipped": {
+			const count =
+				params.unassessedQuestionNumbers.length > 0
+					? params.unassessedQuestionNumbers.length
+					: params.questionNumbers.length;
+			return count === 1
+				? "You skipped the question for this area."
+				: `You skipped all ${count} questions for this area.`;
+		}
+		case "insufficient_evidence":
+			return params.answeredQuestionNumbers.length <= 1
+				? "Your answer didn't provide enough assessment evidence to estimate a level yet."
+				: "Your answers didn't provide enough assessment evidence to estimate a level yet.";
+	}
+}
+
+function deriveFallbackKeyTopicsFromHierarchy(
+	hierarchy: DiagnosticSkillHierarchyItem | null,
+): string[] {
+	if (!hierarchy) return [];
+	const candidates: string[] = [];
+	for (const topic of hierarchy.topics) {
+		for (const concept of topic.concepts) {
+			const clean = unescapeText(concept.name);
+			if (clean) candidates.push(clean);
+		}
+		if (topic.concepts.length === 0 && !/—\s*Core Chapter$/i.test(topic.name)) {
+			const clean = unescapeText(topic.name);
+			if (clean) candidates.push(clean);
+		}
+	}
+	return dedupeStrings(candidates).slice(0, 4);
+}
+
+function deriveFallbackSkillFeedback(params: {
+	assessmentStatus: DiagnosticSkillAssessmentStatus;
+	proficiency: ProficiencyLevel;
+	areaId: string;
+	skillId: string;
+	questionNumbers: readonly number[];
+	reportFeedback: readonly DiagnosticQuestionFeedback[];
+}): string | null {
+	if (params.assessmentStatus !== "assessed") {
+		return null;
+	}
+	const areaKey = normalizeKey(params.areaId);
+	const questionSet = new Set(params.questionNumbers);
+	const matching = params.reportFeedback.filter(
+		(fb) =>
+			fb.status === "assessed" &&
+			(normalizeKey(fb.areaId) === areaKey ||
+				(fb.skillNodeId && fb.skillNodeId === params.skillId) ||
+				questionSet.has(fb.questionNumber)),
+	);
+
+	for (const fb of matching) {
+		const note =
+			params.proficiency === "proficient"
+				? fb.strengthNote?.trim()
+				: fb.improvementNote?.trim();
+		if (
+			note &&
+			!UNASSESSED_STRENGTH_NOTE_PATTERN.test(note) &&
+			!isPlaceholderFinding({ headline: fb.topic, detail: note })
+		) {
+			return note;
+		}
+	}
+
+	const explained = dedupeStrings(
+		matching.flatMap((fb) => fb.correctlyExplained),
+	).slice(0, 2);
+	const missing = dedupeStrings(
+		matching.flatMap((fb) => fb.missingOrIncorrect),
+	).slice(0, 2);
+
+	if (params.proficiency === "proficient") {
+		if (explained.length > 0) {
+			return `You clearly explained ${explained.join(" and ")}.`;
+		}
+		return "Your answer showed solid foundational understanding in this area.";
+	}
+
+	if (missing.length > 0) {
+		return `Your answer didn't yet cover ${missing.join(" or ")}.`;
+	}
+	if (explained.length > 0) {
+		return `You covered ${explained.join(" and ")}, with room to strengthen key details.`;
+	}
+	return params.proficiency === "developing"
+		? "Your answer showed early familiarity, with room to strengthen key concepts in this area."
+		: "Your answer showed key gaps in core concepts for this area.";
 }
 
 function resolveEvaluationMethod(generator: SkillGapReport["generator"]): {
@@ -535,6 +678,9 @@ export function buildUnifiedDiagnosticResults(
 		hierarchyList.map((item) => [normalizeKey(item.name), item]),
 	);
 
+	const reportFeedbackList: DiagnosticQuestionFeedback[] =
+		report.questionFeedback ?? [];
+
 	const skillCoverageRows: UnifiedSkillCoverageRow[] = rawSkillNodes.map(
 		(node) => {
 			const matchedHierarchy =
@@ -559,35 +705,89 @@ export function buildUnifiedDiagnosticResults(
 							]),
 						).sort((a, b) => a - b);
 
-			const effectiveProficiency: ProficiencyLevel =
+			const clampedProficiency: ProficiencyLevel =
 				node.estimate === null && answeredQuestionNumbers.length === 0
 					? "not_assessed"
 					: clampDiagnosticProficiency(node.proficiency);
 
+			const assessmentStatus: DiagnosticSkillAssessmentStatus =
+				node.assessmentStatus ??
+				resolveFallbackAssessmentStatus({
+					proficiency: clampedProficiency,
+					estimate: node.estimate,
+					questionNumbers,
+					answeredQuestionNumbers,
+				});
+
+			const effectiveProficiency: ProficiencyLevel =
+				assessmentStatus === "assessed" ? clampedProficiency : "not_assessed";
+
+			const cleanTitle = unescapeText(node.title) || node.title;
+			const displayName = unescapeText(node.displayName) || cleanTitle;
+			const description = unescapeText(node.description) || null;
+			const keyTopics =
+				node.keyTopics && node.keyTopics.length > 0
+					? dedupeStrings(node.keyTopics.map(unescapeText))
+					: deriveFallbackKeyTopicsFromHierarchy(matchedHierarchy);
+
+			const feedback =
+				assessmentStatus === "assessed"
+					? unescapeText(node.feedback) ||
+						deriveFallbackSkillFeedback({
+							assessmentStatus,
+							proficiency: effectiveProficiency,
+							areaId: node.areaId,
+							skillId: node.skillId,
+							questionNumbers,
+							reportFeedback: reportFeedbackList,
+						})
+					: null;
+
+			const unassessedReason =
+				assessmentStatus === "assessed"
+					? null
+					: unescapeText(node.unassessedReason) ||
+						resolveFallbackUnassessedReason({
+							assessmentStatus,
+							questionNumbers,
+							answeredQuestionNumbers,
+							unassessedQuestionNumbers,
+						});
+
 			return {
 				areaId: node.areaId,
 				skillId: node.skillId,
-				title: node.title,
+				title: cleanTitle,
+				displayName,
+				description,
+				keyTopics,
 				proficiency: effectiveProficiency,
+				assessmentStatus,
+				feedback,
+				unassessedReason,
 				questionNumbers,
 				answeredQuestionNumbers,
 				unassessedQuestionNumbers,
 				totalQuestions: questionNumbers.length,
 				answeredQuestions: answeredQuestionNumbers.length,
-				isMustHave: Boolean(matchedHierarchy?.isMustHave),
+				isMustHave: Boolean(node.isMustHave || matchedHierarchy?.isMustHave),
 				hierarchy: matchedHierarchy,
 			};
 		},
 	);
 
 	const assessedAreasCount = skillCoverageRows.filter(
-		(row) => row.proficiency !== "not_assessed" && row.answeredQuestions > 0,
+		(row) => row.assessmentStatus === "assessed",
 	).length;
 	const totalAreasCount = skillCoverageRows.length;
 	const unassessedAreasCount = Math.max(
 		0,
 		totalAreasCount - assessedAreasCount,
 	);
+	const coveredAreasCount =
+		typeof validSkillMap?.summary.coveredAreasCount === "number"
+			? validSkillMap.summary.coveredAreasCount
+			: skillCoverageRows.filter((row) => row.totalQuestions > 0).length;
 
 	const areaById = new Map<string, UnifiedSkillCoverageRow>(
 		skillCoverageRows.map((row) => [normalizeKey(row.areaId), row]),
@@ -1111,6 +1311,7 @@ export function buildUnifiedDiagnosticResults(
 			assessedAreasCount,
 			totalAreasCount,
 			unassessedAreasCount,
+			coveredAreasCount,
 			unassessedReportNote: report.unassessedReportNote,
 			disclaimer,
 		},

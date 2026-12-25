@@ -267,14 +267,27 @@ export interface DiagnosticReportFeedbackItem {
 	questionNumbers?: number[];
 }
 
+export type DiagnosticSkillAssessmentStatus =
+	| "assessed"
+	| "skipped"
+	| "outside_test_coverage"
+	| "insufficient_evidence";
+
 export interface InitialSkillMapNode {
 	areaId: string;
 	skillId: string;
 	title: string;
+	displayName?: string;
+	description?: string;
+	keyTopics?: string[];
 	icon: AssessmentAreaIcon;
 	proficiency: ProficiencyLevel;
 	/** Diagnostic estimate from 0–100. Null when no questions in this area were answered. */
 	estimate: number | null;
+	assessmentStatus?: DiagnosticSkillAssessmentStatus;
+	feedback?: string | null;
+	unassessedReason?: string | null;
+	isMustHave?: boolean;
 	questionNumbers: number[];
 	answeredQuestionNumbers: number[];
 	unassessedQuestionNumbers: number[];
@@ -390,6 +403,7 @@ export interface DiagnosticSkillMapView {
 		assessedAreasCount: number;
 		totalAreasCount: number;
 		unassessedAreasCount: number;
+		coveredAreasCount?: number;
 	};
 	skillMapNodes: InitialSkillMapNode[];
 	hierarchy: DiagnosticSkillHierarchyItem[];
@@ -690,9 +704,16 @@ export interface BackendDiagnosticSkillMapNode {
 	areaId: string;
 	skillNodeId: string | null;
 	title: string;
+	displayName?: string;
+	description?: string;
+	keyTopics?: string[];
 	icon: string;
 	proficiency: ProficiencyLevel;
 	estimate: number | null;
+	assessmentStatus?: DiagnosticSkillAssessmentStatus;
+	feedback?: string | null;
+	unassessedReason?: string | null;
+	isMustHave?: boolean;
 	questionNumbers: number[];
 	answeredQuestionNumbers: number[];
 	unassessedQuestionNumbers: number[];
@@ -851,6 +872,7 @@ export interface BackendDiagnosticSkillMapResponse {
 		assessedAreasCount: number;
 		totalAreasCount: number;
 		unassessedAreasCount: number;
+		coveredAreasCount?: number;
 	};
 	skillMapNodes: BackendDiagnosticSkillMapNode[];
 	hierarchy?: BackendDiagnosticSkillHierarchyItem[];
@@ -1184,9 +1206,26 @@ export function mapBackendSkillMapNode(
 		areaId: node.areaId,
 		skillId: node.skillNodeId ?? node.areaId,
 		title: node.title,
+		...(node.displayName !== undefined
+			? { displayName: node.displayName }
+			: {}),
+		...(node.description !== undefined
+			? { description: node.description }
+			: {}),
+		...(Array.isArray(node.keyTopics) ? { keyTopics: node.keyTopics } : {}),
 		icon: normalizeAssessmentAreaIcon(node.icon),
 		proficiency: node.proficiency,
 		estimate: node.estimate,
+		...(node.assessmentStatus !== undefined
+			? { assessmentStatus: node.assessmentStatus }
+			: {}),
+		...(node.feedback !== undefined ? { feedback: node.feedback } : {}),
+		...(node.unassessedReason !== undefined
+			? { unassessedReason: node.unassessedReason }
+			: {}),
+		...(typeof node.isMustHave === "boolean"
+			? { isMustHave: node.isMustHave }
+			: {}),
 		questionNumbers: node.questionNumbers ?? [],
 		answeredQuestionNumbers: node.answeredQuestionNumbers ?? [],
 		unassessedQuestionNumbers: node.unassessedQuestionNumbers ?? [],

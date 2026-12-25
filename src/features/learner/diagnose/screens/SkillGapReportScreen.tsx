@@ -101,6 +101,9 @@ export default function SkillGapReportView() {
 	const [focusedQuestionNumber, setFocusedQuestionNumber] = useState<
 		number | null
 	>(null);
+	const [focusedSkillAreaId, setFocusedSkillAreaId] = useState<string | null>(
+		null,
+	);
 	const deepLinkHandledRef = useRef<string | null>(null);
 
 	useEffect(() => {
@@ -122,7 +125,14 @@ export default function SkillGapReportView() {
 
 	const handleOpenSheet = useCallback((panel: DiagnosticSheetPanel) => {
 		setFocusedQuestionNumber(null);
+		setFocusedSkillAreaId(null);
 		setActiveSheet(panel);
+	}, []);
+
+	const handleInspectSkill = useCallback((areaId: string) => {
+		setFocusedQuestionNumber(null);
+		setFocusedSkillAreaId(areaId);
+		setActiveSheet("map");
 	}, []);
 
 	const handleInspectQuestion = useCallback((questionNumber: number) => {
@@ -303,13 +313,15 @@ export default function SkillGapReportView() {
 					onRepairIncomplete={handleRetryOrRepairAnalysis}
 				/>
 
-				{/* 04 — Your Initial Skill Map preview table */}
+				{/* 04 — Your Skill Map preview section */}
 				<InitialSkillMapSection
+					careerTrackTitle={viewModel.overview.careerTrackTitle}
 					skillCoverage={viewModel.skillCoverage}
 					answeredCount={viewModel.overview.answeredCount}
 					skillMapPartialError={skillMapQuery.isError}
 					onRetrySkillMap={() => void skillMapQuery.refetch()}
 					onOpenSheet={handleOpenSheet}
+					onInspectSkill={handleInspectSkill}
 				/>
 
 				{/* 05 — What to Learn Next (Ranked preparation priorities) */}
@@ -342,6 +354,7 @@ export default function SkillGapReportView() {
 					if (!open) {
 						setActiveSheet(null);
 						setFocusedQuestionNumber(null);
+						setFocusedSkillAreaId(null);
 					}
 				}}
 				onSwitchPanel={handleOpenSheet}
@@ -349,6 +362,7 @@ export default function SkillGapReportView() {
 				expandedQuestions={expandedQuestions}
 				onExpandedQuestionsChange={setExpandedQuestions}
 				focusedQuestionNumber={focusedQuestionNumber}
+				focusedSkillAreaId={focusedSkillAreaId}
 				skillMapPartialError={skillMapQuery.isError}
 				onRetrySkillMap={() => void skillMapQuery.refetch()}
 			/>

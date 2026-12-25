@@ -97,6 +97,14 @@ export function getSkillMapBadge(row: UnifiedSkillCoverageRow): {
 export function getSkillMapLevelIndicator(
 	row: UnifiedSkillCoverageRow,
 ): SkillMapLevelIndicator {
+	if (row.assessmentStatus !== "assessed") {
+		return {
+			label: "Not assessed",
+			dotClassName: "bg-muted-foreground/45",
+			tone: "neutral",
+		};
+	}
+
 	switch (row.proficiency) {
 		case "proficient":
 		case "mastered":
@@ -118,13 +126,6 @@ export function getSkillMapLevelIndicator(
 				tone: "warn",
 			};
 		case "not_assessed":
-			if (row.answeredQuestions > 0) {
-				return {
-					label: "No result",
-					dotClassName: "bg-muted-foreground/45",
-					tone: "neutral",
-				};
-			}
 			return {
 				label: "Not assessed",
 				dotClassName: "bg-muted-foreground/45",
@@ -144,7 +145,7 @@ export function sortSkillCoverageForPreview(
 	const unassessed: UnifiedSkillCoverageRow[] = [];
 
 	for (const row of rows) {
-		if (row.proficiency !== "not_assessed") {
+		if (row.assessmentStatus === "assessed") {
 			assessed.push(row);
 		} else {
 			unassessed.push(row);
@@ -152,6 +153,141 @@ export function sortSkillCoverageForPreview(
 	}
 
 	return [...assessed, ...unassessed];
+}
+
+/**
+ * Selects up to `limit` (default 4) representative **assessed** skills for the
+ * main "Your Skill Map" preview table. Never includes unassessed skills.
+ * When more than `limit` skills were assessed, round-robins across proficiency
+ * levels (`needs_improvement`, `developing`, `proficient`) prioritizing must-have
+ * areas so the preview gives a balanced snapshot across strengths and gaps.
+ */
+export function selectRepresentativeAssessedSkills(
+	rows: readonly UnifiedSkillCoverageRow[],
+	limit = 4,
+): UnifiedSkillCoverageRow[] {
+	const indexed = rows
+		.map((row, index) => ({ row, index }))
+		.filter(({ row }) => row.assessmentStatus === "assessed");
+
+	if (indexed.length <= limit) {
+		return indexed.map(({ row }) => row);
+	}
+
+	const byLevel: Record<
+		"needs_improvement" | "developing" | "proficient",
+		Array<{ row: UnifiedSkillCoverageRow; index: number }>
+	> = {
+		needs_improvement: [],
+		developing: [],
+		proficient: [],
+	};
+
+	for (const entry of indexed) {
+		if (entry.row.proficiency === "needs_improvement") {
+			byLevel.needs_improvement.push(entry);
+		} else if (entry.row.proficiency === "developing") {
+			byLevel.developing.push(entry);
+		} else {
+			byLevel.proficient.push(entry);
+		}
+	}
+
+	for (const bucket of Object.values(byLevel)) {
+		bucket.sort(
+			(a, b) =>
+				Number(b.row.isMustHave) - Number(a.row.isMustHave) ||
+				a.index - b.index,
+		);
+	}
+
+	const order: Array<"needs_improvement" | "developing" | "proficient"> = [
+		"needs_improvement",
+		"developing",
+		"proficient",
+	];
+	const chosen: Array<{ row: UnifiedSkillCoverageRow; index: number }> = [];
+	const cursors: Record<string, number> = {
+		needs_improvement: 0,
+		developing: 0,
+		proficient: 0,
+	};
+
+	while (chosen.length < limit) {
+		let pickedInPass = false;
+		for (const level of order) {
+			if (chosen.length >= limit) break;
+			const cursor = cursors[level] ?? 0;
+			const next = byLevel[level][cursor];
+			if (next) {
+				chosen.push(next);
+				cursors[level] = cursor + 1;
+				pickedInPass = true;
+			}
+		}
+		if (!pickedInPass) break;
+	}
+
+	return chosen.sort((a, b) => a.index - b.index).map(({ row }) => row);
+}
+
+export function buildSkillMapUnassessedSummaryNote(params: {
+	totalAreasCount: number;
+	assessedAreasCount: number;
+	unassessedAreasCount: number;
+	previewCount: number;
+}): string | null {
+	const {
+		totalAreasCount,
+		assessedAreasCount,
+		unassessedAreasCount,
+		previewCount,
+	} = params;
+
+	if (totalAreasCount === 0 || assessedAreasCount === 0) {
+		return null;
+	}
+
+	if (unassessedAreasCount > 0) {
+		const areaWord = unassessedAreasCount === 1 ? "area" : "areas";
+		const pronounVerb =
+			unassessedAreasCount === 1 ? "It doesn't" : "They don't";
+		if (assessedAreasCount > previewCount) {
+			return `Showing ${previewCount} of ${assessedAreasCount} assessed areas. The other ${unassessedAreasCount} ${areaWord} had no assessment result. ${pronounVerb} lower your score.`;
+		}
+		return `The other ${unassessedAreasCount} ${areaWord} had no assessment result. ${pronounVerb} lower your score.`;
+	}
+
+	if (assessedAreasCount > previewCount) {
+		return `Showing ${previewCount} of ${assessedAreasCount} assessed areas across this track.`;
+	}
+
+	return `All ${totalAreasCount} skill ${totalAreasCount === 1 ? "area" : "areas"} in this track were assessed in your test.`;
+}
+
+export function buildSkillMapSheetSubtitle(params: {
+	totalAreasCount: number;
+	coveredAreasCount: number;
+	assessedAreasCount: number;
+}): string {
+	const { totalAreasCount, coveredAreasCount, assessedAreasCount } = params;
+	if (totalAreasCount === 0) {
+		return "Skill areas for this track are not available yet.";
+	}
+
+	const coverageSentence =
+		coveredAreasCount === 0
+			? `This track covers ${totalAreasCount} skill ${totalAreasCount === 1 ? "area" : "areas"}.`
+			: coveredAreasCount >= totalAreasCount
+				? `Your test covered all ${totalAreasCount} skill ${totalAreasCount === 1 ? "area" : "areas"}.`
+				: `Your test covered ${coveredAreasCount} of ${totalAreasCount} skill areas.`;
+
+	const estimateSentence =
+		assessedAreasCount === 0
+			? "We couldn't estimate your level in any area yet."
+			: `We could estimate your level in ${assessedAreasCount} ${assessedAreasCount === 1 ? "area" : "areas"}.`;
+
+	return `${coverageSentence} ${estimateSentence}`;
 }
 
 export function getCvComparisonTestBadge(

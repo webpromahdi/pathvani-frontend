@@ -26,10 +26,13 @@ import {
 	buildOverviewHeadline,
 	buildOverviewSubtitle,
 	buildSkillGapItems,
+	buildSkillMapSheetSubtitle,
+	buildSkillMapUnassessedSummaryNote,
 	formatCvDetailsAccordionTitle,
 	getCvComparisonTestBadge,
 	getSkillMapBadge,
 	getSkillMapLevelIndicator,
+	selectRepresentativeAssessedSkills,
 	sortSkillCoverageForPreview,
 } from "@/features/learner/diagnose/lib/results-presentation";
 import {
@@ -1941,6 +1944,401 @@ describe("CV Extraction Feedback, Deep Links & My Career Track Summary", () => {
 				{ id: "projects", label: "Projects", items: ["App"] },
 			]),
 			"Education and projects",
+		);
+	});
+
+	it("Your Skill Map redesign: previews up to 4 representative assessed skills, distinguishes all unassessed causes, and computes dynamic counts across fully answered, partially answered, and completely skipped tests", () => {
+		// 1. Partially answered (1 assessed, 7 skipped, 5 outside test coverage — 13 total, 8 covered)
+		const partialNodes = [
+			{
+				areaId: "s01-ml-problem-framing",
+				skillNodeId: SKILL_IDS[0] ?? null,
+				title: "ML Problem Framing and Engineering Lifecycle",
+				displayName: "ML Problem Framing",
+				description:
+					"Learn to turn a real-world problem into a prediction task.",
+				keyTopics: ["Prediction goals", "target variables", "success criteria"],
+				icon: "code",
+				proficiency: "needs_improvement" as const,
+				estimate: 25,
+				assessmentStatus: "assessed" as const,
+				feedback:
+					"You described manual checks but didn't say what to predict or how to measure success.",
+				unassessedReason: null,
+				isMustHave: true,
+				questionNumbers: [1],
+				answeredQuestionNumbers: [1],
+				unassessedQuestionNumbers: [],
+			},
+			...Array.from({ length: 7 }, (_, i) => ({
+				areaId: `s0${i + 2}-skipped-skill`,
+				skillNodeId: SKILL_IDS[i + 1] ?? null,
+				title: `Skipped Skill ${i + 2}`,
+				displayName: `Skipped Skill ${i + 2}`,
+				description: `Foundations for skipped skill ${i + 2}.`,
+				keyTopics: ["Core topic A", "topic B"],
+				icon: "code",
+				proficiency: "not_assessed" as const,
+				estimate: null,
+				assessmentStatus: "skipped" as const,
+				feedback: null,
+				unassessedReason: "You skipped the question for this area.",
+				isMustHave: false,
+				questionNumbers: [i + 2],
+				answeredQuestionNumbers: [],
+				unassessedQuestionNumbers: [i + 2],
+			})),
+			...Array.from({ length: 5 }, (_, i) => ({
+				areaId: `s${i + 9}-uncovered-skill`,
+				skillNodeId: null,
+				title: `Uncovered Skill ${i + 9}`,
+				displayName: `Uncovered Skill ${i + 9}`,
+				description: `Foundations for uncovered skill ${i + 9}.`,
+				keyTopics: ["Advanced topic"],
+				icon: "layers",
+				proficiency: "not_assessed" as const,
+				estimate: null,
+				assessmentStatus: "outside_test_coverage" as const,
+				feedback: null,
+				unassessedReason:
+					"This area wasn't covered in your initial Skill Test.",
+				isMustHave: false,
+				questionNumbers: [],
+				answeredQuestionNumbers: [],
+				unassessedQuestionNumbers: [],
+			})),
+		];
+
+		const mappedPartialSkillMap = mapBackendDiagnosticSkillMap({
+			enrollmentId: ENROLLMENT_ID,
+			attemptId: ATTEMPT_ID,
+			careerTrack: {
+				id: TRACK_ID,
+				slug: "machine-learning-engineer",
+				name: "Machine Learning Engineer",
+				title: "Machine Learning Engineer",
+				icon: "cpu",
+				packId: PACK_ID,
+				packVersion: "1.0.0",
+			},
+			isInitialEstimate: true,
+			disclaimer: "Initial estimate.",
+			verificationBoundary: {
+				mentorStatus: "pending",
+				isProfessionallyVerified: false,
+				qualifyingProfessionalInterviews: 0,
+			},
+			summary: {
+				overallMastery: 25,
+				assessedAreasCount: 1,
+				totalAreasCount: 13,
+				unassessedAreasCount: 12,
+				coveredAreasCount: 8,
+			},
+			skillMapNodes: partialNodes,
+			hierarchy: [],
+		});
+
+		const partialVm = buildUnifiedDiagnosticResults({
+			report: makeBaseReport({
+				careerTrackTitle: "Machine Learning Engineer",
+				answeredCount: 1,
+				totalQuestions: 8,
+				skippedQuestionNumbers: [2, 3, 4, 5, 6, 7, 8],
+			}),
+			skillMap: mappedPartialSkillMap,
+		});
+
+		assert.equal(partialVm.skillCoverage.totalAreasCount, 13);
+		assert.equal(partialVm.skillCoverage.assessedAreasCount, 1);
+		assert.equal(partialVm.skillCoverage.unassessedAreasCount, 12);
+		assert.equal(partialVm.skillCoverage.coveredAreasCount, 8);
+
+		const partialPreview = selectRepresentativeAssessedSkills(
+			partialVm.skillCoverage.rows,
+			4,
+		);
+		assert.equal(partialPreview.length, 1);
+		assert.equal(partialPreview[0]?.displayName, "ML Problem Framing");
+		assert.equal(
+			buildSkillMapUnassessedSummaryNote({
+				totalAreasCount: partialVm.skillCoverage.totalAreasCount,
+				assessedAreasCount: partialVm.skillCoverage.assessedAreasCount,
+				unassessedAreasCount: partialVm.skillCoverage.unassessedAreasCount,
+				previewCount: partialPreview.length,
+			}),
+			"The other 12 areas had no assessment result. They don't lower your score.",
+		);
+		assert.equal(
+			buildSkillMapSheetSubtitle({
+				totalAreasCount: partialVm.skillCoverage.totalAreasCount,
+				coveredAreasCount: partialVm.skillCoverage.coveredAreasCount,
+				assessedAreasCount: partialVm.skillCoverage.assessedAreasCount,
+			}),
+			"Your test covered 8 of 13 skill areas. We could estimate your level in 1 area.",
+		);
+
+		// 2. Fully answered (7 assessed across all 3 initial levels + 1 insufficient_evidence + 2 outside_test_coverage)
+		const fullSkillMap = makeSkillMap({
+			summary: {
+				overallMastery: 62,
+				assessedAreasCount: 7,
+				totalAreasCount: 10,
+				unassessedAreasCount: 3,
+				coveredAreasCount: 8,
+			},
+			skillMapNodes: [
+				{
+					areaId: "a1",
+					skillId: SKILL_IDS[0] ?? "a1",
+					title: "Area 1",
+					displayName: "Area 1",
+					icon: "code",
+					proficiency: "mastered", // Must clamp to proficient
+					estimate: 92,
+					assessmentStatus: "assessed",
+					feedback: "You explained Area 1 thoroughly.",
+					unassessedReason: null,
+					isMustHave: true,
+					questionNumbers: [1],
+					answeredQuestionNumbers: [1],
+					unassessedQuestionNumbers: [],
+				},
+				{
+					areaId: "a2",
+					skillId: SKILL_IDS[1] ?? "a2",
+					title: "Area 2",
+					displayName: "Area 2",
+					icon: "code",
+					proficiency: "proficient",
+					estimate: 80,
+					assessmentStatus: "assessed",
+					feedback: "Strong grasp of Area 2.",
+					unassessedReason: null,
+					isMustHave: false,
+					questionNumbers: [2],
+					answeredQuestionNumbers: [2],
+					unassessedQuestionNumbers: [],
+				},
+				{
+					areaId: "a3",
+					skillId: SKILL_IDS[2] ?? "a3",
+					title: "Area 3",
+					displayName: "Area 3",
+					icon: "code",
+					proficiency: "developing",
+					estimate: 50,
+					assessmentStatus: "assessed",
+					feedback: "Partial grasp of Area 3.",
+					unassessedReason: null,
+					isMustHave: true,
+					questionNumbers: [3],
+					answeredQuestionNumbers: [3],
+					unassessedQuestionNumbers: [],
+				},
+				{
+					areaId: "a4",
+					skillId: SKILL_IDS[3] ?? "a4",
+					title: "Area 4",
+					displayName: "Area 4",
+					icon: "code",
+					proficiency: "needs_improvement",
+					estimate: 25,
+					assessmentStatus: "assessed",
+					feedback: "Missing key fundamentals in Area 4.",
+					unassessedReason: null,
+					isMustHave: true,
+					questionNumbers: [4],
+					answeredQuestionNumbers: [4],
+					unassessedQuestionNumbers: [],
+				},
+				{
+					areaId: "a5",
+					skillId: SKILL_IDS[4] ?? "a5",
+					title: "Area 5",
+					displayName: "Area 5",
+					icon: "code",
+					proficiency: "needs_improvement",
+					estimate: 30,
+					assessmentStatus: "assessed",
+					feedback: "Needs deeper examples in Area 5.",
+					unassessedReason: null,
+					isMustHave: false,
+					questionNumbers: [5],
+					answeredQuestionNumbers: [5],
+					unassessedQuestionNumbers: [],
+				},
+				{
+					areaId: "a6",
+					skillId: SKILL_IDS[5] ?? "a6",
+					title: "Area 6",
+					displayName: "Area 6",
+					icon: "code",
+					proficiency: "developing",
+					estimate: 55,
+					assessmentStatus: "assessed",
+					feedback: "Developing in Area 6.",
+					unassessedReason: null,
+					isMustHave: false,
+					questionNumbers: [6],
+					answeredQuestionNumbers: [6],
+					unassessedQuestionNumbers: [],
+				},
+				{
+					areaId: "a7",
+					skillId: SKILL_IDS[6] ?? "a7",
+					title: "Area 7",
+					displayName: "Area 7",
+					icon: "code",
+					proficiency: "proficient",
+					estimate: 78,
+					assessmentStatus: "assessed",
+					feedback: "Proficient in Area 7.",
+					unassessedReason: null,
+					isMustHave: false,
+					questionNumbers: [7],
+					answeredQuestionNumbers: [7],
+					unassessedQuestionNumbers: [],
+				},
+				{
+					areaId: "a8",
+					skillId: SKILL_IDS[7] ?? "a8",
+					title: "Area 8",
+					displayName: "Area 8",
+					icon: "code",
+					proficiency: "not_assessed",
+					estimate: null,
+					assessmentStatus: "insufficient_evidence",
+					feedback: null,
+					unassessedReason:
+						"Your answer didn't provide enough assessment evidence to estimate a level yet.",
+					questionNumbers: [8],
+					answeredQuestionNumbers: [8],
+					unassessedQuestionNumbers: [],
+				},
+				{
+					areaId: "a9",
+					skillId: "a9",
+					title: "Area 9",
+					displayName: "Area 9",
+					icon: "layers",
+					proficiency: "not_assessed",
+					estimate: null,
+					assessmentStatus: "outside_test_coverage",
+					feedback: null,
+					unassessedReason:
+						"This area wasn't covered in your initial Skill Test.",
+					questionNumbers: [],
+					answeredQuestionNumbers: [],
+					unassessedQuestionNumbers: [],
+				},
+				{
+					areaId: "a10",
+					skillId: "a10",
+					title: "Area 10",
+					displayName: "Area 10",
+					icon: "layers",
+					proficiency: "not_assessed",
+					estimate: null,
+					assessmentStatus: "outside_test_coverage",
+					feedback: null,
+					unassessedReason:
+						"This area wasn't covered in your initial Skill Test.",
+					questionNumbers: [],
+					answeredQuestionNumbers: [],
+					unassessedQuestionNumbers: [],
+				},
+			],
+		});
+
+		const fullVm = buildUnifiedDiagnosticResults({
+			report: makeBaseReport({ answeredCount: 8, totalQuestions: 8 }),
+			skillMap: fullSkillMap,
+		});
+		const fullPreview = selectRepresentativeAssessedSkills(
+			fullVm.skillCoverage.rows,
+			4,
+		);
+		assert.equal(fullPreview.length, 4);
+		assert.equal(
+			fullPreview.every((row) => row.assessmentStatus === "assessed"),
+			true,
+		);
+		// Representative selection includes needs_improvement, developing, and proficient (clamped from mastered)
+		assert.equal(
+			fullPreview.some((row) => row.proficiency === "needs_improvement"),
+			true,
+		);
+		assert.equal(
+			fullPreview.some((row) => row.proficiency === "developing"),
+			true,
+		);
+		assert.equal(
+			fullPreview.some((row) => row.proficiency === "proficient"),
+			true,
+		);
+		assert.equal(
+			fullVm.skillCoverage.rows.some((row) => row.proficiency === "mastered"),
+			false,
+		);
+		const insuffRow = fullVm.skillCoverage.rows.find((r) => r.areaId === "a8");
+		assert.ok(insuffRow);
+		assert.equal(insuffRow.assessmentStatus, "insufficient_evidence");
+		assert.equal(getSkillMapLevelIndicator(insuffRow).label, "Not assessed");
+
+		// 3. Completely skipped (0 assessed) -> preview is empty, subtitle is honest
+		const skippedSkillMap = makeSkillMap({
+			summary: {
+				overallMastery: 0,
+				assessedAreasCount: 0,
+				totalAreasCount: 13,
+				unassessedAreasCount: 13,
+				coveredAreasCount: 8,
+			},
+			skillMapNodes: partialNodes.map((n) => ({
+				areaId: n.areaId,
+				skillId: n.skillNodeId ?? n.areaId,
+				title: n.title,
+				displayName: n.displayName,
+				description: n.description,
+				keyTopics: n.keyTopics,
+				icon: "code" as const,
+				proficiency: "not_assessed" as const,
+				estimate: null,
+				assessmentStatus:
+					n.questionNumbers.length > 0
+						? ("skipped" as const)
+						: ("outside_test_coverage" as const),
+				feedback: null,
+				unassessedReason:
+					n.questionNumbers.length > 0
+						? "You skipped the question for this area."
+						: "This area wasn't covered in your initial Skill Test.",
+				questionNumbers: n.questionNumbers,
+				answeredQuestionNumbers: [],
+				unassessedQuestionNumbers: n.questionNumbers,
+			})),
+		});
+		const skippedVm = buildUnifiedDiagnosticResults({
+			report: makeBaseReport({
+				answeredCount: 0,
+				totalQuestions: 8,
+				skippedQuestionNumbers: [1, 2, 3, 4, 5, 6, 7, 8],
+			}),
+			skillMap: skippedSkillMap,
+		});
+		assert.equal(
+			selectRepresentativeAssessedSkills(skippedVm.skillCoverage.rows, 4)
+				.length,
+			0,
+		);
+		assert.equal(
+			buildSkillMapSheetSubtitle({
+				totalAreasCount: skippedVm.skillCoverage.totalAreasCount,
+				coveredAreasCount: skippedVm.skillCoverage.coveredAreasCount,
+				assessedAreasCount: skippedVm.skillCoverage.assessedAreasCount,
+			}),
+			"Your test covered 8 of 13 skill areas. We couldn't estimate your level in any area yet.",
 		);
 	});
 });

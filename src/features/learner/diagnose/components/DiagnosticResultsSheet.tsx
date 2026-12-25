@@ -1,11 +1,6 @@
 "use client";
 
-import {
-	ArrowUpRightIcon,
-	CheckIcon,
-	ChevronDownIcon,
-	RefreshCwIcon,
-} from "lucide-react";
+import { ArrowUpRightIcon, CheckIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
 	Accordion,
@@ -13,12 +8,6 @@ import {
 	AccordionItem,
 	AccordionTrigger,
 } from "@/components/ui/accordion";
-import { Button } from "@/components/ui/button";
-import {
-	Collapsible,
-	CollapsibleContent,
-	CollapsibleTrigger,
-} from "@/components/ui/collapsible";
 import {
 	Sheet,
 	SheetContent,
@@ -28,18 +17,15 @@ import {
 } from "@/components/ui/sheet";
 import CvOverviewSheetContent from "@/features/learner/diagnose/components/CvOverviewSheetContent";
 import ResultStatusBadge from "@/features/learner/diagnose/components/ResultStatusBadge";
+import SkillMapSheetContent from "@/features/learner/diagnose/components/SkillMapSheetContent";
 import {
 	buildCvOverviewPresentation,
 	type DiagnosticSheetPanel,
-	getSkillMapLevelIndicator,
-	sortSkillCoverageForPreview,
 } from "@/features/learner/diagnose/lib/results-presentation";
 import type {
 	UnifiedDiagnosticResultsViewModel,
 	UnifiedQuestionFeedbackItem,
-	UnifiedSkillCoverageRow,
 } from "@/features/learner/diagnose/lib/unified-results";
-import { cn } from "@/lib/utils";
 
 interface DiagnosticResultsSheetProps {
 	activePanel: DiagnosticSheetPanel | null;
@@ -49,76 +35,17 @@ interface DiagnosticResultsSheetProps {
 	expandedQuestions: string[];
 	onExpandedQuestionsChange: (values: string[]) => void;
 	focusedQuestionNumber: number | null;
+	focusedSkillAreaId?: string | null;
 	skillMapPartialError: boolean;
 	onRetrySkillMap: () => void;
 }
 
 const SHEET_TITLES: Record<DiagnosticSheetPanel, string> = {
-	map: "Initial Skill Map",
+	map: "Your Skill Map",
 	qs: "Question feedback",
 	cv: "Your CV Overview",
 	how: "How your results were assessed",
 };
-
-function SkillMapSheetRow({ row }: { row: UnifiedSkillCoverageRow }) {
-	const indicator = getSkillMapLevelIndicator(row);
-	const topics = row.hierarchy?.topics ?? [];
-
-	const levelNode = (
-		<span className="inline-flex shrink-0 items-center gap-2 text-xs font-medium text-foreground">
-			<span
-				aria-hidden="true"
-				className={cn("size-2 shrink-0 rounded-full", indicator.dotClassName)}
-			/>
-			<span>{indicator.label}</span>
-		</span>
-	);
-
-	if (topics.length === 0) {
-		return (
-			<div className="flex items-center justify-between gap-3 py-3">
-				<span className="text-sm font-bold text-foreground">{row.title}</span>
-				{levelNode}
-			</div>
-		);
-	}
-
-	return (
-		<Collapsible className="py-3">
-			<div className="flex items-center justify-between gap-3">
-				<CollapsibleTrigger className="group inline-flex min-w-0 items-center gap-1.5 text-left text-sm font-bold text-foreground transition-colors hover:text-primary">
-					<ChevronDownIcon
-						className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 group-data-[state=open]:rotate-180"
-						aria-hidden="true"
-					/>
-					<span className="truncate group-hover:underline group-hover:underline-offset-4">
-						{row.title}
-					</span>
-				</CollapsibleTrigger>
-				{levelNode}
-			</div>
-
-			<CollapsibleContent className="mt-2.5 pl-5">
-				<ul className="space-y-1.5 border-l border-border pl-3">
-					{topics.map((topic) => (
-						<li
-							key={topic.topicNodeId}
-							className="text-xs text-muted-foreground"
-						>
-							<span className="font-medium text-foreground">{topic.name}</span>
-							{topic.concepts.length > 0 ? (
-								<span>
-									{" "}
-									— {topic.concepts.map((concept) => concept.name).join(", ")}
-								</span>
-							) : null}
-						</li>
-					))}
-				</ul>
-			</CollapsibleContent>
-		</Collapsible>
-	);
-}
 
 function QuestionFeedbackAccordionBody({
 	item,
@@ -232,6 +159,7 @@ export default function DiagnosticResultsSheet({
 	expandedQuestions,
 	onExpandedQuestionsChange,
 	focusedQuestionNumber,
+	focusedSkillAreaId = null,
 	skillMapPartialError,
 	onRetrySkillMap,
 }: DiagnosticResultsSheetProps) {
@@ -272,34 +200,33 @@ export default function DiagnosticResultsSheet({
 		return () => window.cancelAnimationFrame(frame);
 	}, [activePanel, focusedQuestionNumber]);
 
-	const sortedSkillRows = sortSkillCoverageForPreview(
-		viewModel.skillCoverage.rows,
-	);
-	const coveredAreasCount = viewModel.skillCoverage.rows.filter(
-		(row) => row.totalQuestions > 0,
-	).length;
 	const { assessmentDetails, overview, areasToImprove } = viewModel;
 	const cvOverviewSubtitle = buildCvOverviewPresentation(viewModel).subtitle;
 	const visiblePanel = activePanel ?? renderedPanel;
 
 	const descriptionText =
-		visiblePanel === "map"
-			? `${viewModel.skillCoverage.totalAreasCount} skills in this track (${viewModel.skillCoverage.assessedAreasCount} assessed · ${coveredAreasCount} covered by test).`
-			: visiblePanel === "qs"
-				? `${overview.answeredCount} answered · ${overview.skippedCount} skipped`
-				: visiblePanel === "cv"
-					? cvOverviewSubtitle
-					: visiblePanel === "how"
-						? "Criteria, evaluation method, and initial estimate scope."
-						: "";
+		visiblePanel === "qs"
+			? `${overview.answeredCount} answered · ${overview.skippedCount} skipped`
+			: visiblePanel === "cv"
+				? cvOverviewSubtitle
+				: visiblePanel === "how"
+					? "Criteria, evaluation method, and initial estimate scope."
+					: "";
 
 	return (
 		<Sheet open={activePanel !== null} onOpenChange={onOpenChange}>
 			<SheetContent
 				side="right"
-				className="gap-0 p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-[520px]"
+				className="gap-0 p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-[540px]"
 			>
-				{visiblePanel ? (
+				{visiblePanel === "map" ? (
+					<SkillMapSheetContent
+						viewModel={viewModel}
+						focusedSkillAreaId={focusedSkillAreaId}
+						skillMapPartialError={skillMapPartialError}
+						onRetrySkillMap={onRetrySkillMap}
+					/>
+				) : visiblePanel ? (
 					<>
 						<SheetHeader className="shrink-0 border-b border-border px-5 py-5 pr-12 sm:px-7">
 							<SheetTitle className="text-[21px] leading-tight font-bold tracking-[-0.03em] sm:text-[22px]">
@@ -317,46 +244,6 @@ export default function DiagnosticResultsSheet({
 							/>
 						) : (
 							<div className="flex-1 overflow-y-auto px-5 py-5 sm:px-7">
-								{visiblePanel === "map" ? (
-									<div>
-										{skillMapPartialError ? (
-											<div className="mb-4 flex items-center justify-between gap-3 border border-border bg-surface px-3.5 py-2.5 text-xs text-muted-foreground">
-												<span>
-													Showing report snapshot — full skill map could not be
-													refreshed.
-												</span>
-												<Button
-													type="button"
-													variant="outline"
-													size="xs"
-													onClick={onRetrySkillMap}
-												>
-													<RefreshCwIcon
-														data-icon="inline-start"
-														aria-hidden="true"
-													/>
-													Retry
-												</Button>
-											</div>
-										) : null}
-
-										<div className="divide-y divide-border">
-											{sortedSkillRows.map((row) => (
-												<SkillMapSheetRow
-													key={`${row.areaId}-${row.skillId}`}
-													row={row}
-												/>
-											))}
-										</div>
-
-										<p className="mt-4 text-xs/relaxed text-muted-foreground">
-											{viewModel.skillCoverage.disclaimer} Skipped and untested
-											skills remain marked as Not assessed and never lower your
-											results.
-										</p>
-									</div>
-								) : null}
-
 								{visiblePanel === "qs" ? (
 									<div>
 										{viewModel.questionFeedback.items.length > 0 ? (
