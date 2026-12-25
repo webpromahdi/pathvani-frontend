@@ -2,6 +2,7 @@ import {
 	type CareerTrackIcon,
 	normalizeCareerTrackIcon,
 } from "@/api/contracts/career-track";
+import type { DiagnosticCvComparison } from "@/api/contracts/learner/diagnostic";
 
 export type AccessTier = "free" | "paid_pass";
 
@@ -115,6 +116,8 @@ export interface UploadDiagnosticCvResult {
 	onboardingState: OnboardingProgress;
 	replacedPreviousCv: boolean;
 	extractedPlainTextCached: boolean;
+	cvComparison?: DiagnosticCvComparison;
+	reportCvRefreshed?: boolean;
 }
 
 export interface GetDiagnosticCvResult {
@@ -207,6 +210,7 @@ export interface BackendCvAsset {
 	url?: string;
 	fileName: string;
 	fileSize?: number;
+	fileSha256?: string;
 	mimeType?: string;
 	accessMode?: "authenticated" | "sandbox" | "public_legacy";
 	extractionStatus?: "extracted" | "unavailable";

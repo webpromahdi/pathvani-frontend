@@ -1,8 +1,15 @@
-import type { DiagnosticCvComparisonTestResult } from "@/api/contracts/learner/diagnostic";
+import type {
+	DiagnosticCvAlignmentLevel,
+	DiagnosticCvComparisonTestResult,
+	DiagnosticCvDocumentStatus,
+	DiagnosticCvExtractedDetails,
+	DiagnosticCvSkillCategories,
+} from "@/api/contracts/learner/diagnostic";
 import type {
 	UnifiedDiagnosticResultsViewModel,
 	UnifiedSkillCoverageRow,
 } from "@/features/learner/diagnose/lib/unified-results";
+import { formatIsoTimestampInDhaka } from "@/lib/dhaka-date";
 
 export type ResultBadgeTone = "good" | "warn" | "neutral";
 
@@ -28,6 +35,40 @@ export interface CvCardSummary {
 	skillsCount: number;
 	distinctionNote: string;
 	hasExtractedDetails: boolean;
+}
+
+export interface CvOverviewAlignmentIndicator {
+	label: string;
+	dotClassName: string;
+	textClassName: string;
+}
+
+export interface CvOverviewExtractedGroup {
+	id: "education" | "experience" | "projects" | "certifications";
+	label: string;
+	items: string[];
+}
+
+export interface CvOverviewPresentation {
+	subtitle: string;
+	fileName: string | null;
+	documentStatus: DiagnosticCvDocumentStatus;
+	processingLabel: string;
+	processingTone: ResultBadgeTone;
+	expiryLabel: string | null;
+	isExpired: boolean;
+	showAlignmentSection: boolean;
+	alignmentIndicator: CvOverviewAlignmentIndicator;
+	professionalBackground: string | null;
+	targetTrackName: string;
+	alignmentExplanation: string;
+	skillCategories: DiagnosticCvSkillCategories;
+	totalSkillsCount: number;
+	skillsToExplore: string[];
+	skillsToExploreNote: string;
+	extractedGroups: CvOverviewExtractedGroup[];
+	extractedAccordionTitle: string | null;
+	hasCvAttached: boolean;
 }
 
 export function getSkillMapBadge(row: UnifiedSkillCoverageRow): {
@@ -237,13 +278,25 @@ export function buildCvCardSummary(
 ): CvCardSummary {
 	const { cvComparison, assessmentDetails } = viewModel;
 	const { cvStatus } = assessmentDetails;
+	const overview = cvComparison.overview;
 
 	const skillSet = new Set<string>();
-	for (const item of cvComparison.items) {
-		if (item.skill.trim()) skillSet.add(item.skill.trim());
-	}
-	for (const skill of cvComparison.extractedDetails?.skills ?? []) {
-		if (skill.trim()) skillSet.add(skill.trim());
+	if (overview?.documentStatus !== "incorrect_document") {
+		for (const skill of overview?.skillCategories.relevant ?? []) {
+			if (skill.trim()) skillSet.add(skill.trim());
+		}
+		for (const skill of overview?.skillCategories.transferable ?? []) {
+			if (skill.trim()) skillSet.add(skill.trim());
+		}
+		for (const skill of overview?.skillCategories.other ?? []) {
+			if (skill.trim()) skillSet.add(skill.trim());
+		}
+		for (const item of cvComparison.items) {
+			if (item.skill.trim()) skillSet.add(item.skill.trim());
+		}
+		for (const skill of cvComparison.extractedDetails?.skills ?? []) {
+			if (skill.trim()) skillSet.add(skill.trim());
+		}
 	}
 	const skills = Array.from(skillSet);
 
@@ -256,23 +309,38 @@ export function buildCvCardSummary(
 		Boolean(extractedDetails?.certifications.length);
 
 	const isProcessed =
-		cvComparison.cvTextExtracted === true ||
-		cvStatus.extractionStatus === "extracted" ||
-		cvComparison.status === "compared" ||
-		cvComparison.status === "no_cv_skills_detected";
+		overview?.documentStatus === "processed" ||
+		(!overview &&
+			(cvComparison.cvTextExtracted === true ||
+				cvStatus.extractionStatus === "extracted" ||
+				cvComparison.status === "compared" ||
+				cvComparison.status === "no_cv_skills_detected"));
 
 	let statusLabel = "CV attached";
 	let statusTone: ResultBadgeTone = "neutral";
 
-	if (cvStatus.isExpired && !isProcessed) {
-		statusLabel = "CV expired";
+	if (overview?.documentStatus === "incorrect_document") {
+		statusLabel = "Not recognized as a CV";
+		statusTone = "warn";
+	} else if (overview?.documentStatus === "insufficient_info") {
+		statusLabel = "Limited CV details";
 		statusTone = "warn";
 	} else if (
+		overview?.documentStatus === "parsing_failed" ||
 		cvComparison.status === "cv_text_unavailable" ||
 		cvStatus.extractionStatus === "unavailable"
 	) {
 		statusLabel = "CV text unavailable";
 		statusTone = "warn";
+	} else if (
+		overview?.documentStatus === "expired" ||
+		(cvStatus.isExpired && !isProcessed)
+	) {
+		statusLabel = "CV expired";
+		statusTone = "warn";
+	} else if (overview?.documentStatus === "not_uploaded") {
+		statusLabel = "No CV uploaded";
+		statusTone = "neutral";
 	} else if (isProcessed) {
 		statusLabel = "CV successfully processed";
 		statusTone = "good";
@@ -289,8 +357,12 @@ export function buildCvCardSummary(
 	);
 
 	let distinctionNote: string;
-	if (!isProcessed) {
-		distinctionNote = cvComparison.note;
+	if (overview?.documentStatus === "incorrect_document") {
+		distinctionNote = overview.alignmentExplanation;
+	} else if (overview?.documentStatus === "insufficient_info") {
+		distinctionNote = overview.alignmentExplanation;
+	} else if (!isProcessed) {
+		distinctionNote = overview?.alignmentExplanation || cvComparison.note;
 	} else if (skills.length === 0) {
 		distinctionNote =
 			"Your CV was processed, but no specific technical skills were detected. Only your Skill Test answers determine skill levels.";
@@ -311,6 +383,255 @@ export function buildCvCardSummary(
 		skillsCount: skills.length,
 		distinctionNote,
 		hasExtractedDetails,
+	};
+}
+
+export function getCvAlignmentIndicator(
+	level: DiagnosticCvAlignmentLevel,
+	label: string,
+): CvOverviewAlignmentIndicator {
+	switch (level) {
+		case "strong_alignment":
+			return {
+				label,
+				dotClassName: "bg-success",
+				textClassName: "text-success",
+			};
+		case "partial_overlap":
+		case "early_stage":
+			return {
+				label,
+				dotClassName: "bg-chart-2",
+				textClassName: "text-primary",
+			};
+		case "limited_overlap":
+		case "unrelated_background":
+			return {
+				label,
+				dotClassName: "bg-warning",
+				textClassName: "text-warning",
+			};
+		case "unable_to_assess":
+			return {
+				label,
+				dotClassName: "bg-muted-foreground/50",
+				textClassName: "text-muted-foreground",
+			};
+	}
+}
+
+export function formatCvDetailsAccordionTitle(
+	groups: readonly CvOverviewExtractedGroup[],
+): string | null {
+	if (groups.length === 0) return null;
+	const labels = groups.map((group, index) => {
+		const raw =
+			group.id === "experience" ? "experience" : group.label.toLowerCase();
+		return index === 0 ? `${raw.charAt(0).toUpperCase()}${raw.slice(1)}` : raw;
+	});
+	if (labels.length === 1) return labels[0] ?? null;
+	if (labels.length === 2) return `${labels[0]} and ${labels[1]}`;
+	return `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}`;
+}
+
+function buildExtractedGroups(
+	details: DiagnosticCvExtractedDetails | undefined,
+): CvOverviewExtractedGroup[] {
+	if (!details) return [];
+	const groups: CvOverviewExtractedGroup[] = [];
+	if (details.education.length > 0) {
+		groups.push({
+			id: "education",
+			label: "Education",
+			items: details.education,
+		});
+	}
+	if (details.experience.length > 0) {
+		groups.push({
+			id: "experience",
+			label: "Work experience",
+			items: details.experience,
+		});
+	}
+	if (details.projects.length > 0) {
+		groups.push({
+			id: "projects",
+			label: "Projects",
+			items: details.projects,
+		});
+	}
+	if (details.certifications.length > 0) {
+		groups.push({
+			id: "certifications",
+			label: "Certifications",
+			items: details.certifications,
+		});
+	}
+	return groups;
+}
+
+export function buildCvOverviewPresentation(
+	viewModel: UnifiedDiagnosticResultsViewModel,
+): CvOverviewPresentation {
+	const { cvComparison, assessmentDetails } = viewModel;
+	const { cvStatus } = assessmentDetails;
+	const overview = cvComparison.overview;
+
+	const fileName =
+		cvStatus.fileName ?? cvComparison.sourceFile?.fileName ?? null;
+	const expiresAt =
+		cvStatus.expiresAt ?? cvComparison.sourceFile?.expiresAt ?? null;
+	const isExpired = Boolean(
+		cvStatus.isExpired || (expiresAt && Date.parse(expiresAt) <= Date.now()),
+	);
+
+	// Resolve document status (prefer authoritative backend overview, fall back cleanly for legacy reports)
+	let documentStatus: DiagnosticCvDocumentStatus;
+	if (overview?.documentStatus) {
+		documentStatus = overview.documentStatus;
+	} else if (
+		cvComparison.status === "cv_text_unavailable" ||
+		cvStatus.extractionStatus === "unavailable"
+	) {
+		documentStatus = "parsing_failed";
+	} else if (!fileName) {
+		documentStatus = "not_uploaded";
+	} else if (
+		cvComparison.items.length > 0 ||
+		cvComparison.extractedDetails?.skills.length ||
+		cvComparison.status === "compared" ||
+		cvComparison.status === "no_cv_skills_detected"
+	) {
+		documentStatus = "processed";
+	} else if (isExpired) {
+		documentStatus = "expired";
+	} else {
+		documentStatus = "insufficient_info";
+	}
+
+	const processingLabel =
+		overview?.processingLabel ??
+		(documentStatus === "processed"
+			? "CV processed"
+			: documentStatus === "insufficient_info"
+				? "Limited details found"
+				: documentStatus === "incorrect_document"
+					? "Not recognized as a CV"
+					: documentStatus === "parsing_failed"
+						? "Could not read CV text"
+						: documentStatus === "expired"
+							? "Original file expired"
+							: "No CV uploaded");
+
+	const processingTone: ResultBadgeTone =
+		documentStatus === "processed"
+			? "good"
+			: documentStatus === "not_uploaded"
+				? "neutral"
+				: "warn";
+
+	let expiryLabel: string | null = null;
+	if (fileName && documentStatus !== "expired") {
+		if (isExpired) {
+			expiryLabel = "Original file expired";
+		} else if (expiresAt) {
+			expiryLabel = `Expires ${formatIsoTimestampInDhaka(expiresAt)}`;
+		}
+	}
+
+	// Skills categories
+	const skillCategories: DiagnosticCvSkillCategories =
+		documentStatus === "incorrect_document" ||
+		documentStatus === "parsing_failed" ||
+		documentStatus === "not_uploaded"
+			? { relevant: [], transferable: [], other: [] }
+			: overview?.skillCategories
+				? overview.skillCategories
+				: {
+						relevant: cvComparison.items
+							.filter((item) => Boolean(item.matchedAreaId))
+							.map((item) => item.skill),
+						transferable: [],
+						other: cvComparison.items
+							.filter((item) => !item.matchedAreaId)
+							.map((item) => item.skill),
+					};
+
+	const totalSkillsCount =
+		skillCategories.relevant.length +
+		skillCategories.transferable.length +
+		skillCategories.other.length;
+
+	const skillsToExplore =
+		documentStatus === "incorrect_document" ||
+		documentStatus === "parsing_failed" ||
+		documentStatus === "expired" ||
+		documentStatus === "not_uploaded"
+			? []
+			: (overview?.skillsToExplore ?? []);
+
+	const extractedGroups =
+		documentStatus === "incorrect_document" ||
+		documentStatus === "parsing_failed" ||
+		documentStatus === "not_uploaded"
+			? []
+			: buildExtractedGroups(cvComparison.extractedDetails);
+
+	const alignmentLevel: DiagnosticCvAlignmentLevel =
+		overview?.alignmentLevel ??
+		(skillCategories.relevant.length >= 2
+			? "strong_alignment"
+			: skillCategories.relevant.length >= 1
+				? "partial_overlap"
+				: totalSkillsCount > 0
+					? "limited_overlap"
+					: "unable_to_assess");
+
+	const alignmentLabel =
+		overview?.alignmentLabel ??
+		(alignmentLevel === "strong_alignment"
+			? "Strong alignment"
+			: alignmentLevel === "partial_overlap"
+				? "Partial overlap"
+				: alignmentLevel === "limited_overlap"
+					? "Limited overlap"
+					: alignmentLevel === "unrelated_background"
+						? "Different field"
+						: alignmentLevel === "early_stage"
+							? "Early foundation"
+							: "Unable to assess");
+
+	const targetTrackName =
+		overview?.targetTrackName || assessmentDetails.careerTrackTitle;
+
+	const alignmentExplanation =
+		overview?.alignmentExplanation || cvComparison.note;
+
+	return {
+		subtitle:
+			documentStatus === "not_uploaded"
+				? "Upload your CV to see how your background relates to this track."
+				: "Here's what we found in the CV you uploaded.",
+		fileName,
+		documentStatus,
+		processingLabel,
+		processingTone,
+		expiryLabel,
+		isExpired,
+		showAlignmentSection: documentStatus !== "not_uploaded",
+		alignmentIndicator: getCvAlignmentIndicator(alignmentLevel, alignmentLabel),
+		professionalBackground: overview?.professionalBackground ?? null,
+		targetTrackName,
+		alignmentExplanation,
+		skillCategories,
+		totalSkillsCount,
+		skillsToExplore,
+		skillsToExploreNote:
+			overview?.skillsToExploreNote ??
+			"We didn't find these in your CV. Only your test answers determine your skill levels.",
+		extractedGroups,
+		extractedAccordionTitle: formatCvDetailsAccordionTitle(extractedGroups),
+		hasCvAttached: Boolean(fileName),
 	};
 }
 

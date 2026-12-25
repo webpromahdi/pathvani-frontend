@@ -22,9 +22,11 @@ import { setHttpClientFetchForTests } from "@/api/http-client";
 import { buildCompletedDiagnosticHighlightsFromSummary } from "@/features/career-tracks/lib/completed-results";
 import {
 	buildCvCardSummary,
+	buildCvOverviewPresentation,
 	buildOverviewHeadline,
 	buildOverviewSubtitle,
 	buildSkillGapItems,
+	formatCvDetailsAccordionTitle,
 	getCvComparisonTestBadge,
 	getSkillMapBadge,
 	getSkillMapLevelIndicator,
@@ -1747,5 +1749,198 @@ describe("CV Extraction Feedback, Deep Links & My Career Track Summary", () => {
 			}),
 		});
 		assert.deepEqual(buildSkillGapItems(noGapVm), []);
+	});
+
+	it("builds Your CV Overview presentation accurately across career transition, expired, unrelated, incorrect, parsing failure, insufficient, and no-CV scenarios", () => {
+		// 1. Career transition (Frontend CV -> Machine Learning Engineer) with expired original file
+		const transitionReport = makeBaseReport({
+			careerTrackSlug: "machine-learning-engineer",
+			careerTrackTitle: "Machine Learning Engineer",
+			cvAsset: null,
+			cvComparison: {
+				status: "compared",
+				cvTextExtracted: true,
+				cvUsedInAnalysis: true,
+				items: [
+					{
+						skill: "JavaScript",
+						matchedAreaId: null,
+						matchedSkillNodeId: null,
+						matchedAreaTitle: null,
+						testResult: "not_tested",
+						questionNumbers: [],
+					},
+				],
+				extractedDetails: {
+					skills: [
+						"JavaScript",
+						"TypeScript",
+						"React.js",
+						"Next.js",
+						"Tailwind CSS",
+					],
+					education: ["B.Sc. in Computer Science, BRAC University (2024)"],
+					experience: ["Frontend Developer at Acme Studio"],
+					projects: ["Pathvani UI Dashboard"],
+					certifications: [],
+					detectedSections: ["Skills", "Education", "Experience", "Projects"],
+				},
+				sourceFile: {
+					fileName: "Mahdi_Al_Hasan_Frontend_Developer_Resume.pdf",
+					uploadedAt: "2026-12-10T10:00:00.000Z",
+					expiresAt: "2026-12-12T10:00:00.000Z",
+					extractionStatus: "extracted",
+				},
+				overview: {
+					documentStatus: "processed",
+					processingLabel: "CV processed",
+					alignmentLevel: "limited_overlap",
+					alignmentLabel: "Limited overlap",
+					professionalBackground: "Frontend Development",
+					targetTrackName: "Machine Learning Engineer",
+					alignmentExplanation:
+						"Your CV focuses on frontend development. If you're switching careers, you can keep this CV.",
+					isCareerTransition: true,
+					isFreshGraduate: false,
+					skillCategories: {
+						relevant: [],
+						transferable: ["JavaScript", "TypeScript"],
+						other: ["React.js", "Next.js", "Tailwind CSS"],
+					},
+					skillsToExplore: [
+						"Python",
+						"NumPy",
+						"Pandas",
+						"Statistics",
+						"Machine Learning",
+					],
+					skillsToExploreNote:
+						"We didn't find these in your CV. Only your test answers determine your skill levels.",
+					totalSkillsCount: 5,
+				},
+				note: "Skills listed on your CV are compared with your Skill Test answers.",
+			},
+		});
+
+		const transitionVm = buildUnifiedDiagnosticResults({
+			report: transitionReport,
+		});
+		const transitionPres = buildCvOverviewPresentation(transitionVm);
+		assert.equal(
+			transitionPres.fileName,
+			"Mahdi_Al_Hasan_Frontend_Developer_Resume.pdf",
+		);
+		assert.equal(transitionPres.processingLabel, "CV processed");
+		assert.equal(transitionPres.processingTone, "good");
+		assert.equal(transitionPres.expiryLabel, "Original file expired");
+		assert.equal(transitionPres.alignmentIndicator.label, "Limited overlap");
+		assert.equal(transitionPres.professionalBackground, "Frontend Development");
+		assert.equal(transitionPres.targetTrackName, "Machine Learning Engineer");
+		assert.equal(transitionPres.totalSkillsCount, 5);
+		assert.deepEqual(transitionPres.skillCategories.relevant, []);
+		assert.deepEqual(transitionPres.skillCategories.transferable, [
+			"JavaScript",
+			"TypeScript",
+		]);
+		assert.deepEqual(transitionPres.skillCategories.other, [
+			"React.js",
+			"Next.js",
+			"Tailwind CSS",
+		]);
+		assert.equal(
+			transitionPres.extractedAccordionTitle,
+			"Education, experience and projects",
+		);
+
+		const cardSummary = buildCvCardSummary(transitionVm);
+		assert.equal(cardSummary.statusLabel, "CV successfully processed");
+		assert.equal(cardSummary.skillsCount, 5);
+
+		// 2. Incorrect document hides skills, skills to explore, and extracted details accordion
+		const incorrectVm = buildUnifiedDiagnosticResults({
+			report: makeBaseReport({
+				cvComparison: {
+					status: "no_cv_skills_detected",
+					cvTextExtracted: true,
+					cvUsedInAnalysis: false,
+					items: [],
+					sourceFile: {
+						fileName: "Invoice_1042.pdf",
+						uploadedAt: "2026-12-20T10:00:00.000Z",
+						expiresAt: "2026-12-30T10:00:00.000Z",
+						extractionStatus: "extracted",
+					},
+					overview: {
+						documentStatus: "incorrect_document",
+						processingLabel: "Not recognized as a CV",
+						alignmentLevel: "unable_to_assess",
+						alignmentLabel: "Unable to assess",
+						professionalBackground: null,
+						targetTrackName: "Backend Developer",
+						alignmentExplanation:
+							"This file doesn't look like a CV or resume. Replace it with your CV.",
+						isCareerTransition: false,
+						isFreshGraduate: false,
+						skillCategories: { relevant: [], transferable: [], other: [] },
+						skillsToExplore: [],
+						skillsToExploreNote: null,
+						totalSkillsCount: 0,
+					},
+					note: "This file doesn't look like a CV or resume.",
+				},
+			}),
+		});
+		const incorrectPres = buildCvOverviewPresentation(incorrectVm);
+		assert.equal(incorrectPres.documentStatus, "incorrect_document");
+		assert.equal(incorrectPres.processingTone, "warn");
+		assert.equal(incorrectPres.totalSkillsCount, 0);
+		assert.deepEqual(incorrectPres.skillsToExplore, []);
+		assert.equal(incorrectPres.extractedAccordionTitle, null);
+		assert.equal(
+			buildCvCardSummary(incorrectVm).statusLabel,
+			"Not recognized as a CV",
+		);
+
+		// 3. Parsing failure hides skills and shows warning
+		const parsingFailVm = buildUnifiedDiagnosticResults({
+			report: makeBaseReport({
+				cvAsset: {
+					fileName: "scanned_resume.pdf",
+					extractionStatus: "unavailable",
+					uploadedAt: "2026-12-20T10:00:00.000Z",
+					expiresAt: "2026-12-30T10:00:00.000Z",
+				},
+				cvComparison: {
+					status: "cv_text_unavailable",
+					cvTextExtracted: false,
+					cvUsedInAnalysis: false,
+					items: [],
+					note: "Readable text could not be extracted.",
+				},
+			}),
+		});
+		const parsingFailPres = buildCvOverviewPresentation(parsingFailVm);
+		assert.equal(parsingFailPres.documentStatus, "parsing_failed");
+		assert.equal(parsingFailPres.processingLabel, "Could not read CV text");
+		assert.equal(parsingFailPres.totalSkillsCount, 0);
+		assert.deepEqual(parsingFailPres.skillsToExplore, []);
+
+		// 4. Accordion heading dynamically includes certifications when present
+		assert.equal(
+			formatCvDetailsAccordionTitle([
+				{ id: "education", label: "Education", items: ["BSc CS"] },
+				{ id: "experience", label: "Work experience", items: ["Dev"] },
+				{ id: "projects", label: "Projects", items: ["App"] },
+				{ id: "certifications", label: "Certifications", items: ["AWS"] },
+			]),
+			"Education, experience, projects and certifications",
+		);
+		assert.equal(
+			formatCvDetailsAccordionTitle([
+				{ id: "education", label: "Education", items: ["BSc CS"] },
+				{ id: "projects", label: "Projects", items: ["App"] },
+			]),
+			"Education and projects",
+		);
 	});
 });

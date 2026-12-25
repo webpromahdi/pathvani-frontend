@@ -360,6 +360,11 @@ function resolveEvaluationMethod(generator: SkillGapReport["generator"]): {
 function resolveCvDetails(
 	cv: GetDiagnosticCvResult | null | undefined,
 	reportCvAsset: SkillGapReport["cvAsset"],
+	sourceFile?: SkillGapReport["cvComparison"] extends infer C
+		? C extends { sourceFile?: infer S }
+			? S
+			: never
+		: never,
 ): UnifiedAssessmentDetails["cvStatus"] {
 	const currentCv = cv?.cv ?? null;
 
@@ -412,6 +417,28 @@ function resolveCvDetails(
 				extractionStatus === "unavailable"
 					? "Readable text could not be extracted from your CV. Only your Skill Test answers determine skill levels."
 					: "CV metadata is attached to this enrollment. Standalone CV review belongs to CV Studio.",
+		};
+	}
+
+	if (sourceFile?.fileName) {
+		const extractionStatus: "extracted" | "unavailable" | "unknown" =
+			sourceFile.extractionStatus === "extracted"
+				? "extracted"
+				: sourceFile.extractionStatus === "unavailable"
+					? "unavailable"
+					: "unknown";
+		const isExpired = sourceFile.expiresAt
+			? Date.parse(sourceFile.expiresAt) <= Date.now()
+			: true;
+		return {
+			hasCurrentCv: true,
+			fileName: sourceFile.fileName,
+			isExpired,
+			expiresAt: sourceFile.expiresAt ?? null,
+			extractionStatus,
+			note: isExpired
+				? "Your previously uploaded CV has expired. Temporary CV files are automatically deleted after their retention period."
+				: "CV metadata is attached to this enrollment. Standalone CV review belongs to CV Studio.",
 		};
 	}
 
@@ -1002,7 +1029,11 @@ export function buildUnifiedDiagnosticResults(
 
 	// 7. Assessment details, CV comparison & incomplete evaluation detection
 	const evalMethod = resolveEvaluationMethod(report.generator);
-	const cvDetails = resolveCvDetails(cv, report.cvAsset);
+	const cvDetails = resolveCvDetails(
+		cv,
+		report.cvAsset,
+		report.cvComparison?.sourceFile,
+	);
 	const cvComparison = resolveCvComparison(report, cvDetails);
 
 	const answeredInSkillMap = new Set<number>(

@@ -451,12 +451,62 @@ export interface DiagnosticCvExtractedDetails {
 	detectedSections: string[];
 }
 
+export type DiagnosticCvDocumentStatus =
+	| "processed"
+	| "insufficient_info"
+	| "incorrect_document"
+	| "parsing_failed"
+	| "expired"
+	| "not_uploaded";
+
+export type DiagnosticCvAlignmentLevel =
+	| "strong_alignment"
+	| "partial_overlap"
+	| "limited_overlap"
+	| "unrelated_background"
+	| "early_stage"
+	| "unable_to_assess";
+
+export interface DiagnosticCvSkillCategories {
+	relevant: string[];
+	transferable: string[];
+	other: string[];
+}
+
+export interface DiagnosticCvSourceFile {
+	fileName: string;
+	uploadedAt: string;
+	expiresAt?: string | null;
+	extractionStatus?: "extracted" | "unavailable" | null;
+}
+
+export interface DiagnosticCvOverview {
+	documentStatus: DiagnosticCvDocumentStatus;
+	processingLabel: string;
+	alignmentLevel: DiagnosticCvAlignmentLevel;
+	alignmentLabel: string;
+	professionalBackground: string | null;
+	targetTrackName: string;
+	alignmentExplanation: string;
+	isCareerTransition: boolean;
+	isFreshGraduate: boolean;
+	skillCategories: DiagnosticCvSkillCategories;
+	skillsToExplore: string[];
+	skillsToExploreNote: string | null;
+	totalSkillsCount: number;
+	packId?: string | null;
+	packVersion?: string | null;
+	analyzedAt?: string;
+}
+
 export interface DiagnosticCvComparison {
 	status: DiagnosticCvComparisonStatus;
 	cvTextExtracted: boolean | null;
 	cvUsedInAnalysis: boolean | null;
 	items: DiagnosticCvComparisonItem[];
 	extractedDetails?: DiagnosticCvExtractedDetails;
+	overview?: DiagnosticCvOverview;
+	sourceFile?: DiagnosticCvSourceFile | null;
 	note: string;
 }
 

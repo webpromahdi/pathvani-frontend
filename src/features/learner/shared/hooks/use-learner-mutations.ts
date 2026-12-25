@@ -17,6 +17,7 @@ import type { PaginatedResult } from "@/api/contracts/api";
 import { createSessionFromBackendUser } from "@/api/contracts/auth";
 import type {
 	SaveDiagnosticDraftInput,
+	SkillGapReport,
 	SubmitDiagnosticInput,
 } from "@/api/contracts/learner/diagnostic";
 import type {
@@ -160,7 +161,31 @@ export function useUploadCv() {
 				onboardingState: result.onboardingState,
 				extractedPlainTextCached: result.extractedPlainTextCached,
 			});
-			// Invalidate journey/overview/enrollments without wiping the in-memory CV extraction state
+			if (result.cvComparison) {
+				queryClient.setQueryData<SkillGapReport>(
+					learnerKeys.report(learnerId, result.enrollmentId),
+					(prev) =>
+						prev
+							? {
+									...prev,
+									cvComparison: result.cvComparison,
+									cvAsset: {
+										fileName: result.cv.fileName,
+										...(result.cv.fileSize !== null
+											? { fileSize: result.cv.fileSize }
+											: {}),
+										...(result.cv.mimeType !== null
+											? { mimeType: result.cv.mimeType }
+											: {}),
+										extractionStatus: result.cv.extractionStatus ?? null,
+										uploadedAt: result.cv.uploadedAt,
+										expiresAt: result.cv.expiresAt,
+									},
+								}
+							: prev,
+				);
+			}
+			// Invalidate journey/overview/enrollments/report without wiping the in-memory CV extraction state
 			void queryClient.invalidateQueries({
 				queryKey: learnerKeys.all(learnerId),
 				predicate: (query) => query.queryKey[2] !== "cv",
