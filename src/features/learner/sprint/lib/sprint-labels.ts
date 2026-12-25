@@ -32,18 +32,17 @@ export const PACE_OPTIONS: Array<{
 	{
 		value: "relaxed",
 		label: "Light",
-		detail: "More guided review and steadier pacing within your daily time.",
+		detail: "Short tasks with more guidance.",
 	},
 	{
 		value: "standard",
 		label: "Standard",
-		detail: "A balance of guided practice and independent challenges.",
+		detail: "A mix of guided and independent practice.",
 	},
 	{
 		value: "intensive",
 		label: "Intensive",
-		detail:
-			"More independent challenges and deeper practice within your daily time.",
+		detail: "More independent challenges.",
 	},
 ];
 

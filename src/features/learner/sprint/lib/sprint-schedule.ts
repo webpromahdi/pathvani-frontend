@@ -43,53 +43,84 @@ export const SPRINT_PACE_OPTIONS: Array<{
 	{
 		value: "relaxed",
 		label: "Light",
-		description:
-			"More guided review and steadier pacing within your daily time.",
+		description: "Short tasks with more guidance.",
 	},
 	{
 		value: "standard",
 		label: "Standard",
-		description: "A balance of guided practice and independent challenges.",
+		description: "A mix of guided and independent practice.",
 	},
 	{
 		value: "intensive",
 		label: "Intensive",
-		description:
-			"More independent challenges and deeper practice within your daily time.",
+		description: "More independent challenges.",
 	},
 ];
 
+export type PrimarySprintGoal =
+	| "balanced"
+	| "weak_areas"
+	| "interview_performance"
+	| "problem_solving";
+
 export const SPRINT_GOAL_OPTIONS: Array<{
-	value: SprintPreparationGoal;
+	value: PrimarySprintGoal;
 	label: string;
+	description: string;
 	shortFocus: string;
 }> = [
 	{
 		value: "balanced",
 		label: "Balanced preparation",
-		shortFocus: "Balanced",
+		description: "Build skills and practise interviews.",
+		shortFocus: "Balanced preparation",
 	},
 	{
-		value: "fundamentals",
-		label: "Strengthen technical fundamentals",
-		shortFocus: "Fundamentals",
-	},
-	{
-		value: "problem_solving",
-		label: "Improve problem-solving",
-		shortFocus: "Problem-solving",
+		value: "weak_areas",
+		label: "Improve weak areas",
+		description: "Focus on gaps from your Skill Test.",
+		shortFocus: "Improve weak areas",
 	},
 	{
 		value: "interview_performance",
-		label: "Improve interview performance",
-		shortFocus: "Interviews",
+		label: "Interview preparation",
+		description: "Practise explaining your answers.",
+		shortFocus: "Interview preparation",
 	},
 	{
-		value: "upcoming_interview",
-		label: "Prepare for an upcoming interview",
-		shortFocus: "Upcoming interview",
+		value: "problem_solving",
+		label: "Practical problem solving",
+		description: "Work through hands-on challenges.",
+		shortFocus: "Practical problem solving",
 	},
 ];
+
+export function normalizeSetupPreparationGoal(
+	goal: SprintPreparationGoal | null | undefined,
+): PrimarySprintGoal {
+	switch (goal) {
+		case "weak_areas":
+		case "fundamentals":
+			return "weak_areas";
+		case "interview_performance":
+		case "upcoming_interview":
+			return "interview_performance";
+		case "problem_solving":
+			return "problem_solving";
+		default:
+			return "balanced";
+	}
+}
+
+export function getPreparationGoalLabel(
+	goal: SprintPreparationGoal | null | undefined,
+): string {
+	const normalized = normalizeSetupPreparationGoal(goal);
+	return (
+		SPRINT_GOAL_OPTIONS.find((option) => option.value === normalized)?.label ??
+		"Balanced preparation"
+	);
+}
 
 export interface SprintScheduleDraft {
 	preferredStudyDays: number[];
@@ -142,7 +173,7 @@ export function createScheduleDraftFromPreferences(
 		customDailyMinutesText: isPreset ? "" : String(sourceMinutes),
 		dayOverrideInputs,
 		preferredPace: prefs.preferredPace,
-		preparationGoal: prefs.preparationGoal,
+		preparationGoal: normalizeSetupPreparationGoal(prefs.preparationGoal),
 		upcomingInterviewDate: prefs.upcomingInterviewDate ?? "",
 	};
 }
@@ -187,7 +218,7 @@ export function createScheduleDraftFromSprint(
 		customDailyMinutesText: isPreset ? "" : String(sourceMinutes),
 		dayOverrideInputs,
 		preferredPace: sourcePace,
-		preparationGoal: sourceGoal,
+		preparationGoal: normalizeSetupPreparationGoal(sourceGoal),
 		upcomingInterviewDate: sourceInterviewDate,
 	};
 }
@@ -277,14 +308,27 @@ export function formatDurationCompact(totalMinutes: number): string {
 	return `${hours}h ${mins}m`;
 }
 
+export interface WeeklyBarDayItem {
+	day: number;
+	short: string;
+	full: string;
+	minutes: number;
+	isRest: boolean;
+	durationLabel: string;
+}
+
 export interface WeeklyCommitmentSummary {
 	totalMinutes: number;
 	activeDaysCount: number;
+	restDaysCount: number;
 	restDayShorts: string[];
 	isCustomized: boolean;
 	formattedTotal: string;
 	breakdownLabel: string;
+	studyRestSummaryLabel: string;
 	perDayBreakdown: Array<{ day: number; short: string; minutes: number }>;
+	weeklyBarDays: WeeklyBarDayItem[];
+	maxDayMinutes: number;
 	paceLabel: string;
 	focusLabel: string;
 }
@@ -301,29 +345,49 @@ export function computeWeeklyCommitment(
 	const baseMinutes = check.resolvedDailyMinutes;
 	const selectedSet = new Set(draft.preferredStudyDays);
 
-	const perDayBreakdown = [...draft.preferredStudyDays]
-		.sort((a, b) => a - b)
-		.map((day) => {
-			const overrideVal = check.resolvedOverrides[day];
-			const minutes = overrideVal ?? baseMinutes;
-			const short =
-				ISO_WEEKDAY_ITEMS.find((item) => item.value === day)?.short ?? "";
-			return { day, short, minutes };
-		});
+	const weeklyBarDays: WeeklyBarDayItem[] = ISO_WEEKDAY_ITEMS.map((item) => {
+		const isSelected = selectedSet.has(item.value);
+		const minutes = isSelected
+			? (check.resolvedOverrides[item.value] ?? baseMinutes)
+			: 0;
+		return {
+			day: item.value,
+			short: item.short,
+			full: item.full,
+			minutes,
+			isRest: !isSelected,
+			durationLabel: isSelected ? `${minutes}m` : "Rest",
+		};
+	});
+
+	const perDayBreakdown = weeklyBarDays
+		.filter((item) => !item.isRest)
+		.map((item) => ({
+			day: item.day,
+			short: item.short,
+			minutes: item.minutes,
+		}));
 
 	const totalMinutes = perDayBreakdown.reduce(
 		(sum, item) => sum + item.minutes,
 		0,
 	);
+	const maxDayMinutes = perDayBreakdown.reduce(
+		(max, item) => Math.max(max, item.minutes),
+		0,
+	);
 	const uniqueDurations = new Set(perDayBreakdown.map((item) => item.minutes));
 	const isCustomized = perDayBreakdown.length > 0 && uniqueDurations.size > 1;
 
-	const restDayShorts = ISO_WEEKDAY_ITEMS.filter(
-		(item) => !selectedSet.has(item.value),
-	).map((item) => item.short);
+	const restDayShorts = weeklyBarDays
+		.filter((item) => item.isRest)
+		.map((item) => item.short);
 
 	const activeDaysCount = perDayBreakdown.length;
+	const restDaysCount = restDayShorts.length;
 	const dayWord = activeDaysCount === 1 ? "day" : "days";
+	const studyDayWord = activeDaysCount === 1 ? "study day" : "study days";
+	const restDayWord = restDaysCount === 1 ? "rest day" : "rest days";
 	const uniformMinutes = perDayBreakdown[0]?.minutes ?? baseMinutes;
 	const breakdownLabel =
 		activeDaysCount === 0
@@ -331,22 +395,25 @@ export function computeWeeklyCommitment(
 			: isCustomized
 				? `${activeDaysCount} ${dayWord} · customized schedule`
 				: `${activeDaysCount} ${dayWord} × ${uniformMinutes} min`;
+	const studyRestSummaryLabel = `${activeDaysCount} ${studyDayWord} · ${restDaysCount} ${restDayWord}`;
 
 	const paceLabel =
 		SPRINT_PACE_OPTIONS.find((p) => p.value === draft.preferredPace)?.label ??
 		"Standard";
-	const focusLabel =
-		SPRINT_GOAL_OPTIONS.find((g) => g.value === draft.preparationGoal)
-			?.shortFocus ?? "Balanced";
+	const focusLabel = getPreparationGoalLabel(draft.preparationGoal);
 
 	return {
 		totalMinutes,
 		activeDaysCount,
+		restDaysCount,
 		restDayShorts,
 		isCustomized,
 		formattedTotal: formatDurationCompact(totalMinutes),
 		breakdownLabel,
+		studyRestSummaryLabel,
 		perDayBreakdown,
+		weeklyBarDays,
+		maxDayMinutes,
 		paceLabel,
 		focusLabel,
 	};

@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { LEARNER_ROUTES } from "@/config/routes";
 import {
 	learnerKeys,
+	useDiagnosticPriorities,
 	useLearnerId,
 	useLearnerJourney,
 } from "@/features/learner/shared/hooks/use-learner-queries";
@@ -103,6 +104,17 @@ export default function SprintPlannerScreen() {
 	const preferencesQuery = useSprintPreferences(
 		enrollmentId,
 		Boolean(enrollmentId && isActivePaid && sprint && !sprint.setupCompleted),
+	);
+
+	const prioritiesQuery = useDiagnosticPriorities(
+		enrollmentId,
+		Boolean(
+			enrollmentId &&
+				isActivePaid &&
+				sprint &&
+				!sprint.setupCompleted &&
+				sprint.accessState.diagnosticCompleted,
+		),
 	);
 
 	const serverGenerationStatus = sprint?.latestGeneration?.status ?? null;
@@ -570,6 +582,8 @@ export default function SprintPlannerScreen() {
 				}}
 				isSubmitting={upsertPreferences.isPending || generateSprint.isPending}
 				submitError={generationError}
+				priorities={prioritiesQuery.data ?? null}
+				isPrioritiesLoading={prioritiesQuery.isPending}
 			/>
 		);
 	}

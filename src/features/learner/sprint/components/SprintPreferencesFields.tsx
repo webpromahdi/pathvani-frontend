@@ -19,6 +19,7 @@ import {
 import { FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
 	Select,
 	SelectContent,
@@ -31,6 +32,7 @@ import {
 	ISO_WEEKDAY_ITEMS,
 	MAX_DAILY_MINUTES,
 	MIN_DAILY_MINUTES,
+	normalizeSetupPreparationGoal,
 	SPRINT_GOAL_OPTIONS,
 	SPRINT_PACE_OPTIONS,
 	type SprintDraftValidation,
@@ -49,13 +51,12 @@ interface SprintPreferencesFieldsProps {
 }
 
 /**
- * Shared preference controls reused by both Sprint Setup (01-Sprint-Setup)
- * and Edit Schedule dialog (04-Edit-Schedule) so validation and behavior stay identical.
+ * Shared preference controls reused by both Sprint Setup and Edit Schedule dialog
+ * so validation, pace intensity options, and focus goal selections stay consistent.
  */
 export default function SprintPreferencesFields({
 	draft,
 	validation,
-	todayDate,
 	variant,
 	idPrefix,
 	disabled = false,
@@ -66,14 +67,7 @@ export default function SprintPreferencesFields({
 	);
 	const [customizeOpen, setCustomizeOpen] = useState(hasAnyOverride);
 
-	const selectedPaceMeta = SPRINT_PACE_OPTIONS.find(
-		(opt) => opt.value === draft.preferredPace,
-	) ??
-		SPRINT_PACE_OPTIONS[1] ?? {
-			value: "standard" as const,
-			label: "Standard",
-			description: "A balance of guided practice and independent challenges.",
-		};
+	const normalizedGoal = normalizeSetupPreparationGoal(draft.preparationGoal);
 
 	const toggleDay = (isoDay: number) => {
 		if (disabled) return;
@@ -168,11 +162,11 @@ export default function SprintPreferencesFields({
 
 	return (
 		<div className={cn("flex flex-col", sectionSpacing)}>
-			{/* A. PREPARATION DAYS */}
+			{/* A. STUDY DAYS WITH CHECKMARK INDICATORS */}
 			<fieldset className="m-0 flex flex-col gap-2.5 border-0 p-0">
 				<legend className={headingClass}>
 					{variant === "setup"
-						? "Which days can you prepare?"
+						? "Which days can you study?"
 						: "Preparation days"}
 				</legend>
 				<div className="grid grid-cols-7 gap-1.5 sm:gap-2">
@@ -184,25 +178,23 @@ export default function SprintPreferencesFields({
 								type="button"
 								disabled={disabled}
 								aria-pressed={selected}
-								aria-label={`${day.full}${selected ? ", selected" : ", rest day"}`}
+								aria-label={`${day.full}${selected ? ", study day" : ", rest day"}`}
 								onClick={() => toggleDay(day.value)}
 								className={cn(
-									"relative flex min-h-11 flex-col items-center justify-center border px-1 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 sm:text-sm",
+									"relative flex min-h-11 flex-col items-center justify-center gap-0.5 border px-1 py-1.5 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 sm:flex-row sm:gap-1.5 sm:px-2 sm:text-sm",
 									selected
 										? "border-primary bg-primary font-semibold text-primary-foreground"
 										: "border-border bg-card text-foreground hover:border-primary/50 hover:bg-surface",
 								)}
 							>
+								{selected ? (
+									<CheckIcon
+										className="size-3 shrink-0 sm:size-3.5"
+										strokeWidth={2.5}
+										aria-hidden="true"
+									/>
+								) : null}
 								<span>{day.short}</span>
-								<span
-									aria-hidden="true"
-									className={cn(
-										"mt-0.5 h-0.5 w-3.5 transition-opacity",
-										selected
-											? "bg-primary-foreground/80 opacity-100"
-											: "opacity-0",
-									)}
-								/>
 							</button>
 						);
 					})}
@@ -216,13 +208,13 @@ export default function SprintPreferencesFields({
 				) : null}
 			</fieldset>
 
-			{variant === "setup" ? <hr className="border-border" /> : null}
-
 			{/* B. DAILY PREPARATION TIME */}
 			<div className="flex flex-col gap-3">
 				<div className="flex items-center justify-between gap-2">
 					<Label htmlFor={`${idPrefix}-daily-time`} className={headingClass}>
-						Time per day
+						{variant === "setup"
+							? "How much time can you study each day?"
+							: "Time per day"}
 					</Label>
 				</div>
 
@@ -302,7 +294,7 @@ export default function SprintPreferencesFields({
 
 				{draft.isCustomDailyMinutes ? (
 					<div className="flex flex-col gap-1.5">
-						<div className="flex items-center gap-2.5">
+						<div className="flex flex-wrap items-center gap-2.5">
 							<Label
 								htmlFor={`${idPrefix}-custom-minutes`}
 								className="text-xs font-medium text-muted-foreground"
@@ -346,7 +338,7 @@ export default function SprintPreferencesFields({
 
 				{/* Expandable per-day override editor */}
 				<Collapsible open={customizeOpen} onOpenChange={setCustomizeOpen}>
-					<div className="flex items-center justify-between gap-2">
+					<div className="flex flex-wrap items-center justify-between gap-2">
 						<CollapsibleTrigger
 							type="button"
 							disabled={disabled || draft.preferredStudyDays.length === 0}
@@ -376,7 +368,7 @@ export default function SprintPreferencesFields({
 					<CollapsibleContent className="pt-3">
 						{draft.preferredStudyDays.length === 0 ? (
 							<p className="border bg-surface px-3.5 py-2.5 text-xs text-muted-foreground">
-								Select at least one preparation day above to customize daily
+								Select at least one study day above to customize daily
 								durations.
 							</p>
 						) : (
@@ -441,113 +433,117 @@ export default function SprintPreferencesFields({
 				</Collapsible>
 			</div>
 
-			{variant === "setup" ? <hr className="border-border" /> : null}
-
-			{/* C. PREPARATION PACE */}
+			{/* C. DESCRIPTIVE PREPARATION PACE CARDS */}
 			<fieldset className="m-0 flex flex-col gap-2.5 border-0 p-0">
-				<legend className={headingClass}>Preparation pace</legend>
-				<div className="grid grid-cols-3 border border-border bg-card">
+				<legend className={headingClass}>
+					{variant === "setup"
+						? "Choose your preparation pace"
+						: "Preparation pace"}
+				</legend>
+				<RadioGroup
+					value={draft.preferredPace}
+					disabled={disabled}
+					onValueChange={(value) => handlePaceChange(value as PreparationPace)}
+					className={cn(
+						"grid grid-cols-1 sm:grid-cols-3",
+						variant === "setup" ? "gap-3" : "gap-2",
+					)}
+				>
 					{SPRINT_PACE_OPTIONS.map((option) => {
 						const selected = draft.preferredPace === option.value;
+						const radioId = `${idPrefix}-pace-${option.value}`;
 						return (
-							<button
+							<label
 								key={option.value}
-								type="button"
-								aria-pressed={selected}
-								disabled={disabled}
-								onClick={() => handlePaceChange(option.value)}
+								htmlFor={radioId}
 								className={cn(
-									"inline-flex min-h-11 items-center justify-center gap-1.5 border-r border-border px-2 text-xs font-medium transition-colors outline-none last:border-r-0 focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 sm:text-sm",
+									"group flex cursor-pointer items-start gap-2.5 border p-3.5 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
+									disabled && "cursor-not-allowed opacity-50",
 									selected
-										? "border-primary bg-secondary font-semibold text-primary ring-1 ring-inset ring-primary"
-										: "bg-card text-foreground hover:bg-surface",
+										? "border-primary bg-secondary/75 dark:bg-secondary/60"
+										: "border-border bg-card hover:border-primary/45 hover:bg-surface",
 								)}
 							>
-								{selected ? (
-									<CheckIcon className="size-3.5 shrink-0" aria-hidden="true" />
-								) : null}
-								<span>{option.label}</span>
-							</button>
+								<RadioGroupItem
+									id={radioId}
+									value={option.value}
+									className="mt-0.5 shrink-0"
+								/>
+								<span className="flex min-w-0 flex-col gap-1">
+									<span
+										className={cn(
+											"text-sm leading-tight font-semibold",
+											selected ? "text-primary" : "text-foreground",
+										)}
+									>
+										{option.label}
+									</span>
+									<span className="text-xs/relaxed text-muted-foreground">
+										{option.description}
+									</span>
+								</span>
+							</label>
 						);
 					})}
-				</div>
-				<p className="text-xs/relaxed text-muted-foreground">
-					{selectedPaceMeta.description}
-				</p>
+				</RadioGroup>
 			</fieldset>
 
-			{variant === "setup" ? <hr className="border-border" /> : null}
-
-			{/* D. PREPARATION GOAL */}
-			<div className="flex flex-col gap-2.5">
-				<Label htmlFor={`${idPrefix}-goal`} className={headingClass}>
-					Preparation goal
-				</Label>
-				<Select
-					value={draft.preparationGoal}
+			{/* D. 2×2 SELECTABLE PREPARATION GOAL CARDS */}
+			<fieldset className="m-0 flex flex-col gap-2.5 border-0 p-0">
+				<legend className={headingClass}>
+					{variant === "setup"
+						? "What would you like to focus on?"
+						: "Preparation focus"}
+				</legend>
+				<RadioGroup
+					value={normalizedGoal}
 					disabled={disabled}
 					onValueChange={(value) =>
 						handleGoalChange(value as SprintPreparationGoal)
 					}
+					className={cn(
+						"grid grid-cols-1 sm:grid-cols-2",
+						variant === "setup" ? "gap-3" : "gap-2",
+					)}
 				>
-					<SelectTrigger
-						id={`${idPrefix}-goal`}
-						className="h-11 w-full bg-card text-sm"
-					>
-						<SelectValue placeholder="Select preparation goal" />
-					</SelectTrigger>
-					<SelectContent>
-						{SPRINT_GOAL_OPTIONS.map((option) => (
-							<SelectItem
+					{SPRINT_GOAL_OPTIONS.map((option) => {
+						const selected = normalizedGoal === option.value;
+						const radioId = `${idPrefix}-goal-${option.value}`;
+						return (
+							<label
 								key={option.value}
-								value={option.value}
-								className="text-sm"
+								htmlFor={radioId}
+								className={cn(
+									"group flex cursor-pointer items-start gap-2.5 border p-3.5 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
+									disabled && "cursor-not-allowed opacity-50",
+									selected
+										? "border-primary bg-secondary/75 dark:bg-secondary/60"
+										: "border-border bg-card hover:border-primary/45 hover:bg-surface",
+								)}
 							>
-								{option.label}
-							</SelectItem>
-						))}
-					</SelectContent>
-				</Select>
-
-				{draft.preparationGoal === "upcoming_interview" ? (
-					<div className="mt-1 flex flex-col gap-1.5 border border-border bg-surface p-3.5">
-						<Label
-							htmlFor={`${idPrefix}-interview-date`}
-							className="text-xs font-medium text-foreground"
-						>
-							Target interview date{" "}
-							<span className="font-normal text-muted-foreground">
-								(optional)
-							</span>
-						</Label>
-						<Input
-							id={`${idPrefix}-interview-date`}
-							type="date"
-							min={todayDate}
-							disabled={disabled}
-							value={draft.upcomingInterviewDate}
-							aria-invalid={validation.errors.interviewDate ? true : undefined}
-							onChange={(e) =>
-								onChange({
-									...draft,
-									upcomingInterviewDate: e.target.value,
-								})
-							}
-							className="h-10 max-w-xs bg-card text-sm"
-						/>
-						{validation.errors.interviewDate ? (
-							<FieldError className="text-xs">
-								{validation.errors.interviewDate}
-							</FieldError>
-						) : (
-							<p className="text-xs text-muted-foreground">
-								Used to prioritize high-impact interview topics before your
-								target date.
-							</p>
-						)}
-					</div>
-				) : null}
-			</div>
+								<RadioGroupItem
+									id={radioId}
+									value={option.value}
+									className="mt-0.5 shrink-0"
+								/>
+								<span className="flex min-w-0 flex-col gap-1">
+									<span
+										className={cn(
+											"text-sm leading-tight font-semibold",
+											selected ? "text-primary" : "text-foreground",
+										)}
+									>
+										{option.label}
+									</span>
+									<span className="text-xs/relaxed text-muted-foreground">
+										{option.description}
+									</span>
+								</span>
+							</label>
+						);
+					})}
+				</RadioGroup>
+			</fieldset>
 		</div>
 	);
 }

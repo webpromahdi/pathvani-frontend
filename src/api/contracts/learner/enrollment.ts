@@ -36,6 +36,7 @@ export type PreparationPace = "relaxed" | "standard" | "intensive";
 
 export type SprintPreparationGoal =
 	| "balanced"
+	| "weak_areas"
 	| "fundamentals"
 	| "problem_solving"
 	| "interview_performance"

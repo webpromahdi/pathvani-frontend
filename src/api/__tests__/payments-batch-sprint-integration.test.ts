@@ -16,7 +16,12 @@ import {
 	getTaskTypeLabel,
 	mapSprintGenerationStageToIndex,
 } from "@/features/learner/sprint/lib/sprint-labels";
-import { computePausePreview } from "@/features/learner/sprint/lib/sprint-schedule";
+import {
+	computePausePreview,
+	computeWeeklyCommitment,
+	normalizeSetupPreparationGoal,
+	validateScheduleDraft,
+} from "@/features/learner/sprint/lib/sprint-schedule";
 import { getPaymentStatusLabel } from "@/features/learner/subscription/lib/payment-labels";
 import {
 	evaluateCheckoutEligibility,
@@ -1417,5 +1422,64 @@ describe("Task 16 — Preparation Pause, Extended Pause Approval & Early Resumpt
 		assert.equal(preview.valid, true);
 		assert.equal(preview.calendarDays, 10);
 		assert.equal(preview.requiresApproval, true);
+	});
+
+	it("computes live weekly commitment, dynamic 7-day bar durations, custom overrides, and 2x2 goal normalization", () => {
+		const draft = {
+			preferredStudyDays: [1, 2, 3, 4, 5],
+			dailyMinutes: 45,
+			isCustomDailyMinutes: false,
+			customDailyMinutesText: "",
+			dayOverrideInputs: { 2: "60", 6: "90" }, // 6 is unselected rest day -> must not count!
+			preferredPace: "standard" as const,
+			preparationGoal: "weak_areas" as const,
+			upcomingInterviewDate: "",
+		};
+		const validation = validateScheduleDraft(draft, "2026-12-23");
+		assert.equal(validation.valid, true);
+		assert.deepEqual(validation.resolvedOverrides, { 2: 60 });
+
+		const commitment = computeWeeklyCommitment(draft, validation);
+		assert.equal(commitment.totalMinutes, 4 * 45 + 60);
+		assert.equal(commitment.formattedTotal, "4h");
+		assert.equal(commitment.activeDaysCount, 5);
+		assert.equal(commitment.restDaysCount, 2);
+		assert.equal(
+			commitment.studyRestSummaryLabel,
+			"5 study days · 2 rest days",
+		);
+		assert.deepEqual(commitment.restDayShorts, ["Sat", "Sun"]);
+		assert.equal(commitment.paceLabel, "Standard");
+		assert.equal(commitment.focusLabel, "Improve weak areas");
+		assert.equal(commitment.maxDayMinutes, 60);
+		assert.equal(commitment.weeklyBarDays.length, 7);
+		assert.deepEqual(
+			commitment.weeklyBarDays.map((d) => ({
+				short: d.short,
+				minutes: d.minutes,
+				isRest: d.isRest,
+				durationLabel: d.durationLabel,
+			})),
+			[
+				{ short: "Mon", minutes: 45, isRest: false, durationLabel: "45m" },
+				{ short: "Tue", minutes: 60, isRest: false, durationLabel: "60m" },
+				{ short: "Wed", minutes: 45, isRest: false, durationLabel: "45m" },
+				{ short: "Thu", minutes: 45, isRest: false, durationLabel: "45m" },
+				{ short: "Fri", minutes: 45, isRest: false, durationLabel: "45m" },
+				{ short: "Sat", minutes: 0, isRest: true, durationLabel: "Rest" },
+				{ short: "Sun", minutes: 0, isRest: true, durationLabel: "Rest" },
+			],
+		);
+
+		// Legacy goal normalization maps cleanly to the 2x2 options
+		assert.equal(normalizeSetupPreparationGoal("fundamentals"), "weak_areas");
+		assert.equal(
+			normalizeSetupPreparationGoal("upcoming_interview"),
+			"interview_performance",
+		);
+		assert.equal(
+			normalizeSetupPreparationGoal("problem_solving"),
+			"problem_solving",
+		);
 	});
 });
