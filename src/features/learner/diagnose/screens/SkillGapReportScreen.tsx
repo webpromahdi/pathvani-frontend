@@ -13,13 +13,15 @@ import AssessmentAnalysisScreen, {
 } from "@/features/assessment/components/AssessmentAnalysisScreen";
 import CvComparisonCard from "@/features/learner/diagnose/components/CvComparisonCard";
 import DiagnosticResultsSheet from "@/features/learner/diagnose/components/DiagnosticResultsSheet";
-import ExploreResultsCard from "@/features/learner/diagnose/components/ExploreResultsCard";
-import PracticeNextCard from "@/features/learner/diagnose/components/PracticeNextCard";
+import InitialSkillMapSection from "@/features/learner/diagnose/components/InitialSkillMapSection";
+import RecommendedPrioritiesSection from "@/features/learner/diagnose/components/RecommendedPrioritiesSection";
 import ResultOverviewHeader from "@/features/learner/diagnose/components/ResultOverviewHeader";
 import ResultsNextStepSection from "@/features/learner/diagnose/components/ResultsNextStepSection";
-import StrengthsSection from "@/features/learner/diagnose/components/StrengthsSection";
+import SkillGapReportSection from "@/features/learner/diagnose/components/SkillGapReportSection";
 import {
-	buildOverviewHeadline,
+	buildCvCardSummary,
+	buildOverviewSubtitle,
+	buildSkillGapItems,
 	type DiagnosticSheetPanel,
 } from "@/features/learner/diagnose/lib/results-presentation";
 import {
@@ -201,10 +203,6 @@ export default function SkillGapReportView() {
 			handleInspectQuestion(resolved.questionNumber);
 			return;
 		}
-		if (resolved.sectionId === "skill-map") {
-			handleOpenSheet("map");
-			return;
-		}
 		if (resolved.sectionId === "question-feedback") {
 			handleOpenSheet("qs");
 			return;
@@ -276,82 +274,68 @@ export default function SkillGapReportView() {
 		);
 	}
 
-	const availableQuestionNumbers = new Set(
-		viewModel.questionFeedback.items.map((item) => item.questionNumber),
-	);
 	const unratedQuestionNumbers =
 		viewModel.incompleteReport.missingEvaluationQuestionNumbers;
-	const unratedSet = new Set(unratedQuestionNumbers);
-	const skippedQuestionNumbers = viewModel.questionFeedback.items
-		.filter(
-			(item) =>
-				item.status === "unassessed" && !unratedSet.has(item.questionNumber),
-		)
-		.map((item) => item.questionNumber);
-	const headline = buildOverviewHeadline(viewModel);
-	const showAllStrengthsLink =
-		viewModel.areasToImprove.items.length === 0 &&
-		viewModel.areasToImprove.emptyReason === "no_priority_gaps" &&
-		unratedQuestionNumbers.length === 0;
+	const subtitle = buildOverviewSubtitle(viewModel);
+	const cvSummary = buildCvCardSummary(viewModel);
+	const skillGapItems = buildSkillGapItems(viewModel);
 
 	return (
 		<>
-			<article className="mx-auto flex w-full max-w-[1160px] flex-col py-1 sm:py-2">
-				{/* 01 — Skill Test Results overview */}
+			<article className="mx-auto flex w-full max-w-[960px] flex-col gap-8 py-1 sm:py-2">
+				{/* 01 — Skill Test Results header */}
 				<ResultOverviewHeader
 					overview={viewModel.overview}
-					primaryLine={headline.primaryLine}
-					skippedLine={headline.skippedLine}
+					subtitle={subtitle}
 				/>
 
-				{/* 02–05 — Asymmetric two-column layout (mobile order: Focus -> Strengths -> CV -> Explore) */}
-				<div className="mt-6 grid gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
-					<div className="flex min-w-0 flex-col gap-5">
-						<PracticeNextCard
-							areasToImprove={viewModel.areasToImprove}
-							totalQuestions={viewModel.overview.totalQuestions}
-							totalAreasCount={viewModel.skillCoverage.totalAreasCount}
-							unratedQuestionNumbers={unratedQuestionNumbers}
-							retryIncompleteEligible={viewModel.incompleteReport.retryEligible}
-							isRepairingIncomplete={retryMutation.isPending}
-							onRepairIncomplete={handleRetryOrRepairAnalysis}
-							skippedQuestionNumbers={skippedQuestionNumbers}
-							availableQuestionNumbers={availableQuestionNumbers}
-							onInspectQuestion={handleInspectQuestion}
-							onOpenSheet={handleOpenSheet}
-							prioritiesPartialError={prioritiesQuery.isError}
-							onRetryPriorities={() => void prioritiesQuery.refetch()}
-						/>
+				{/* 02 — Your CV analysis summary */}
+				<CvComparisonCard summary={cvSummary} onOpenSheet={handleOpenSheet} />
 
-						<StrengthsSection
-							strengths={viewModel.strengths}
-							availableQuestionNumbers={availableQuestionNumbers}
-							onInspectQuestion={handleInspectQuestion}
-							onOpenSheet={handleOpenSheet}
-							showAllStrengthsLink={showAllStrengthsLink}
-						/>
-					</div>
+				{/* 03 — Your Skill-Gap Report (Strengths & Skill Gaps) */}
+				<SkillGapReportSection
+					strengths={viewModel.strengths}
+					skillGaps={skillGapItems}
+					areasToImprove={viewModel.areasToImprove}
+					unratedQuestionNumbers={unratedQuestionNumbers}
+					retryIncompleteEligible={viewModel.incompleteReport.retryEligible}
+					isRepairingIncomplete={retryMutation.isPending}
+					onRepairIncomplete={handleRetryOrRepairAnalysis}
+				/>
 
-					<div className="flex min-w-0 flex-col gap-5">
-						<CvComparisonCard
-							cvStatus={viewModel.assessmentDetails.cvStatus}
-							cvComparison={viewModel.cvComparison}
-							onOpenSheet={handleOpenSheet}
-						/>
+				{/* 04 — Your Initial Skill Map preview table */}
+				<InitialSkillMapSection
+					skillCoverage={viewModel.skillCoverage}
+					answeredCount={viewModel.overview.answeredCount}
+					skillMapPartialError={skillMapQuery.isError}
+					onRetrySkillMap={() => void skillMapQuery.refetch()}
+					onOpenSheet={handleOpenSheet}
+				/>
 
-						<ExploreResultsCard
-							totalAreasCount={viewModel.skillCoverage.totalAreasCount}
-							totalQuestions={viewModel.overview.totalQuestions}
-							onOpenSheet={handleOpenSheet}
-						/>
-					</div>
-				</div>
+				{/* 05 — What to Learn Next (Ranked preparation priorities) */}
+				<RecommendedPrioritiesSection
+					areasToImprove={viewModel.areasToImprove}
+					totalQuestions={viewModel.overview.totalQuestions}
+					totalAreasCount={viewModel.skillCoverage.totalAreasCount}
+					unratedQuestionNumbers={unratedQuestionNumbers}
+					retryIncompleteEligible={viewModel.incompleteReport.retryEligible}
+					isRepairingIncomplete={retryMutation.isPending}
+					onRepairIncomplete={handleRetryOrRepairAnalysis}
+					onOpenSheet={handleOpenSheet}
+					prioritiesPartialError={prioritiesQuery.isError}
+					onRetryPriorities={() => void prioritiesQuery.refetch()}
+				/>
 
-				{/* 06 — Next preparation action & footer */}
-				<ResultsNextStepSection action={viewModel.nextStep.action} />
+				{/* 06 — Preparation CTA banner & footer links */}
+				<ResultsNextStepSection
+					action={viewModel.nextStep.action}
+					answeredCount={viewModel.overview.answeredCount}
+					totalQuestions={viewModel.overview.totalQuestions}
+					onOpenSheet={handleOpenSheet}
+				/>
 			</article>
 
-			{/* Slide-over detail drawer for Initial Skill Map, Question Feedback, CV & Assessment Details */}
+			{/* Slide-over detail drawer for Initial Skill Map, Question Feedback, Extracted CV Details & Assessment Details */}
 			<DiagnosticResultsSheet
 				activePanel={activeSheet}
 				onOpenChange={(open) => {

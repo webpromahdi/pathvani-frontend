@@ -254,6 +254,19 @@ export interface SkillGapFinding {
 	questionNumbers?: number[];
 }
 
+export interface DiagnosticReportFeedbackItem {
+	title: string;
+	detail: string;
+	category?:
+		| "weak_concept"
+		| "missing_knowledge"
+		| "incorrect_understanding"
+		| "practical_gap";
+	skillNodeId?: string | null;
+	areaId?: string | null;
+	questionNumbers?: number[];
+}
+
 export interface InitialSkillMapNode {
 	areaId: string;
 	skillId: string;
@@ -429,11 +442,21 @@ export interface DiagnosticCvComparisonItem {
 	questionNumbers: number[];
 }
 
+export interface DiagnosticCvExtractedDetails {
+	skills: string[];
+	education: string[];
+	experience: string[];
+	projects: string[];
+	certifications: string[];
+	detectedSections: string[];
+}
+
 export interface DiagnosticCvComparison {
 	status: DiagnosticCvComparisonStatus;
 	cvTextExtracted: boolean | null;
 	cvUsedInAnalysis: boolean | null;
 	items: DiagnosticCvComparisonItem[];
+	extractedDetails?: DiagnosticCvExtractedDetails;
 	note: string;
 }
 
@@ -472,6 +495,8 @@ export interface SkillGapReport {
 		needsImprovement: SkillGapFinding;
 		missingConcept: SkillGapFinding;
 		communication: SkillGapFinding;
+		strengthItems?: DiagnosticReportFeedbackItem[];
+		skillGapItems?: DiagnosticReportFeedbackItem[];
 	};
 	unassessedAreas: UnassessedAreaNotice[];
 	unassessedReportNote: string | null;
@@ -709,6 +734,8 @@ export interface BackendMappedDiagnosticReport {
 		needsImprovement: SkillGapFinding;
 		missingConcept: SkillGapFinding;
 		communication: SkillGapFinding;
+		strengthItems?: DiagnosticReportFeedbackItem[];
+		skillGapItems?: DiagnosticReportFeedbackItem[];
 	};
 	unassessedAreas: UnassessedAreaNotice[];
 	unassessedReportNote: string | null;
