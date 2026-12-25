@@ -19,8 +19,6 @@ interface RecommendedPrioritiesSectionProps {
 	retryIncompleteEligible: boolean;
 	isRepairingIncomplete: boolean;
 	onRepairIncomplete: () => void;
-	availableQuestionNumbers: ReadonlySet<number>;
-	onInspectQuestion: (questionNumber: number) => void;
 	onOpenSheet: (panel: DiagnosticSheetPanel) => void;
 	prioritiesPartialError: boolean;
 	onRetryPriorities: () => void;
@@ -34,8 +32,6 @@ export default function RecommendedPrioritiesSection({
 	retryIncompleteEligible,
 	isRepairingIncomplete,
 	onRepairIncomplete,
-	availableQuestionNumbers,
-	onInspectQuestion,
 	onOpenSheet,
 	prioritiesPartialError,
 	onRetryPriorities,
@@ -77,40 +73,9 @@ export default function RecommendedPrioritiesSection({
 								</span>
 
 								<div className="min-w-0">
-									<div className="flex items-start justify-between gap-3">
-										<h3 className="text-[16px] leading-snug font-bold tracking-[-0.02em] text-foreground sm:text-[17px]">
-											{item.title}
-										</h3>
-
-										{item.questionNumbers.length > 0 ? (
-											<div className="flex shrink-0 flex-wrap items-center gap-2 pt-0.5">
-												{item.questionNumbers.map((num) =>
-													availableQuestionNumbers.has(num) ? (
-														<button
-															key={num}
-															type="button"
-															aria-label={`Review question ${num}`}
-															onClick={() => onInspectQuestion(num)}
-															className="inline-flex items-center gap-0.5 text-xs font-semibold whitespace-nowrap text-primary transition-colors hover:underline hover:underline-offset-4"
-														>
-															<span>Q{num}</span>
-															<ArrowUpRightIcon
-																className="size-3"
-																aria-hidden="true"
-															/>
-														</button>
-													) : (
-														<span
-															key={num}
-															className="text-xs font-semibold text-muted-foreground"
-														>
-															Q{num}
-														</span>
-													),
-												)}
-											</div>
-										) : null}
-									</div>
+									<h3 className="text-[16px] leading-snug font-bold tracking-[-0.02em] text-foreground sm:text-[17px]">
+										{item.title}
+									</h3>
 
 									{rationale ? (
 										<p className="mt-1 text-sm/relaxed text-muted-foreground">
@@ -199,9 +164,6 @@ export default function RecommendedPrioritiesSection({
 							</p>
 							<p className="text-sm/relaxed text-muted-foreground">
 								{areasToImprove.emptyMessage}
-								{areasToImprove.unassessedAreas.length > 0
-									? " Skipped areas remain unassessed and were excluded from this ranking."
-									: ""}
 							</p>
 							{totalAreasCount > 0 ? (
 								<button
@@ -224,12 +186,6 @@ export default function RecommendedPrioritiesSection({
 					</p>
 				</div>
 			)}
-
-			{areasToImprove.unassessedRankingNote && items.length > 0 ? (
-				<p className="mt-4 text-xs/relaxed text-muted-foreground">
-					{areasToImprove.unassessedRankingNote}
-				</p>
-			) : null}
 
 			{unratedQuestionNumbers.length > 0 &&
 			items.length > 0 &&

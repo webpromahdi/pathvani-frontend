@@ -1,15 +1,19 @@
 "use client";
 
 import {
-	ArrowUpRightIcon,
 	CheckCircle2Icon,
+	ChevronDownIcon,
+	ChevronUpIcon,
 	Loader2Icon,
 	RefreshCwIcon,
 	TargetIcon,
 } from "lucide-react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { SkillGapReportItem } from "@/features/learner/diagnose/lib/results-presentation";
 import type { UnifiedDiagnosticResultsViewModel } from "@/features/learner/diagnose/lib/unified-results";
+
+const INITIAL_VISIBLE_SKILL_GAPS = 3;
 
 interface SkillGapReportSectionProps {
 	strengths: UnifiedDiagnosticResultsViewModel["strengths"];
@@ -19,49 +23,6 @@ interface SkillGapReportSectionProps {
 	retryIncompleteEligible: boolean;
 	isRepairingIncomplete: boolean;
 	onRepairIncomplete: () => void;
-	availableQuestionNumbers: ReadonlySet<number>;
-	onInspectQuestion: (questionNumber: number) => void;
-}
-
-function QuestionRefLinks({
-	questionNumbers,
-	availableQuestionNumbers,
-	onInspectQuestion,
-}: {
-	questionNumbers: readonly number[];
-	availableQuestionNumbers: ReadonlySet<number>;
-	onInspectQuestion: (questionNumber: number) => void;
-}) {
-	if (questionNumbers.length === 0) return null;
-
-	return (
-		<div className="flex shrink-0 flex-wrap items-center gap-2">
-			{questionNumbers.map((num) => {
-				if (!availableQuestionNumbers.has(num)) {
-					return (
-						<span
-							key={num}
-							className="text-xs font-semibold text-muted-foreground"
-						>
-							Q{num}
-						</span>
-					);
-				}
-				return (
-					<button
-						key={num}
-						type="button"
-						aria-label={`Review question ${num}`}
-						onClick={() => onInspectQuestion(num)}
-						className="inline-flex items-center gap-0.5 text-xs font-semibold whitespace-nowrap text-primary transition-colors hover:underline hover:underline-offset-4"
-					>
-						<span>Q{num}</span>
-						<ArrowUpRightIcon className="size-3" aria-hidden="true" />
-					</button>
-				);
-			})}
-		</div>
-	);
 }
 
 export default function SkillGapReportSection({
@@ -72,11 +33,15 @@ export default function SkillGapReportSection({
 	retryIncompleteEligible,
 	isRepairingIncomplete,
 	onRepairIncomplete,
-	availableQuestionNumbers,
-	onInspectQuestion,
 }: SkillGapReportSectionProps) {
+	const [showAllGaps, setShowAllGaps] = useState(false);
+
 	const hasUnratedOnly =
 		skillGaps.length === 0 && unratedQuestionNumbers.length > 0;
+	const hasExpandableGaps = skillGaps.length > INITIAL_VISIBLE_SKILL_GAPS;
+	const visibleSkillGaps = showAllGaps
+		? skillGaps
+		: skillGaps.slice(0, INITIAL_VISIBLE_SKILL_GAPS);
 
 	return (
 		<section aria-labelledby="skill-gap-report-heading">
@@ -105,16 +70,9 @@ export default function SkillGapReportSection({
 						<ul className="mt-4 divide-y divide-border">
 							{strengths.items.map((item) => (
 								<li key={item.id} className="py-3 first:pt-0 last:pb-0">
-									<div className="flex items-start justify-between gap-3">
-										<p className="text-[15px] leading-snug font-bold text-foreground">
-											{item.title}
-										</p>
-										<QuestionRefLinks
-											questionNumbers={item.questionNumbers}
-											availableQuestionNumbers={availableQuestionNumbers}
-											onInspectQuestion={onInspectQuestion}
-										/>
-									</div>
+									<p className="text-[15px] leading-snug font-bold text-foreground">
+										{item.title}
+									</p>
 									{item.detail ? (
 										<p className="mt-1 text-sm/relaxed text-muted-foreground">
 											{item.detail}
@@ -140,33 +98,48 @@ export default function SkillGapReportSection({
 						<span>Your skill gaps</span>
 					</h3>
 
-					{skillGaps.length > 0 ? (
-						<ul className="mt-4 divide-y divide-border">
-							{skillGaps.map((item) => (
-								<li key={item.id} className="py-3 first:pt-0 last:pb-0">
-									<div className="flex items-start justify-between gap-3">
+					{visibleSkillGaps.length > 0 ? (
+						<>
+							<ul className="mt-4 divide-y divide-border">
+								{visibleSkillGaps.map((item) => (
+									<li key={item.id} className="py-3 first:pt-0 last:pb-0">
 										<p className="text-[15px] leading-snug font-bold text-foreground">
 											{item.title}
 										</p>
-										<QuestionRefLinks
-											questionNumbers={item.questionNumbers}
-											availableQuestionNumbers={availableQuestionNumbers}
-											onInspectQuestion={onInspectQuestion}
-										/>
-									</div>
-									<p className="mt-1 text-sm/relaxed text-muted-foreground">
-										{item.detail}
-									</p>
-								</li>
-							))}
-						</ul>
+										<p className="mt-1 text-sm/relaxed text-muted-foreground">
+											{item.detail}
+										</p>
+									</li>
+								))}
+							</ul>
+
+							{hasExpandableGaps ? (
+								<div className="mt-4 border-t border-border pt-3">
+									<button
+										type="button"
+										aria-expanded={showAllGaps}
+										onClick={() => setShowAllGaps((prev) => !prev)}
+										className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary transition-colors hover:underline hover:underline-offset-4"
+									>
+										<span>
+											{showAllGaps
+												? "Show fewer skill gaps"
+												: `View all skill gaps (${skillGaps.length})`}
+										</span>
+										{showAllGaps ? (
+											<ChevronUpIcon className="size-4" aria-hidden="true" />
+										) : (
+											<ChevronDownIcon className="size-4" aria-hidden="true" />
+										)}
+									</button>
+								</div>
+							) : null}
+						</>
 					) : hasUnratedOnly ? (
 						<div className="mt-4 space-y-3">
 							<p className="text-sm/relaxed text-muted-foreground">
-								You answered{" "}
-								{unratedQuestionNumbers.map((num) => `Q${num}`).join(" and ")},
-								but evaluation results are missing. Missing ratings do not mean
-								incorrect answers.
+								Some of your submitted answers are still missing evaluation
+								results. Missing ratings do not mean incorrect answers.
 							</p>
 							{retryIncompleteEligible ? (
 								<Button
@@ -196,29 +169,24 @@ export default function SkillGapReportSection({
 					) : areasToImprove.emptyReason === "no_priority_gaps" ? (
 						<p className="mt-4 text-sm/relaxed text-muted-foreground">
 							No major skill gaps were found in your assessed answers.
-							{areasToImprove.unassessedAreas.length > 0
-								? " Skipped areas remain unassessed."
-								: ""}
+						</p>
+					) : areasToImprove.emptyReason === "no_answers" ? (
+						<p className="mt-4 text-sm/relaxed text-muted-foreground">
+							No skill gaps were identified because no questions were answered
+							in this Skill Test.
 						</p>
 					) : (
 						<p className="mt-4 text-sm/relaxed text-muted-foreground">
-							{areasToImprove.emptyMessage ??
-								"No skill gaps were identified from your submitted responses."}
+							Not enough evidence yet to identify specific skill gaps from your
+							submitted answers.
 						</p>
 					)}
 
 					{areasToImprove.communication ? (
 						<div className="mt-4 border-t border-border pt-3.5">
-							<div className="flex items-start justify-between gap-3">
-								<p className="text-xs font-semibold tracking-wide text-foreground uppercase">
-									Written communication
-								</p>
-								<QuestionRefLinks
-									questionNumbers={areasToImprove.communication.questionNumbers}
-									availableQuestionNumbers={availableQuestionNumbers}
-									onInspectQuestion={onInspectQuestion}
-								/>
-							</div>
+							<p className="text-xs font-semibold tracking-wide text-foreground uppercase">
+								Written communication
+							</p>
 							<p className="mt-1 text-[13px]/relaxed text-muted-foreground">
 								{areasToImprove.communication.detail}
 							</p>

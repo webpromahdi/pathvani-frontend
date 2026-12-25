@@ -40,6 +40,18 @@ export interface UnifiedStrengthItem {
 	questionNumbers: number[];
 }
 
+export interface UnifiedSkillGapItem {
+	id: string;
+	title: string;
+	detail: string;
+	category?:
+		| "weak_concept"
+		| "missing_knowledge"
+		| "incorrect_understanding"
+		| "practical_gap";
+	questionNumbers: number[];
+}
+
 export interface UnifiedImprovementItem {
 	id: string;
 	rank: number;
@@ -150,6 +162,8 @@ export interface UnifiedDiagnosticResultsViewModel {
 	};
 	areasToImprove: {
 		items: UnifiedImprovementItem[];
+		skillGapItems: UnifiedSkillGapItem[];
+		hasAuthoritativeSkillGapItems: boolean;
 		emptyReason: DiagnosticPriorityEmptyReason;
 		emptyMessage: string | null;
 		unassessedAreas: UnassessedAreaNotice[];
@@ -201,12 +215,18 @@ const DEFAULT_DISCLAIMER =
 	"This is an initial baseline estimate from your Skill Test, not a professionally verified assessment.";
 
 const PLACEHOLDER_FINDING_PATTERNS: readonly RegExp[] = [
+	/\bprompt\s+responsiveness\b/i,
+	/\bdirect\s+responses?\s+to\s+(?:the\s+)?(?:diagnostic\s+)?prompt\b/i,
+	/\bprovided\s+(?:a\s+)?(?:direct\s+)?response\b/i,
+	/\bresponsive(?:ness)?\s+to\s+(?:the\s+)?(?:diagnostic\s+)?(?:prompt|question)\b/i,
+	/\battempted\s+(?:to\s+)?(?:answer|respond|reason\s+through)\b/i,
 	/^no\s+assessed\s+strengths?\b/i,
 	/^no\s+strengths?\b/i,
 	/^no\s+technical\s+strengths?\b/i,
 	/^initial\s+technical\s+strengths?$/i,
 	/^no\s+weakness\s+ranking\b/i,
-	/^no\s+missing\s+concepts?\s+inferred\b/i,
+	/^no\s+major\s+(?:gaps?|weaknesses?)\b/i,
+	/^no\s+missing\s+concepts?\b/i,
 	/^no\s+communication\s+(?:review|findings?)\b/i,
 	/^no\s+strength\s+finding\s+was\s+persisted/i,
 	/^no\s+improvement\s+finding\s+was\s+persisted/i,
@@ -624,57 +644,98 @@ export function buildUnifiedDiagnosticResults(
 		assessedQuestions.map((item) => item.questionNumber),
 	);
 
-	// 5. Section 02 — Your Strengths (evidence-backed from questionFeedback & findings)
-	const strengthsByKey = new Map<
-		string,
-		{
-			title: string;
-			notes: string[];
-			explainedPoints: string[];
-			questionNumbers: Set<number>;
-		}
-	>();
+	// 5. Section 02 — Your Strengths (prefer backend-synthesized strengthItems; fall back cleanly for legacy reports)
+	const hasAuthoritativeStrengthItems = Array.isArray(
+		report.findings?.strengthItems,
+	);
+	let strengthItems: UnifiedStrengthItem[] = [];
 
-	for (const item of assessedQuestions) {
-		const hasEvidence =
-			item.correctlyExplained.length > 0 || Boolean(item.strengthNote);
-		if (!hasEvidence) continue;
-
-		const key = normalizeKey(item.areaTitle || item.topic || item.areaId);
-		const title = item.areaTitle || item.topic;
-		const existing = strengthsByKey.get(key);
-		if (existing) {
-			if (item.strengthNote) existing.notes.push(item.strengthNote);
-			existing.explainedPoints.push(...item.correctlyExplained);
-			existing.questionNumbers.add(item.questionNumber);
-		} else {
-			strengthsByKey.set(key, {
+	if (hasAuthoritativeStrengthItems && answeredCount > 0) {
+		const seenTitles = new Set<string>();
+		for (const [idx, item] of (report.findings.strengthItems ?? []).entries()) {
+			const title = item.title.trim();
+			const detail = item.detail.trim();
+			if (
+				!title ||
+				!detail ||
+				isPlaceholderFinding({ headline: title, detail })
+			) {
+				continue;
+			}
+			const key = normalizeKey(title);
+			if (seenTitles.has(key)) continue;
+			seenTitles.add(key);
+			strengthItems.push({
+				id: `strength-item-${idx}-${key}`,
 				title,
-				notes: item.strengthNote ? [item.strengthNote] : [],
-				explainedPoints: [...item.correctlyExplained],
-				questionNumbers: new Set([item.questionNumber]),
+				detail,
+				explainedPoints: [],
+				questionNumbers: (item.questionNumbers ?? []).filter(
+					(num) =>
+						assessedQuestionNumberSet.size === 0 ||
+						assessedQuestionNumberSet.has(num),
+				),
 			});
 		}
-	}
+	} else if (answeredCount > 0) {
+		const strengthsByKey = new Map<
+			string,
+			{
+				title: string;
+				notes: string[];
+				explainedPoints: string[];
+				questionNumbers: Set<number>;
+			}
+		>();
 
-	const strengthItems: UnifiedStrengthItem[] = Array.from(
-		strengthsByKey.entries(),
-	).map(([key, bucket]) => {
-		const explainedPoints = dedupeStrings(bucket.explainedPoints);
-		const notes = dedupeStrings(bucket.notes);
-		const detail =
-			notes[0] ??
-			(explainedPoints.length > 0
-				? `Demonstrated understanding of ${explainedPoints.slice(0, 3).join(", ")}.`
-				: "");
-		return {
-			id: `strength-${key}`,
-			title: bucket.title,
-			detail,
-			explainedPoints,
-			questionNumbers: Array.from(bucket.questionNumbers).sort((a, b) => a - b),
-		};
-	});
+		for (const item of assessedQuestions) {
+			const hasEvidence =
+				item.correctlyExplained.length > 0 ||
+				(Boolean(item.strengthNote) &&
+					!isPlaceholderFinding({
+						headline: item.topic,
+						detail: item.strengthNote ?? "",
+					}));
+			if (!hasEvidence) continue;
+
+			const key = normalizeKey(item.areaTitle || item.topic || item.areaId);
+			const title = item.areaTitle || item.topic;
+			const existing = strengthsByKey.get(key);
+			if (existing) {
+				if (item.strengthNote) existing.notes.push(item.strengthNote);
+				existing.explainedPoints.push(...item.correctlyExplained);
+				existing.questionNumbers.add(item.questionNumber);
+			} else {
+				strengthsByKey.set(key, {
+					title,
+					notes: item.strengthNote ? [item.strengthNote] : [],
+					explainedPoints: [...item.correctlyExplained],
+					questionNumbers: new Set([item.questionNumber]),
+				});
+			}
+		}
+
+		strengthItems = Array.from(strengthsByKey.entries()).map(
+			([key, bucket]) => {
+				const explainedPoints = dedupeStrings(bucket.explainedPoints);
+				const notes = dedupeStrings(bucket.notes);
+				const detail =
+					notes[0] ??
+					(explainedPoints.length > 0
+						? `You correctly explained ${explainedPoints.slice(0, 3).join(", ")}.`
+						: "");
+				return {
+					id: `strength-${key}`,
+					title: bucket.title,
+					detail,
+					explainedPoints,
+					questionNumbers: Array.from(bucket.questionNumbers).sort(
+						(a, b) => a - b,
+					),
+				};
+			},
+		);
+	}
 
 	const rawStrengthFinding = report.findings?.strengths;
 	const validStrengthFinding =
@@ -689,9 +750,12 @@ export function buildUnifiedDiagnosticResults(
 				}
 			: null;
 
-	// If no question-level strength notes exist (e.g., legacy report without questionFeedback),
-	// fall back to the non-placeholder top-level finding without fabricating extra items.
-	if (strengthItems.length === 0 && validStrengthFinding) {
+	// Legacy fallback only when backend did not supply authoritative `strengthItems`
+	if (
+		!hasAuthoritativeStrengthItems &&
+		strengthItems.length === 0 &&
+		validStrengthFinding
+	) {
 		strengthItems.push({
 			id: "strength-finding",
 			title: validStrengthFinding.headline,
@@ -704,7 +768,7 @@ export function buildUnifiedDiagnosticResults(
 	const strengthsEmptyMessage =
 		answeredCount === 0
 			? "No strengths were identified because no questions were answered in this Skill Test."
-			: "No clear technical strengths were identified from your submitted responses yet.";
+			: "Not enough evidence yet to identify clear technical strengths from your submitted answers.";
 
 	// 6. Section 03 — Areas to Improve (authoritative /priorities + unmatched findings + communication)
 	const rawPriorities = validPriorities
@@ -779,6 +843,40 @@ export function buildUnifiedDiagnosticResults(
 			};
 		},
 	);
+
+	// Synthesized backend skillGapItems (when provided by v2.2+ analysis or mapper)
+	const hasAuthoritativeSkillGapItems = Array.isArray(
+		report.findings?.skillGapItems,
+	);
+	const synthesizedSkillGapItems: UnifiedSkillGapItem[] = [];
+	if (answeredCount > 0 && hasAuthoritativeSkillGapItems) {
+		const seenGapTitles = new Set<string>();
+		for (const [idx, item] of (report.findings.skillGapItems ?? []).entries()) {
+			const title = item.title.trim();
+			const detail = item.detail.trim();
+			if (
+				!title ||
+				!detail ||
+				isPlaceholderFinding({ headline: title, detail })
+			) {
+				continue;
+			}
+			const key = normalizeKey(title);
+			if (seenGapTitles.has(key)) continue;
+			seenGapTitles.add(key);
+			synthesizedSkillGapItems.push({
+				id: `skill-gap-item-${idx}-${key}`,
+				title,
+				detail,
+				...(item.category ? { category: item.category } : {}),
+				questionNumbers: (item.questionNumbers ?? []).filter(
+					(num) =>
+						assessedQuestionNumberSet.size === 0 ||
+						assessedQuestionNumberSet.has(num),
+				),
+			});
+		}
+	}
 
 	// Preserve genuine non-placeholder findings that were not already represented in ranked priorities
 	const coveredPriorityQuestions = new Set(
@@ -968,6 +1066,8 @@ export function buildUnifiedDiagnosticResults(
 		},
 		areasToImprove: {
 			items: improvementItems,
+			skillGapItems: synthesizedSkillGapItems,
+			hasAuthoritativeSkillGapItems,
 			emptyReason,
 			emptyMessage: getPriorityEmptyStateMessage(emptyReason),
 			unassessedAreas,

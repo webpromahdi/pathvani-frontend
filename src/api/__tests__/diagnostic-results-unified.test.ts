@@ -1539,4 +1539,213 @@ describe("CV Extraction Feedback, Deep Links & My Career Track Summary", () => {
 		);
 		assert.equal(getSkillMapLevelIndicator(thirdSkill).label, "Not assessed");
 	});
+
+	it("suppresses generic 'Prompt Responsiveness' praise and renders authoritative strengthItems & skillGapItems cleanly", () => {
+		// Case 1: Incorrect/insufficient answer where legacy finding had 'Prompt Responsiveness'
+		const incorrectReport = makeBaseReport({
+			answeredCount: 1,
+			totalQuestions: 8,
+			skippedQuestionNumbers: [2, 3, 4, 5, 6, 7, 8],
+			questionFeedback: [
+				{
+					questionNumber: 1,
+					questionId: "q1",
+					topic: "Model Evaluation",
+					skillNodeId: SKILL_IDS[0] ?? null,
+					areaId: "area-1",
+					status: "assessed",
+					score: 0,
+					correctlyExplained: [],
+					missingOrIncorrect: ["precision and recall"],
+					strengthNote: null,
+					improvementNote:
+						"You relied only on accuracy without considering other metrics that could help evaluate your model.",
+					communicationNote: null,
+				},
+			],
+			findings: {
+				strengths: {
+					kind: "strengths",
+					label: "Your strengths",
+					headline: "Prompt Responsiveness",
+					detail: "Provided direct responses to the diagnostic prompt.",
+					questionNumbers: [1],
+				},
+				needsImprovement: {
+					kind: "needs_improvement",
+					label: "Needs improvement",
+					headline: "Model Evaluation",
+					detail:
+						"You relied only on accuracy without considering other metrics that could help evaluate your model.",
+					questionNumbers: [1],
+				},
+				missingConcept: {
+					kind: "missing_concept",
+					label: "Missing concept",
+					headline: "Model Evaluation",
+					detail:
+						"You relied only on accuracy without considering other metrics that could help evaluate your model.",
+					questionNumbers: [1],
+				},
+				communication: {
+					kind: "communication",
+					label: "Communication",
+					headline: "No communication review",
+					detail: "Not enough written detail.",
+					questionNumbers: [],
+				},
+				strengthItems: [],
+				skillGapItems: [
+					{
+						title: "Model Evaluation",
+						detail:
+							"You relied only on accuracy without considering other metrics that could help evaluate your model.",
+						category: "weak_concept",
+						skillNodeId: SKILL_IDS[0] ?? null,
+						areaId: "area-1",
+						questionNumbers: [1],
+					},
+				],
+			},
+		});
+
+		const incorrectVm = buildUnifiedDiagnosticResults({
+			report: incorrectReport,
+			priorities: makePriorities({
+				answeredCount: 1,
+				totalQuestions: 8,
+				emptyReason: "none",
+				priorities: [],
+			}),
+		});
+
+		assert.equal(incorrectVm.strengths.items.length, 0);
+		assert.match(incorrectVm.strengths.emptyMessage, /Not enough evidence/i);
+		const gaps = buildSkillGapItems(incorrectVm);
+		assert.equal(gaps.length, 1);
+		assert.equal(gaps[0]?.title, "Model Evaluation");
+		assert.equal(
+			gaps[0]?.detail,
+			"You relied only on accuracy without considering other metrics that could help evaluate your model.",
+		);
+
+		// Case 2: Complete assessment with structured strengthItems & skillGapItems
+		const completeReport = makeBaseReport({
+			answeredCount: 4,
+			totalQuestions: 4,
+			skippedQuestionNumbers: [],
+			findings: {
+				...makeBaseReport().findings,
+				strengthItems: [
+					{
+						title: "Data Cleaning",
+						detail:
+							"You correctly explained how to identify missing values and remove duplicate records.",
+						skillNodeId: SKILL_IDS[0] ?? null,
+						areaId: "area-1",
+						questionNumbers: [1, 2],
+					},
+				],
+				skillGapItems: [
+					{
+						title: "Model Evaluation",
+						detail:
+							"You relied only on accuracy without considering other metrics that could help evaluate your model.",
+						category: "weak_concept",
+						skillNodeId: SKILL_IDS[1] ?? null,
+						areaId: "area-2",
+						questionNumbers: [3, 4],
+					},
+				],
+			},
+		});
+
+		const completeVm = buildUnifiedDiagnosticResults({
+			report: completeReport,
+		});
+		assert.equal(completeVm.strengths.items.length, 1);
+		assert.equal(completeVm.strengths.items[0]?.title, "Data Cleaning");
+		assert.equal(
+			completeVm.strengths.items[0]?.detail,
+			"You correctly explained how to identify missing values and remove duplicate records.",
+		);
+		const completeGaps = buildSkillGapItems(completeVm);
+		assert.equal(completeGaps.length, 1);
+		assert.equal(completeGaps[0]?.title, "Model Evaluation");
+
+		// Case 3: More than 3 prioritized concept-level gaps preserved in order (for 3-item cap + expand)
+		const multiGapReport = makeBaseReport({
+			answeredCount: 4,
+			totalQuestions: 4,
+			skippedQuestionNumbers: [],
+			findings: {
+				...makeBaseReport().findings,
+				strengthItems: [],
+				skillGapItems: [
+					{
+						title: "Defining an ML Problem",
+						detail:
+							"You didn't clearly explain what your model should predict or what problem it should solve.",
+						category: "missing_knowledge",
+						questionNumbers: [1],
+					},
+					{
+						title: "Selecting Evaluation Metrics",
+						detail:
+							"You didn't specify how you would measure the performance of your model.",
+						category: "missing_knowledge",
+						questionNumbers: [1],
+					},
+					{
+						title: "Validating Model Results",
+						detail:
+							"You relied on manual inspection without explaining how you would systematically verify the results.",
+						category: "practical_gap",
+						questionNumbers: [1],
+					},
+					{
+						title: "Handling Class Imbalance",
+						detail:
+							"You didn't explain how to evaluate or rebalance skewed target classes.",
+						category: "weak_concept",
+						questionNumbers: [2],
+					},
+				],
+			},
+		});
+
+		const multiGapVm = buildUnifiedDiagnosticResults({
+			report: multiGapReport,
+		});
+		const orderedGaps = buildSkillGapItems(multiGapVm);
+		assert.equal(orderedGaps.length, 4);
+		assert.deepEqual(
+			orderedGaps.map((g) => g.title),
+			[
+				"Defining an ML Problem",
+				"Selecting Evaluation Metrics",
+				"Validating Model Results",
+				"Handling Class Imbalance",
+			],
+		);
+
+		// Case 4: Authoritative empty skillGapItems: [] does not fall back to priorities
+		const noGapReport = makeBaseReport({
+			answeredCount: 4,
+			totalQuestions: 4,
+			skippedQuestionNumbers: [],
+			findings: {
+				...makeBaseReport().findings,
+				skillGapItems: [],
+			},
+		});
+		const noGapVm = buildUnifiedDiagnosticResults({
+			report: noGapReport,
+			priorities: makePriorities({
+				emptyReason: "no_priority_gaps",
+				priorities: [],
+			}),
+		});
+		assert.deepEqual(buildSkillGapItems(noGapVm), []);
+	});
 });

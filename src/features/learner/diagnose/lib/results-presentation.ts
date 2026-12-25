@@ -179,6 +179,19 @@ export function buildSkillGapItems(
 		items.push(item);
 	};
 
+	// Prefer backend-synthesized, concept-level skillGapItems whenever present
+	if (viewModel.areasToImprove.hasAuthoritativeSkillGapItems) {
+		for (const gap of viewModel.areasToImprove.skillGapItems) {
+			pushItem({
+				id: gap.id,
+				title: gap.title,
+				detail: gap.detail,
+				questionNumbers: gap.questionNumbers,
+			});
+		}
+		return items;
+	}
+
 	for (const priority of viewModel.areasToImprove.items) {
 		pushItem({
 			id: `gap-${priority.id}`,
@@ -204,7 +217,7 @@ export function buildSkillGapItems(
 			const detail =
 				fb.improvementNote?.trim() ||
 				(fb.missingOrIncorrect.length > 0
-					? `Missing or incomplete: ${fb.missingOrIncorrect.join(", ")}.`
+					? `Your answer did not yet cover ${fb.missingOrIncorrect.join(", ")}.`
 					: "");
 			if (!detail) continue;
 			pushItem({

@@ -274,9 +274,6 @@ export default function SkillGapReportView() {
 		);
 	}
 
-	const availableQuestionNumbers = new Set(
-		viewModel.questionFeedback.items.map((item) => item.questionNumber),
-	);
 	const unratedQuestionNumbers =
 		viewModel.incompleteReport.missingEvaluationQuestionNumbers;
 	const subtitle = buildOverviewSubtitle(viewModel);
@@ -304,8 +301,6 @@ export default function SkillGapReportView() {
 					retryIncompleteEligible={viewModel.incompleteReport.retryEligible}
 					isRepairingIncomplete={retryMutation.isPending}
 					onRepairIncomplete={handleRetryOrRepairAnalysis}
-					availableQuestionNumbers={availableQuestionNumbers}
-					onInspectQuestion={handleInspectQuestion}
 				/>
 
 				{/* 04 — Your Initial Skill Map preview table */}
@@ -326,8 +321,6 @@ export default function SkillGapReportView() {
 					retryIncompleteEligible={viewModel.incompleteReport.retryEligible}
 					isRepairingIncomplete={retryMutation.isPending}
 					onRepairIncomplete={handleRetryOrRepairAnalysis}
-					availableQuestionNumbers={availableQuestionNumbers}
-					onInspectQuestion={handleInspectQuestion}
 					onOpenSheet={handleOpenSheet}
 					prioritiesPartialError={prioritiesQuery.isError}
 					onRetryPriorities={() => void prioritiesQuery.refetch()}
