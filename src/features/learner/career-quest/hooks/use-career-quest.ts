@@ -373,7 +373,7 @@ export function useSaveMissionDraft() {
 			missionId: string;
 			input: SaveDraftInput;
 		}) => careerQuestClient.saveDraft(enrollmentId, attemptId, input),
-		onSuccess: (_attempt, { enrollmentId, missionId }) => {
+		onSuccess: (_attempt, { enrollmentId, attemptId, missionId }) => {
 			void queryClient.invalidateQueries({
 				queryKey: learnerKeys.careerQuestOverview(learnerId, enrollmentId),
 			});
@@ -382,6 +382,13 @@ export function useSaveMissionDraft() {
 					learnerId,
 					enrollmentId,
 					missionId,
+				),
+			});
+			void queryClient.invalidateQueries({
+				queryKey: learnerKeys.careerQuestAttempt(
+					learnerId,
+					enrollmentId,
+					attemptId,
 				),
 			});
 		},
@@ -402,12 +409,19 @@ export function useRecordMissionAssistance() {
 			missionId: string;
 			input: RecordAssistanceInput;
 		}) => careerQuestClient.recordAssistance(enrollmentId, attemptId, input),
-		onSuccess: (_res, { enrollmentId, missionId }) => {
+		onSuccess: (_res, { enrollmentId, attemptId, missionId }) => {
 			void queryClient.invalidateQueries({
 				queryKey: learnerKeys.careerQuestMission(
 					learnerId,
 					enrollmentId,
 					missionId,
+				),
+			});
+			void queryClient.invalidateQueries({
+				queryKey: learnerKeys.careerQuestAttempt(
+					learnerId,
+					enrollmentId,
+					attemptId,
 				),
 			});
 		},
@@ -451,12 +465,19 @@ export function useEvaluateMissionChallenge() {
 				challengeId,
 				input,
 			),
-		onSuccess: (_res, { enrollmentId, missionId }) => {
+		onSuccess: (_res, { enrollmentId, attemptId, missionId }) => {
 			void queryClient.invalidateQueries({
 				queryKey: learnerKeys.careerQuestMission(
 					learnerId,
 					enrollmentId,
 					missionId,
+				),
+			});
+			void queryClient.invalidateQueries({
+				queryKey: learnerKeys.careerQuestAttempt(
+					learnerId,
+					enrollmentId,
+					attemptId,
 				),
 			});
 		},
