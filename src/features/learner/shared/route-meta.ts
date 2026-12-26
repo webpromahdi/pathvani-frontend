@@ -104,13 +104,19 @@ export function getLearnerRouteHandle(pathname: string): RouteHandle {
 	if (normalized.startsWith(`${LEARNER_ROUTES.careerQuest}/skills/`)) {
 		return {
 			title: "Skill Pathway",
-			crumbs: [{ label: "Career Quest", href: LEARNER_ROUTES.careerQuest }],
+			crumbs: [
+				{ label: "Preparation" },
+				{ label: "Career Quest", href: LEARNER_ROUTES.careerQuest },
+			],
 		};
 	}
 	if (normalized.startsWith(`${LEARNER_ROUTES.careerQuest}/chapters/`)) {
 		return {
 			title: "Chapter Pathway",
-			crumbs: [{ label: "Career Quest", href: LEARNER_ROUTES.careerQuest }],
+			crumbs: [
+				{ label: "Preparation" },
+				{ label: "Career Quest", href: LEARNER_ROUTES.careerQuest },
+			],
 		};
 	}
 	return { title: "Overview", crumbs: [] };

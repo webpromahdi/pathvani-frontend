@@ -68,20 +68,6 @@ export const FRONTEND_MISSIONS: QuestMission[] = [
 					content:
 						'<header>\n  <nav aria-label="Primary">\n    <a href="/learner/career-quest">Career Quest</a>\n  </nav>\n</header>\n<main id="main">\n  <button type="button">Continue Mission</button>\n</main>',
 				},
-				diagram: {
-					title: "Browser Accessibility Tree Mapping",
-					steps: [
-						{ label: "HTML Markup", detail: "<nav>, <main>, <button>" },
-						{
-							label: "Implicit Roles",
-							detail: "navigation, main, button + focusable",
-						},
-						{
-							label: "Assistive Tech",
-							detail: "Landmark jump shortcuts & Enter/Space activation",
-						},
-					],
-				},
 				commonMisconceptions: [
 					"Believing semantic HTML is only for SEO and has no runtime usability impact.",
 					"Using <a href='#'> instead of <button> for actions that do not navigate to a URL.",
@@ -785,23 +771,6 @@ export const FRONTEND_MISSIONS: QuestMission[] = [
 					content:
 						"function createCounter(start = 0) {\n  let count = start;\n  return () => {\n    count += 1;\n    return count;\n  };\n}\nconst next = createCounter(10);\nnext(); // 11\nnext(); // 12",
 				},
-				diagram: {
-					title: "Closure Binding Retention",
-					steps: [
-						{
-							label: "Outer Call",
-							detail: "createCounter(10) creates lexical env { count: 10 }",
-						},
-						{
-							label: "Return Inner Fn",
-							detail: "Inner function keeps [[Environment]] pointer",
-						},
-						{
-							label: "Later Invocation",
-							detail: "next() mutates the live count binding -> 11, 12",
-						},
-					],
-				},
 				commonMisconceptions: [
 					"Thinking a closure snapshots the variable's primitive value at the moment the function is created.",
 					"Assuming outer variables are garbage-collected immediately when the outer function returns.",
@@ -1316,23 +1285,6 @@ export const FRONTEND_MISSIONS: QuestMission[] = [
 					language: "javascript",
 					content:
 						"console.log('1: sync');\nsetTimeout(() => console.log('4: timer'), 0);\nPromise.resolve().then(() => console.log('3: microtask'));\nconsole.log('2: sync');",
-				},
-				diagram: {
-					title: "Single Event Loop Turn",
-					steps: [
-						{
-							label: "1. Call Stack",
-							detail: "Run synchronous script to completion",
-						},
-						{
-							label: "2. Microtask Queue",
-							detail: "Drain ALL Promise / await continuations",
-						},
-						{
-							label: "3. Render & Macrotask",
-							detail: "Optional paint, then run next timer task",
-						},
-					],
 				},
 				commonMisconceptions: [
 					"Assuming `setTimeout(fn, 0)` runs before `Promise.resolve().then(...)` because it appeared earlier in the file.",
@@ -2068,17 +2020,44 @@ export const FRONTEND_MISSIONS: QuestMission[] = [
 		maxXp: 60,
 		restrictsAssistanceDuringAttempt: false,
 		content: {
+			briefHeadline: "Why did the wrong user profile flash on screen?",
 			missionBrief:
 				"Eliminate stale data, leaked listeners, and out-of-order network races by managing `useEffect` dependencies and cleanup functions accurately.",
 			workplaceContext:
 				"Switching rapidly between two learner profiles flashes the previous learner's details after the slower first request resolves late.",
 			expectedOutcome:
 				"Explain dependency array rules and cancel or ignore outdated async effects during cleanup.",
+			learningOutcomes: [
+				"Keep reactive dependencies accurate so effects stay synchronized.",
+				"Use cleanup with AbortController or an ignore guard to stop race conditions.",
+			],
 			scoringGuideRef: GUIDE_REF,
 			technicalVersion: "React 19",
 			discoverStage: {
 				definition:
 					"`useEffect` synchronizes a component with an external system (network, timers, subscriptions). React runs the returned cleanup function before re-running the effect for new dependencies and on unmount.",
+				conceptCards: [
+					{
+						title: "Dependencies",
+						summary:
+							"Which reactive values tell React when an effect must re-synchronize?",
+						formulaOrSyntax: "useEffect(setup, [userId])",
+					},
+					{
+						title: "Cleanup",
+						summary:
+							"How do you cancel stale work before the next effect or unmount?",
+						formulaOrSyntax: "return () => controller.abort()",
+					},
+				],
+				workedExample: {
+					scenario:
+						"User clicks profile #1 (slow 800ms fetch) then immediately clicks profile #2 (fast 120ms fetch).",
+					highlights: [
+						"Cleanup aborts request #1",
+						"Only request #2 updates state",
+					],
+				},
 				keyPrinciples: [
 					"Every reactive value (prop, state, derived value) read inside `useEffect` belongs in the dependency array.",
 					"Use an `AbortController` or a local `let cancelled = false` guard in cleanup to ignore stale responses from earlier renders.",
@@ -2095,20 +2074,6 @@ export const FRONTEND_MISSIONS: QuestMission[] = [
 					language: "tsx",
 					content:
 						"useEffect(() => {\n  const controller = new AbortController();\n  fetchUser(userId, { signal: controller.signal })\n    .then(setUser)\n    .catch((err) => {\n      if (err.name !== 'AbortError') setError(err.message);\n    });\n  return () => controller.abort();\n}, [userId]);",
-				},
-				diagram: {
-					title: "useEffect Re-Synchronization Cycle",
-					steps: [
-						{ label: "Render (userId=1)", detail: "Effect starts request #1" },
-						{
-							label: "Prop changes (userId=2)",
-							detail: "Cleanup aborts request #1",
-						},
-						{
-							label: "New Effect Runs",
-							detail: "Starts request #2 -> no stale overwrite",
-						},
-					],
 				},
 				commonMisconceptions: [
 					"Silencing exhaustive-deps with `[]` while still reading changing props inside the effect.",
@@ -2193,7 +2158,87 @@ export const FRONTEND_MISSIONS: QuestMission[] = [
 						],
 					},
 					followUpQuestions: [],
-					maxPoints: 100,
+					maxPoints: 60,
+				},
+				{
+					id: "fe-m-useeffect-cleanup-c2",
+					challengeType: "conceptual",
+					responseMode: "multiple_choice",
+					prompt:
+						"Which of the following practices prevent stale responses and leaked subscriptions inside a React `useEffect`?",
+					options: [
+						{
+							id: "a",
+							label:
+								"Include all reactive props and state read inside the effect in the dependency array",
+						},
+						{
+							id: "b",
+							label:
+								"Return a cleanup function that aborts pending requests or removes event listeners",
+						},
+						{
+							id: "c",
+							label:
+								"Mark the effect callback itself as `async () => {}` so React awaits it",
+						},
+						{
+							id: "d",
+							label:
+								"Guard late state updates with an `ignore` boolean flipped in cleanup",
+						},
+					],
+					correctOptionIds: ["a", "b", "d"],
+					referenceAnswer:
+						"Listing reactive dependencies keeps the effect synchronized, while returning a cleanup function (aborting requests, removing listeners, or setting an `ignore` flag) prevents leaks and out-of-order overwrites. Passing an `async` callback directly to `useEffect` returns a Promise instead of a cleanup function.",
+					requiredConcepts: [
+						"Accurate dependency array",
+						"Cleanup function for aborting or unsubscribing",
+						"Ignore flag for out-of-order responses",
+					],
+					conceptCriteria: [
+						{
+							label: "Accurate dependencies and cleanup",
+							signals: ["dependency", "cleanup", "abort", "ignore"],
+						},
+					],
+					commonMisconceptions: ["Passing `async` directly to `useEffect`."],
+					hint: "React expects the return value of `useEffect` to be either `undefined` or a synchronous cleanup function—never a Promise.",
+					workedExample:
+						"Define an inner `async function run()` inside `useEffect`, call it, and return `() => { ignore = true; controller.abort(); }`.",
+					retryVariant: {
+						prompt:
+							"Select every scenario where a `useEffect` cleanup function is required.",
+						options: [
+							{
+								id: "a",
+								label:
+									"Subscribing to `window.addEventListener('keydown', ...)`",
+							},
+							{ id: "b", label: "Starting a `setInterval` polling timer" },
+							{
+								id: "c",
+								label:
+									"Computing a derived total from `items.length` during render",
+							},
+							{
+								id: "d",
+								label: "Opening a WebSocket connection for live notifications",
+							},
+						],
+						correctOptionIds: ["a", "b", "d"],
+						referenceAnswer:
+							"Event listeners, timers, and WebSockets create external subscriptions that must be cleaned up. Pure derived values should be computed during render rather than inside `useEffect`.",
+						requiredConcepts: ["Clean up listeners, timers, and sockets"],
+						conceptCriteria: [
+							{
+								label: "External subscription cleanup",
+								signals: ["listener", "interval", "websocket"],
+							},
+						],
+					},
+					followUpQuestions: [],
+					maxPoints: 40,
 				},
 			],
 		},

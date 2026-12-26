@@ -12,7 +12,7 @@ import {
 	toDhakaDateString,
 } from "@/lib/dhaka-date";
 import { scoringConfig } from "@/mocks/config/policy-defaults";
-import { getTrackMissions, getTrackPack } from "@/mocks/data/career-quest";
+import { findTrackPack, getTrackMissions } from "@/mocks/data/career-quest";
 import { computeEnrollmentStreak } from "@/mocks/engines/scoring-engine";
 import { hydratePhase4ScenarioState } from "@/mocks/seeders/phase4-scenario-seeder";
 import type { LearnerRecord } from "@/mocks/stores/learner-store";
@@ -49,8 +49,9 @@ function buildMockDiagnosticReportForPack(
 	enrollmentId: string,
 	careerTrackSlug: string,
 	atIso: string,
-): SkillGapReport {
-	const pack = getTrackPack(careerTrackSlug);
+): SkillGapReport | null {
+	const pack = findTrackPack(careerTrackSlug);
+	if (!pack) return null;
 	const primarySkill = pack.skills[0];
 	const focusSkill = pack.skills[1] ?? primarySkill;
 	return {
@@ -60,7 +61,11 @@ function buildMockDiagnosticReportForPack(
 		careerTrackSlug: pack.careerTrackSlug,
 		careerTrackTitle: pack.careerTrackName,
 		careerTrackIcon:
-			pack.careerTrackSlug === "backend-developer" ? "server" : "layout",
+			pack.careerTrackSlug === "backend-developer"
+				? "server"
+				: pack.careerTrackSlug === "machine-learning-engineer"
+					? "brain"
+					: "layout",
 		answeredCount: 8,
 		totalQuestions: 9,
 		skippedQuestionNumbers: [9],
@@ -160,15 +165,67 @@ function buildBaselineSprintDays(
 	enrollment: Enrollment,
 	userId: string,
 	asOfDate: Date,
+	options?: { isFirstTime?: boolean },
 ): StoredSprintDay[] {
 	const todayDhaka = toDhakaDateString(asOfDate);
+	const isFirstTime = options?.isFirstTime === true;
 	const missions = getTrackMissions(enrollment.careerTrackSlug);
-	const standardMission =
-		missions.find(
-			(m) => m.missionType === "standard" && m.estimatedMinutes >= 10,
-		) ?? missions.find((m) => m.missionType === "standard");
-	const days: StoredSprintDay[] = [];
+	const standardMissions = missions.filter((m) => m.missionType === "standard");
+	const primaryMission = isFirstTime
+		? standardMissions[0]
+		: (standardMissions.find((m) => m.estimatedMinutes >= 10) ??
+			standardMissions[0]);
+	const secondaryMission =
+		standardMissions.find((m) => m.id !== primaryMission?.id) ?? null;
 
+	// Scheduled Sprint learning activities (intentionally excludes Daily Quest to avoid duplication)
+	const todayTasks: StoredSprintDay["plannedTasks"] = [];
+	if (primaryMission) {
+		todayTasks.push({
+			id: `task_${enrollment.id}_${todayDhaka}_1`,
+			taskType: "quest_mission",
+			title: primaryMission.title,
+			skillName: primaryMission.skillName,
+			estimatedMinutes: primaryMission.estimatedMinutes,
+			referenceId: primaryMission.id,
+			completed: false,
+			status: "ready",
+			availableInCurrentPhase: true,
+		});
+	}
+	if (secondaryMission) {
+		todayTasks.push({
+			id: `task_${enrollment.id}_${todayDhaka}_2`,
+			taskType: "quest_mission",
+			title: secondaryMission.title,
+			skillName: secondaryMission.skillName,
+			estimatedMinutes: secondaryMission.estimatedMinutes,
+			referenceId: secondaryMission.id,
+			completed: false,
+			status: "ready",
+			availableInCurrentPhase: true,
+		});
+	}
+
+	if (isFirstTime) {
+		return [
+			{
+				id: `sday_${enrollment.id}_${todayDhaka}`,
+				enrollmentId: enrollment.id,
+				userId,
+				calendarDate: todayDhaka,
+				sprintWeekNumber: computeSprintWeekNumber(enrollment, todayDhaka),
+				dayType: "planned",
+				pauseStatus: "none",
+				pauseReviewRequestId: null,
+				plannedTasks: todayTasks,
+				focusedMinutes: 0,
+				isActiveDay: false,
+			},
+		];
+	}
+
+	const days: StoredSprintDay[] = [];
 	for (let offset = 4; offset >= 0; offset -= 1) {
 		const calendarDate = addCalendarDays(todayDhaka, -offset);
 		const isToday = offset === 0;
@@ -181,22 +238,7 @@ function buildBaselineSprintDays(
 			dayType: "planned",
 			pauseStatus: "none",
 			pauseReviewRequestId: null,
-			plannedTasks:
-				isToday && standardMission
-					? [
-							{
-								id: `task_${enrollment.id}_${calendarDate}_1`,
-								taskType: "quest_mission",
-								title: standardMission.title,
-								skillName: standardMission.skillName,
-								estimatedMinutes: standardMission.estimatedMinutes,
-								referenceId: standardMission.id,
-								completed: false,
-								status: "ready",
-								availableInCurrentPhase: true,
-							},
-						]
-					: [],
+			plannedTasks: isToday ? todayTasks : [],
 			focusedMinutes: isToday ? 0 : 35,
 			isActiveDay: !isToday,
 		});
@@ -218,12 +260,15 @@ export function buildScenarioRecord(
 	const enrolledAt = daysAgo(20);
 	const isFreeScenario = scenario === "diagnosed_free";
 	const isExpiredScenario = scenario === "paid_expired";
+	const isFirstTimeScenario = scenario === "paid_new";
 
 	const passStartedAt = isFreeScenario
 		? null
 		: isExpiredScenario
 			? daysAgo(110)
-			: daysAgo(12);
+			: isFirstTimeScenario
+				? daysAgo(0)
+				: daysAgo(12);
 	const passExpiresAt = passStartedAt
 		? isExpiredScenario
 			? daysAgo(15)
@@ -270,7 +315,9 @@ export function buildScenarioRecord(
 	);
 	const sprintDays = isFreeScenario
 		? []
-		: buildBaselineSprintDays(enrollment, learnerId, now);
+		: buildBaselineSprintDays(enrollment, learnerId, now, {
+				isFirstTime: isFirstTimeScenario,
+			});
 
 	const streak = computeEnrollmentStreak({
 		enrollment,

@@ -1093,25 +1093,49 @@ export function computeFullScoringEvaluation(
 			]),
 		);
 
-		const recommendedMissionIds = [
-			...skillMissions
-				.filter((m) => !completedMissionIds.has(m.id))
-				.map((m) => m.id),
-			...topics
-				.filter(
-					(t) =>
-						t.isCheckpointRequired &&
-						!t.checkpointPassed &&
-						t.checkpointMissionId,
-				)
-				.map((t) => t.checkpointMissionId as string),
-		].slice(0, 3);
+		const draftMissionIds = new Set(
+			missionAttempts
+				.filter((a) => a.status === "in_progress")
+				.map((a) => a.missionId),
+		);
+
+		const recommendedMissionIds = Array.from(
+			new Set([
+				...skillMissions
+					.filter((m) => draftMissionIds.has(m.id))
+					.map((m) => m.id),
+				...skillMissions
+					.filter((m) => !completedMissionIds.has(m.id))
+					.map((m) => m.id),
+				...topics
+					.filter(
+						(t) =>
+							t.isCheckpointRequired &&
+							!t.checkpointPassed &&
+							t.checkpointMissionId,
+					)
+					.map((t) => t.checkpointMissionId as string),
+			]),
+		).slice(0, 3);
 
 		const missionById = new Map(trackMissions.map((m) => [m.id, m]));
 		const recommendedMissions = recommendedMissionIds
 			.map((id) => missionById.get(id))
 			.filter((m): m is NonNullable<typeof m> => Boolean(m))
-			.map((m) => ({ id: m.id, title: m.title }));
+			.map((m) => {
+				const hasDraft = draftMissionIds.has(m.id);
+				const isCompleted = completedMissionIds.has(m.id);
+				return {
+					id: m.id,
+					title: m.title,
+					hasDraft,
+					status: hasDraft
+						? ("in_progress" as const)
+						: isCompleted
+							? ("completed" as const)
+							: ("available" as const),
+				};
+			});
 
 		skillsProgress.push({
 			skillNodeId: skill.id,

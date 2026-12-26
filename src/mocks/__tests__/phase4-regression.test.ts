@@ -42,13 +42,27 @@ function buildCorrectResponses(
 		const options = variant?.options ?? challenge.options;
 		const correctOptionId =
 			variant?.correctOptionId ?? challenge.correctOptionId;
+		const correctOptionIds =
+			variant?.correctOptionIds ?? challenge.correctOptionIds;
 		const criteria = variant?.conceptCriteria ?? challenge.conceptCriteria;
 		const effectiveMode =
-			options && options.length > 0 && correctOptionId
-				? "single_choice"
-				: challenge.responseMode;
+			options &&
+			options.length > 0 &&
+			correctOptionIds &&
+			correctOptionIds.length > 0
+				? "multiple_choice"
+				: options && options.length > 0 && correctOptionId
+					? "single_choice"
+					: challenge.responseMode;
 
-		if (effectiveMode === "single_choice") {
+		if (effectiveMode === "multiple_choice") {
+			responses[challenge.id] = {
+				challengeId: challenge.id,
+				responseType: "multiple_choice",
+				optionIds: [...(correctOptionIds ?? [])],
+				updatedAt: nowIso,
+			};
+		} else if (effectiveMode === "single_choice") {
 			responses[challenge.id] = {
 				challengeId: challenge.id,
 				responseType: "single_choice",
@@ -77,7 +91,17 @@ function buildWrongResponses(
 	const responses: Record<string, MissionResponse> = {};
 	const nowIso = new Date().toISOString();
 	for (const challenge of mission.content.challenges) {
-		if (challenge.responseMode === "single_choice") {
+		if (challenge.responseMode === "multiple_choice") {
+			const wrongOpt = challenge.options?.find(
+				(o) => !challenge.correctOptionIds?.includes(o.id),
+			);
+			responses[challenge.id] = {
+				challengeId: challenge.id,
+				responseType: "multiple_choice",
+				optionIds: [wrongOpt?.id ?? "wrong"],
+				updatedAt: nowIso,
+			};
+		} else if (challenge.responseMode === "single_choice") {
 			const wrongOpt = challenge.options?.find(
 				(o) => o.id !== challenge.correctOptionId,
 			);
@@ -823,5 +847,363 @@ describe("Phase 04 — Idempotent Completion, XP Caps, Sprint Sync & Isolation",
 		assert.ok(updatedItem);
 		assert.ok(updatedItem.history.some((h) => h.attemptId === retryAttempt.id));
 		assert.ok(updatedItem.consecutivePasses >= dueItem.consecutivePasses + 1);
+	});
+});
+
+describe("Career Quest Home Overview — Data & State Coverage", () => {
+	it("supports New Learner state with strict Machine Learning Engineer track consistency and zero Daily Quest duplication", async () => {
+		await loginAs("paid@pathvani.test", "Learner@123");
+		await unwrap(
+			devScenarioService.applyScenario("paid_new", "machine-learning-engineer"),
+		);
+
+		const overview = await unwrap(careerQuestService.getOverview());
+		assert.equal(overview.careerTrackSlug, "machine-learning-engineer");
+		assert.equal(overview.careerTrackName, "Machine Learning Engineer");
+		assert.equal(overview.learnerState, "new_learner");
+		assert.equal(overview.isFirstTimeLearner, true);
+		assert.equal(overview.careerRoad.currentLevel, 1);
+		assert.equal(overview.careerRoad.xpTotal, 0);
+		assert.ok(overview.careerRoad.nextMilestone);
+		assert.equal(overview.careerRoad.nextMilestone.level, 2);
+		assert.equal(overview.streak.currentStreak, 0);
+		assert.equal(overview.dueReviews.length, 0);
+		assert.equal(overview.summary.dueReviewsCount, 0);
+		assert.ok(overview.dailyQuest);
+		assert.equal(overview.dailyQuest.completedToday, false);
+		assert.equal(overview.dailyQuest.dateLabel, "Today");
+		assert.equal(
+			overview.dailyQuest.mission.careerTrackSlug,
+			"machine-learning-engineer",
+		);
+		assert.ok(overview.recommendedMission);
+		assert.equal(
+			overview.recommendedMission.mission.careerTrackSlug,
+			"machine-learning-engineer",
+		);
+		assert.equal(overview.recommendedMission.progress.hasDraft, false);
+		assert.equal(
+			overview.recommendedMission.chapterProgress.completedMissions,
+			0,
+		);
+		assert.ok(overview.recommendedMission.chapterProgress.totalMissions > 0);
+		assert.ok(overview.todaysPractice.totalCount >= 2);
+		assert.equal(overview.todaysPractice.completedCount, 0);
+		// Daily Quest must NEVER be duplicated inside Today's Practice
+		assert.ok(
+			overview.todaysPractice.items.every(
+				(item) => item.missionType !== "daily_quest",
+			),
+		);
+		// Every skill belongs to ML track and has real chapters & missions (no 0/0)
+		assert.ok(overview.skills.length >= 4);
+		assert.ok(overview.skills.every((s) => s.completedChapters === 0));
+		assert.ok(overview.skills.every((s) => s.totalChapters > 0));
+		assert.ok(overview.skills.every((s) => s.totalMissions > 0));
+
+		// Downstream routes for ML skills, chapters, missions, and Daily Quest all resolve cleanly
+		const firstSkill = overview.skills[0];
+		assert.ok(firstSkill);
+		const skillDetail = await unwrap(
+			careerQuestService.getSkillDetail(firstSkill.skill.id),
+		);
+		assert.equal(skillDetail.careerTrackSlug, "machine-learning-engineer");
+		const missionSession = await unwrap(
+			careerQuestService.getMissionSession(
+				overview.recommendedMission.mission.id,
+			),
+		);
+		assert.equal(missionSession.careerTrackSlug, "machine-learning-engineer");
+		const dailySession = await unwrap(
+			careerQuestService.getMissionSession(overview.dailyQuest.mission.id),
+		);
+		assert.equal(dailySession.careerTrackSlug, "machine-learning-engineer");
+	});
+
+	it("supports Learning in Progress state with saved draft, chapter/mission progress, and pending reviews", async () => {
+		await loginAs("paid@pathvani.test", "Learner@123");
+		await unwrap(
+			devScenarioService.applyScenario("quest_draft", "frontend-developer"),
+		);
+
+		const overview = await unwrap(careerQuestService.getOverview());
+		assert.equal(overview.learnerState, "in_progress");
+		assert.equal(overview.isFirstTimeLearner, false);
+		assert.ok(overview.recommendedMission);
+		assert.equal(overview.recommendedMission.progress.hasDraft, true);
+		assert.equal(overview.recommendedMission.progress.status, "in_progress");
+		assert.ok(overview.recommendedMission.chapterProgress.totalMissions > 0);
+		assert.ok(overview.streak.currentStreak > 0);
+		assert.ok(overview.dueReviews.length > 0);
+		assert.ok(
+			overview.todaysPractice.items.some((i) => i.status === "in_progress"),
+		);
+		assert.ok(
+			overview.todaysPractice.items.every(
+				(i) => i.missionType !== "daily_quest",
+			),
+		);
+	});
+
+	it("supports All Available Missions Completed state without a misleading Resume Mission action", async () => {
+		await loginAs("paid@pathvani.test", "Learner@123");
+		await unwrap(
+			devScenarioService.applyScenario(
+				"mock_eligible",
+				"machine-learning-engineer",
+			),
+		);
+
+		const overview = await unwrap(careerQuestService.getOverview());
+		assert.equal(overview.careerTrackSlug, "machine-learning-engineer");
+		assert.equal(overview.learnerState, "all_completed");
+		assert.equal(overview.isFirstTimeLearner, false);
+		assert.ok(overview.summary.totalMissions > 0);
+		assert.equal(
+			overview.summary.completedMissions,
+			overview.summary.totalMissions,
+		);
+		assert.equal(
+			overview.summary.passedCheckpoints,
+			overview.summary.requiredCheckpoints,
+		);
+		assert.equal(overview.recommendedMission, null);
+		assert.ok(
+			overview.skills.every((s) => s.completedChapters === s.totalChapters),
+		);
+	});
+
+	it("supports completed daily practice, completed Daily Quest, and empty review queue", async () => {
+		await loginAs("paid@pathvani.test", "Learner@123");
+		await unwrap(
+			devScenarioService.applyScenario(
+				"sprint_all_done_today",
+				"frontend-developer",
+			),
+		);
+
+		const overview = await unwrap(careerQuestService.getOverview());
+		assert.equal(overview.learnerState, "in_progress");
+		assert.equal(overview.todaysPractice.dayStatus, "planned");
+		assert.ok(overview.todaysPractice.totalCount > 0);
+		assert.equal(
+			overview.todaysPractice.completedCount,
+			overview.todaysPractice.totalCount,
+		);
+		assert.ok(
+			overview.todaysPractice.items.every((i) => i.status === "completed"),
+		);
+		assert.ok(overview.dailyQuest);
+		assert.equal(overview.dailyQuest.completedToday, true);
+		assert.ok(overview.dailyQuest.shareSummaryText);
+		assert.equal(overview.dueReviews.length, 0);
+		assert.equal(overview.summary.dueReviewsCount, 0);
+		assert.ok(overview.careerRoad.xpTotal > 0);
+	});
+
+	it("never mixes another track into an unmapped Career Track and returns explicit pack_unavailable state", async () => {
+		await loginAs("unmapped@pathvani.test", "Learner@123");
+		const baseEnrollment = buildScenarioRecord(
+			"paid_new",
+			"usr_unmapped",
+			"devops-engineer",
+		).enrollment;
+		assert.ok(baseEnrollment);
+
+		const overview = await unwrap(
+			careerQuestService.getOverview({
+				enrollment: { ...baseEnrollment, id: "enr_live_devops_1" },
+				stage: "paid_new",
+				careerTrackTitle: "DevOps Engineer",
+			}),
+		);
+		assert.equal(overview.careerTrackSlug, "devops-engineer");
+		assert.equal(overview.careerTrackName, "DevOps Engineer");
+		assert.equal(overview.learnerState, "pack_unavailable");
+		assert.equal(overview.recommendedMission, null);
+		assert.equal(overview.dailyQuest, null);
+		assert.equal(overview.skills.length, 0);
+		assert.equal(overview.todaysPractice.items.length, 0);
+	});
+
+	it("hydrates mock Career Quest lazily from live enrollment context without overriding dev scenarios", async () => {
+		await loginAs("freshlive@pathvani.test", "Learner@123");
+		const liveEnrollment = buildScenarioRecord(
+			"paid",
+			"usr_freshlive",
+			"backend-developer",
+		).enrollment;
+		assert.ok(liveEnrollment);
+		const liveId = "enr_live_uuid_123";
+		const hydratedOverview = await unwrap(
+			careerQuestService.getOverview({
+				enrollment: { ...liveEnrollment, id: liveId },
+				stage: "paid_active",
+				careerTrackTitle: "Backend Developer",
+			}),
+		);
+		assert.equal(hydratedOverview.careerTrackSlug, "backend-developer");
+		assert.equal(hydratedOverview.accessState.hasActivePaidPass, true);
+		assert.ok(hydratedOverview.skills.length > 0);
+		assert.ok(hydratedOverview.todaysPractice.items.length > 0);
+
+		// Explicit dev scenario override must not be clobbered by live enrollment context
+		await unwrap(
+			devScenarioService.applyScenario("paid_new", "frontend-developer"),
+		);
+		const devOverrideOverview = await unwrap(
+			careerQuestService.getOverview({
+				enrollment: { ...liveEnrollment, id: liveId },
+				stage: "paid_active",
+				careerTrackTitle: "Backend Developer",
+			}),
+		);
+		assert.equal(devOverrideOverview.careerTrackSlug, "frontend-developer");
+		assert.equal(devOverrideOverview.learnerState, "new_learner");
+		assert.equal(devOverrideOverview.isFirstTimeLearner, true);
+	});
+
+	it("evaluates multiple_choice challenges and keeps Career Quest Home, Skill Pathway, Mission Player, and Skill Map consistent", async () => {
+		await loginAs("paid@pathvani.test", "Learner@123");
+		await unwrap(
+			devScenarioService.applyScenario("paid", "machine-learning-engineer"),
+		);
+
+		const overview = await unwrap(careerQuestService.getOverview());
+		assert.equal(overview.careerTrackName, "Machine Learning Engineer");
+		assert.equal(
+			overview.recommendedMission?.mission.id,
+			"ml-m-precision-recall",
+		);
+		assert.equal(overview.recommendedMission?.activeStage, "challenge");
+		assert.ok(overview.dueReviews.length >= 2);
+		assert.ok(overview.dailyQuest);
+
+		const skillDetail = await unwrap(
+			careerQuestService.getSkillDetail("ml-evaluation"),
+		);
+		assert.equal(skillDetail.skill.name, "Model Evaluation");
+		assert.equal(skillDetail.availableSkills.length, 4);
+		assert.equal(skillDetail.chapters.length, 4);
+		assert.equal(skillDetail.completedMissions, 5);
+		assert.equal(skillDetail.totalMissions, 12);
+
+		const skillMapBefore = await unwrap(scoringService.getSkillMap());
+		const evalNodeBefore = skillMapBefore.skills.find(
+			(s) => s.skillNodeId === "ml-evaluation",
+		);
+		assert.ok(evalNodeBefore);
+		assert.equal(
+			evalNodeBefore.recommendedMissions[0]?.id,
+			"ml-m-precision-recall",
+		);
+		assert.equal(evalNodeBefore.recommendedMissions[0]?.hasDraft, true);
+		const featEngNode = skillMapBefore.skills.find(
+			(s) => s.skillNodeId === "ml-feature-engineering",
+		);
+		assert.equal(featEngNode?.status, "not_assessed");
+
+		// Submit Precision and recall (contains both single_choice and multiple_choice challenges!)
+		const session = await unwrap(
+			careerQuestService.getMissionSession("ml-m-precision-recall"),
+		);
+		assert.ok(session.activeAttempt);
+		assert.equal(
+			session.mission.content.briefHeadline,
+			"Can you trust a spam filter?",
+		);
+		assert.ok(
+			(session.mission.content.discoverStage?.conceptCards?.length ?? 0) >= 2,
+		);
+		assert.ok(session.nextRecommendedMission);
+		assert.equal(session.nextRecommendedMission.estimatedMinutes, 8);
+		assert.equal(typeof session.currentStreak, "number");
+		assert.ok(
+			session.mission.content.challenges.some(
+				(c) => c.responseMode === "multiple_choice",
+			),
+		);
+
+		// Per-challenge immediate feedback on Challenge 1 persists in draft across reloads
+		const ch1 = session.mission.content.challenges[0];
+		assert.ok(ch1);
+		const afterCh1 = await unwrap(
+			careerQuestService.evaluateChallenge({
+				attemptId: session.activeAttempt.id,
+				challengeId: ch1.id,
+				challengeIndex: 0,
+				response: {
+					challengeId: ch1.id,
+					responseType: "single_choice",
+					optionId: "c",
+					updatedAt: new Date().toISOString(),
+				},
+			}),
+		);
+		assert.equal(afterCh1.currentStage, "feedback");
+		const ch1Detail = afterCh1.savedState.evaluatedChallenges?.[ch1.id];
+		assert.ok(ch1Detail);
+		assert.equal(ch1Detail.resultStatus, "correct");
+		assert.equal(ch1Detail.userAnswerDisplay, "80%");
+		assert.equal(ch1Detail.keyFormula, "Precision = 40 / 50 = 80%");
+
+		// Verify partial multiple-select returns "partial" resultStatus cleanly
+		const ch2 = session.mission.content.challenges[1];
+		assert.ok(ch2);
+		const partialEval = evaluateMissionResponses({
+			mission: session.mission,
+			responses: {
+				[ch1.id]: {
+					challengeId: ch1.id,
+					responseType: "single_choice",
+					optionId: "c",
+					updatedAt: new Date().toISOString(),
+				},
+				[ch2.id]: {
+					challengeId: ch2.id,
+					responseType: "multiple_choice",
+					optionIds: ["a"],
+					updatedAt: new Date().toISOString(),
+				},
+			},
+			isIndependent: true,
+			isEquivalentRetry: false,
+		});
+		const ch2Partial = partialEval.perChallenge.find(
+			(c) => c.challengeId === ch2.id,
+		);
+		assert.equal(ch2Partial?.resultStatus, "partial");
+
+		// Verify wrong multiple-select fails with helpful feedback
+		const wrongEval = evaluateMissionResponses({
+			mission: session.mission,
+			responses: buildWrongResponses(session.mission),
+			isIndependent: true,
+			isEquivalentRetry: false,
+		});
+		assert.equal(wrongEval.passed, false);
+		assert.ok(wrongEval.missingOrIncorrect.length > 0);
+
+		// Submit correct responses and verify immediate cross-screen consistency
+		const submitted = await unwrap(
+			careerQuestService.submitAttempt({
+				attemptId: session.activeAttempt.id,
+				responses: buildCorrectResponses(session.mission),
+			}),
+		);
+		assert.equal(submitted.passed, true);
+		assert.equal(submitted.score, 100);
+		assert.equal(submitted.isIndependent, true);
+		assert.equal(submitted.aiEvaluation?.perChallenge.length, 2);
+		assert.ok(
+			submitted.aiEvaluation?.perChallenge.every(
+				(c) => c.resultStatus === "correct",
+			),
+		);
+
+		const skillDetailAfter = await unwrap(
+			careerQuestService.getSkillDetail("ml-evaluation"),
+		);
+		assert.equal(skillDetailAfter.completedMissions, 6);
 	});
 });

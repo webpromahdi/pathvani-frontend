@@ -33,17 +33,44 @@ export const BACKEND_MISSIONS: QuestMission[] = [
 		maxXp: 45,
 		restrictsAssistanceDuringAttempt: false,
 		content: {
+			briefHeadline: "Can clients safely retry your endpoint?",
 			missionBrief:
 				"Select accurate HTTP verbs and status codes so API clients, proxies, and retry logic behave predictably.",
 			workplaceContext:
 				"A mobile client retries a timed-out request and accidentally creates duplicate records because the endpoint misused HTTP semantics and status codes.",
 			expectedOutcome:
 				"Distinguish idempotent vs non-idempotent HTTP verbs and choose accurate 2xx/4xx status codes.",
+			learningOutcomes: [
+				"Distinguish authentication (401) from authorization (403) failures.",
+				"Identify which HTTP methods are safely repeatable (idempotent).",
+			],
 			scoringGuideRef: GUIDE_REF,
 			technicalVersion: "RFC 9110 (HTTP Semantics)",
 			discoverStage: {
 				definition:
 					"HTTP methods communicate intent and retry safety. An idempotent method (GET, PUT, DELETE) produces the same server state whether called once or multiple times.",
+				conceptCards: [
+					{
+						title: "401 Unauthorized",
+						summary:
+							"Identity is missing, invalid, or expired — the client must authenticate.",
+						formulaOrSyntax: "No valid session / token",
+					},
+					{
+						title: "403 Forbidden",
+						summary:
+							"Identity is verified, but the actor lacks permission for this resource.",
+						formulaOrSyntax: "Authenticated, access denied",
+					},
+				],
+				workedExample: {
+					scenario:
+						"A signed-in learner requests another learner's private Score Ledger, while an expired browser tab calls /api/v1/auth/me.",
+					highlights: [
+						"Cross-account access → 403 Forbidden",
+						"Expired session → 401 Unauthorized",
+					],
+				},
 				keyPrinciples: [
 					"`201 Created` signals a newly created resource; `200 OK` returns an existing/updated representation; `204 No Content` succeeds with an empty body.",
 					"`401 Unauthorized` means unauthenticated; `403 Forbidden` means authenticated without permission; `409 Conflict` signals state collision.",
@@ -109,7 +136,58 @@ export const BACKEND_MISSIONS: QuestMission[] = [
 						conceptCriteria: [{ label: "201 Created", signals: ["201"] }],
 					},
 					followUpQuestions: [],
-					maxPoints: 100,
+					maxPoints: 50,
+				},
+				{
+					id: "be-m-http-c2",
+					challengeType: "conceptual",
+					responseMode: "multiple_choice",
+					prompt:
+						"Which HTTP methods are defined as idempotent by the HTTP specification when implemented cleanly?",
+					options: [
+						{ id: "a", label: "GET" },
+						{ id: "b", label: "PUT" },
+						{ id: "c", label: "POST" },
+						{ id: "d", label: "DELETE" },
+					],
+					correctOptionIds: ["a", "b", "d"],
+					referenceAnswer:
+						"GET, PUT, and DELETE are idempotent: repeating the identical request leaves the target resource in the same state as a single request. POST is not inherently idempotent and requires an idempotency key for safe retries.",
+					requiredConcepts: [
+						"GET, PUT, and DELETE are idempotent",
+						"POST is not inherently idempotent",
+					],
+					conceptCriteria: [
+						{
+							label: "Idempotent HTTP verbs",
+							signals: ["get", "put", "delete", "idempotent"],
+						},
+					],
+					commonMisconceptions: [
+						"Assuming DELETE is not idempotent because the second call might return 404.",
+					],
+					hint: "Idempotency refers to server state after repeated identical calls, not whether every response code is identical.",
+					workedExample:
+						"Calling `PUT /users/42` twice with the same payload leaves user 42 in the same state, whereas calling `POST /orders` twice without an idempotency key can create two orders.",
+					retryVariant: {
+						prompt:
+							"Select all HTTP status codes that indicate a client-side request error (4xx).",
+						options: [
+							{ id: "a", label: "400 Bad Request" },
+							{ id: "b", label: "403 Forbidden" },
+							{ id: "c", label: "502 Bad Gateway" },
+							{ id: "d", label: "409 Conflict" },
+						],
+						correctOptionIds: ["a", "b", "d"],
+						referenceAnswer:
+							"400, 403, and 409 are 4xx client errors; 502 is a 5xx upstream server error.",
+						requiredConcepts: ["4xx client errors"],
+						conceptCriteria: [
+							{ label: "4xx client errors", signals: ["400", "403", "409"] },
+						],
+					},
+					followUpQuestions: [],
+					maxPoints: 50,
 				},
 			],
 		},
@@ -160,23 +238,6 @@ export const BACKEND_MISSIONS: QuestMission[] = [
 							"Delay between when a timer/callback is ready and when the main thread finishes synchronous work to execute it.",
 					},
 				],
-				diagram: {
-					title: "Node.js Request Concurrency",
-					steps: [
-						{
-							label: "Express Route",
-							detail: "Validates request & starts async DB query",
-						},
-						{
-							label: "Event Loop Free",
-							detail: "Serves hundreds of other requests while DB waits",
-						},
-						{
-							label: "CPU Offload",
-							detail: "Heavy work goes to Worker Thread or Queue",
-						},
-					],
-				},
 				commonMisconceptions: [
 					"Thinking Node.js spawns one OS thread per incoming HTTP request.",
 				],

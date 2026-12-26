@@ -1,7 +1,10 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { careerQuestClient } from "@/api/clients/learner/career-quest.client";
+import {
+	type CareerQuestOverviewContext,
+	careerQuestClient,
+} from "@/api/clients/learner/career-quest.client";
 import type {
 	AssistanceActionType,
 	MissionResponse,
@@ -12,51 +15,69 @@ import {
 	useLearnerId,
 } from "@/features/learner/shared/hooks/use-learner-queries";
 
-export function useCareerQuestOverview(enabled = true) {
+export function useCareerQuestOverview(
+	enabled = true,
+	context?: CareerQuestOverviewContext,
+) {
 	const learnerId = useLearnerId();
 	return useQuery({
 		queryKey: learnerKeys.careerQuestOverview(learnerId),
-		queryFn: () => careerQuestClient.getOverview(),
+		queryFn: () => careerQuestClient.getOverview(context),
 		enabled,
 		retry: false,
 	});
 }
 
-export function useSkillDetail(skillId: string, enabled = true) {
+export function useSkillDetail(
+	skillId: string,
+	enabled = true,
+	context?: CareerQuestOverviewContext,
+) {
 	const learnerId = useLearnerId();
 	return useQuery({
 		queryKey: learnerKeys.careerQuestSkill(learnerId, skillId),
-		queryFn: () => careerQuestClient.getSkillDetail(skillId),
+		queryFn: () => careerQuestClient.getSkillDetail(skillId, context),
 		enabled: enabled && Boolean(skillId),
 		retry: false,
 	});
 }
 
-export function useChapterDetail(chapterId: string, enabled = true) {
+export function useChapterDetail(
+	chapterId: string,
+	enabled = true,
+	context?: CareerQuestOverviewContext,
+) {
 	const learnerId = useLearnerId();
 	return useQuery({
 		queryKey: learnerKeys.careerQuestChapter(learnerId, chapterId),
-		queryFn: () => careerQuestClient.getChapterDetail(chapterId),
+		queryFn: () => careerQuestClient.getChapterDetail(chapterId, context),
 		enabled: enabled && Boolean(chapterId),
 		retry: false,
 	});
 }
 
-export function useMissionSession(missionId: string, enabled = true) {
+export function useMissionSession(
+	missionId: string,
+	enabled = true,
+	context?: CareerQuestOverviewContext,
+) {
 	const learnerId = useLearnerId();
 	return useQuery({
 		queryKey: learnerKeys.careerQuestMission(learnerId, missionId),
-		queryFn: () => careerQuestClient.getMissionSession(missionId),
+		queryFn: () => careerQuestClient.getMissionSession(missionId, context),
 		enabled: enabled && Boolean(missionId),
 		retry: false,
 	});
 }
 
-export function useReviewQueue(enabled = true) {
+export function useReviewQueue(
+	enabled = true,
+	context?: CareerQuestOverviewContext,
+) {
 	const learnerId = useLearnerId();
 	return useQuery({
 		queryKey: learnerKeys.careerQuestReview(learnerId),
-		queryFn: () => careerQuestClient.getReviewQueue(),
+		queryFn: () => careerQuestClient.getReviewQueue(context),
 		enabled,
 		retry: false,
 	});
@@ -137,6 +158,33 @@ export function useRecordMissionAssistance() {
 				attemptId: input.attemptId,
 				type: input.type,
 				challengeId: input.challengeId,
+			}),
+		onSuccess: (_attempt, variables) =>
+			queryClient.invalidateQueries({
+				queryKey: learnerKeys.careerQuestMission(
+					learnerId,
+					variables.missionId,
+				),
+			}),
+	});
+}
+
+export function useEvaluateMissionChallenge() {
+	const queryClient = useQueryClient();
+	const learnerId = useLearnerId();
+	return useMutation({
+		mutationFn: (input: {
+			attemptId: string;
+			missionId: string;
+			challengeId: string;
+			response: MissionResponse;
+			challengeIndex?: number;
+		}) =>
+			careerQuestClient.evaluateChallenge({
+				attemptId: input.attemptId,
+				challengeId: input.challengeId,
+				response: input.response,
+				challengeIndex: input.challengeIndex,
 			}),
 		onSuccess: (_attempt, variables) =>
 			queryClient.invalidateQueries({

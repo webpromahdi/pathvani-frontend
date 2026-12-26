@@ -62,21 +62,109 @@ function evaluateConceptCriteria(
 	return { matched, missed };
 }
 
-function evaluateSingleChallenge(
+export function evaluateSingleChallenge(
 	challenge: Challenge,
 	response: MissionResponse | undefined,
 	useRetryVariant: boolean,
 ): ChallengeEvaluationDetail {
 	const variant = useRetryVariant ? challenge.retryVariant : undefined;
 	const prompt = variant?.prompt ?? challenge.prompt;
+	const scenario = variant?.scenario ?? challenge.scenario;
 	const referenceAnswer = variant?.referenceAnswer ?? challenge.referenceAnswer;
 	const criteria = variant?.conceptCriteria ?? challenge.conceptCriteria;
 	const options = variant?.options ?? challenge.options;
 	const correctOptionId = variant?.correctOptionId ?? challenge.correctOptionId;
+	const correctOptionIds =
+		variant?.correctOptionIds ?? challenge.correctOptionIds;
 	const effectiveMode =
-		options && options.length > 0 && correctOptionId
-			? "single_choice"
-			: challenge.responseMode;
+		options &&
+		options.length > 0 &&
+		correctOptionIds &&
+		correctOptionIds.length > 0
+			? "multiple_choice"
+			: options && options.length > 0 && correctOptionId
+				? "single_choice"
+				: challenge.responseMode;
+
+	if (effectiveMode === "multiple_choice") {
+		const expectedIds = new Set(correctOptionIds ?? []);
+		const selectedIds = Array.from(new Set(response?.optionIds ?? []));
+		const selectedSet = new Set(selectedIds);
+		const truePositives = selectedIds.filter((id) => expectedIds.has(id));
+		const falsePositives = selectedIds.filter((id) => !expectedIds.has(id));
+		const missedIds = Array.from(expectedIds).filter(
+			(id) => !selectedSet.has(id),
+		);
+
+		const isExact =
+			selectedIds.length > 0 &&
+			falsePositives.length === 0 &&
+			missedIds.length === 0;
+		const ratio =
+			expectedIds.size > 0
+				? Math.max(
+						0,
+						(truePositives.length - falsePositives.length * 0.5) /
+							expectedIds.size,
+					)
+				: 0;
+		const score = isExact
+			? challenge.maxPoints
+			: Math.round(Math.min(1, ratio) * challenge.maxPoints);
+		const passed = isExact || score / challenge.maxPoints >= 0.7;
+		const resultStatus: ChallengeEvaluationDetail["resultStatus"] = isExact
+			? "correct"
+			: truePositives.length > 0 && score > 0
+				? "partial"
+				: "incorrect";
+
+		const labelFor = (id: string) =>
+			options?.find((opt) => opt.id === id)?.label ?? id;
+
+		const missingNotes: string[] = [];
+		if (selectedIds.length === 0) {
+			missingNotes.push("No answers were selected before submission.");
+		} else {
+			if (missedIds.length > 0) {
+				missingNotes.push(
+					`Missed correct option(s): ${missedIds.map(labelFor).join("; ")}.`,
+				);
+			}
+			if (falsePositives.length > 0) {
+				missingNotes.push(
+					`Selected inaccurate option(s): ${falsePositives.map(labelFor).join("; ")}.`,
+				);
+			}
+		}
+
+		const userAnswerDisplay =
+			selectedIds.length > 0
+				? selectedIds.map(labelFor).join(", ")
+				: "No options selected";
+
+		return {
+			challengeId: challenge.id,
+			shortTitle: challenge.shortTitle,
+			prompt,
+			scenario,
+			challengeType: challenge.challengeType,
+			score,
+			maxPoints: challenge.maxPoints,
+			passed,
+			resultStatus,
+			userAnswerDisplay,
+			keyFormula: useRetryVariant ? undefined : challenge.keyFormula,
+			takeawayTip: challenge.takeawayTip,
+			correctlyExplained:
+				truePositives.length > 0
+					? isExact
+						? challenge.requiredConcepts.slice(0, 3)
+						: truePositives.map(labelFor)
+					: [],
+			missingOrIncorrect: missingNotes,
+			referenceExplanation: referenceAnswer,
+		};
+	}
 
 	if (effectiveMode === "single_choice") {
 		const selected = response?.optionId;
@@ -89,11 +177,17 @@ function evaluateSingleChallenge(
 
 		return {
 			challengeId: challenge.id,
+			shortTitle: challenge.shortTitle,
 			prompt,
+			scenario,
 			challengeType: challenge.challengeType,
 			score: isCorrect ? challenge.maxPoints : 0,
 			maxPoints: challenge.maxPoints,
 			passed: isCorrect,
+			resultStatus: isCorrect ? "correct" : "incorrect",
+			userAnswerDisplay: chosenLabel,
+			keyFormula: useRetryVariant ? undefined : challenge.keyFormula,
+			takeawayTip: challenge.takeawayTip,
 			correctlyExplained: isCorrect
 				? challenge.requiredConcepts.slice(0, 2)
 				: [],
@@ -110,15 +204,23 @@ function evaluateSingleChallenge(
 
 	const rawText = response?.text?.trim() ?? "";
 	const words = countWords(rawText);
+	const excerpt =
+		rawText.length > 140 ? `${rawText.slice(0, 140).trim()}…` : rawText;
 
 	if (words < 4) {
 		return {
 			challengeId: challenge.id,
+			shortTitle: challenge.shortTitle,
 			prompt,
+			scenario,
 			challengeType: challenge.challengeType,
 			score: 0,
 			maxPoints: challenge.maxPoints,
 			passed: false,
+			resultStatus: "incorrect",
+			userAnswerDisplay: excerpt || "No response entered",
+			keyFormula: useRetryVariant ? undefined : challenge.keyFormula,
+			takeawayTip: challenge.takeawayTip,
 			correctlyExplained: [],
 			missingOrIncorrect: criteria.map((c) => c.label),
 			referenceExplanation: referenceAnswer,
@@ -164,15 +266,24 @@ function evaluateSingleChallenge(
 	const score = Math.round(
 		Math.min(1, Math.max(0, combinedRatio)) * challenge.maxPoints,
 	);
-	const passed = score / challenge.maxPoints >= 0.7;
+	const ratioPct = score / Math.max(1, challenge.maxPoints);
+	const passed = ratioPct >= 0.7;
+	const resultStatus: ChallengeEvaluationDetail["resultStatus"] =
+		ratioPct >= 0.85 ? "correct" : ratioPct >= 0.45 ? "partial" : "incorrect";
 
 	return {
 		challengeId: challenge.id,
+		shortTitle: challenge.shortTitle,
 		prompt,
+		scenario,
 		challengeType: challenge.challengeType,
 		score,
 		maxPoints: challenge.maxPoints,
 		passed,
+		resultStatus,
+		userAnswerDisplay: excerpt,
+		keyFormula: useRetryVariant ? undefined : challenge.keyFormula,
+		takeawayTip: challenge.takeawayTip,
 		correctlyExplained:
 			matched.length > 0
 				? matched
@@ -348,9 +459,11 @@ export function calculateMissionXpAward(params: {
 					"Today's Daily Quest XP has already been awarded. Replays remain open for practice without duplicate XP.",
 			};
 		}
-		const baseXp = passed
-			? xpCapsConfig.dailyQuestXp
-			: Math.round(xpCapsConfig.dailyQuestXp * 0.4);
+		const dailyTargetXp =
+			mission.maxXp > 0
+				? Math.min(mission.maxXp, xpCapsConfig.dailyQuestXp)
+				: xpCapsConfig.dailyQuestXp;
+		const baseXp = passed ? dailyTargetXp : Math.round(dailyTargetXp * 0.4);
 		const awardedXp = Math.min(baseXp, remainingDailyBudget);
 		return {
 			baseXp,

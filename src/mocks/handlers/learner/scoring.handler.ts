@@ -9,6 +9,10 @@ import type {
 import { getTrackPack } from "@/mocks/data/career-quest";
 import { computeFullScoringEvaluation } from "@/mocks/engines/scoring-engine";
 import { requireEnrollment } from "@/mocks/engines/shared";
+import {
+	hydrateMockRecordFromLiveEnrollment,
+	type OverviewSyncContext,
+} from "@/mocks/handlers/learner/career-quest.handler";
 import { mockApi } from "@/mocks/runtime";
 import {
 	learnerStore,
@@ -52,11 +56,16 @@ export const scoringService = {
 		);
 	},
 
-	getSkillMap() {
+	getSkillMap(context?: OverviewSyncContext) {
 		return mockApi(
 			(): SkillMapResponse => {
 				const user = requireLearnerSession();
-				const record = learnerStore.read(user.id);
+				const now = new Date();
+				const record = hydrateMockRecordFromLiveEnrollment(
+					user.id,
+					context,
+					now,
+				);
 				const enrollment = requireEnrollment(record);
 				const evaluation = computeFullScoringEvaluation({
 					enrollment,
@@ -68,7 +77,7 @@ export const scoringService = {
 					persistedAchievements: record.persistedAchievements,
 					dailyHistory: record.dailyScoreHistory,
 					scoringConfigMode: record.scoringConfigMode,
-					asOfDate: new Date(),
+					asOfDate: now,
 				});
 				return evaluation.skillMap;
 			},

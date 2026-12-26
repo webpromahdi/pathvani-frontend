@@ -6,6 +6,7 @@ import type {
 } from "@/api/contracts/learner/career-quest";
 import { BACKEND_DAILY_QUESTS, BACKEND_MISSIONS } from "./backend-missions";
 import { FRONTEND_DAILY_QUESTS, FRONTEND_MISSIONS } from "./frontend-missions";
+import { ML_DAILY_QUESTS, ML_MISSIONS } from "./ml-missions";
 import { ROLE_KNOWLEDGE_PACKS } from "./packs";
 
 export { ROLE_KNOWLEDGE_PACKS };
@@ -13,17 +14,35 @@ export { ROLE_KNOWLEDGE_PACKS };
 export const ALL_STANDARD_AND_CHECKPOINT_MISSIONS: QuestMission[] = [
 	...FRONTEND_MISSIONS,
 	...BACKEND_MISSIONS,
+	...ML_MISSIONS,
 ];
 
 export const ALL_DAILY_QUEST_MISSIONS: QuestMission[] = [
 	...FRONTEND_DAILY_QUESTS,
 	...BACKEND_DAILY_QUESTS,
+	...ML_DAILY_QUESTS,
 ];
 
 export const ALL_MISSIONS: QuestMission[] = [
 	...ALL_STANDARD_AND_CHECKPOINT_MISSIONS,
 	...ALL_DAILY_QUEST_MISSIONS,
 ];
+
+const DAILY_QUEST_POOLS: Record<string, QuestMission[]> = {
+	"frontend-developer": FRONTEND_DAILY_QUESTS,
+	"backend-developer": BACKEND_DAILY_QUESTS,
+	"machine-learning-engineer": ML_DAILY_QUESTS,
+};
+
+export function hasTrackPack(careerTrackSlug: string): boolean {
+	return Boolean(ROLE_KNOWLEDGE_PACKS[careerTrackSlug]);
+}
+
+export function findTrackPack(
+	careerTrackSlug: string,
+): RoleKnowledgePackMetadata | null {
+	return ROLE_KNOWLEDGE_PACKS[careerTrackSlug] ?? null;
+}
 
 export function getTrackPack(
 	careerTrackSlug: string,
@@ -40,15 +59,13 @@ export function getTrackPack(
 export function getTrackSkills(
 	careerTrackSlug: string,
 ): TrackSkillDefinition[] {
-	return getTrackPack(careerTrackSlug).skills;
+	return findTrackPack(careerTrackSlug)?.skills ?? [];
 }
 
 export function getTrackChapters(
 	careerTrackSlug: string,
 ): TrackChapterDefinition[] {
-	return getTrackPack(careerTrackSlug).skills.flatMap(
-		(skill) => skill.chapters,
-	);
+	return getTrackSkills(careerTrackSlug).flatMap((skill) => skill.chapters);
 }
 
 export function getTrackMissions(careerTrackSlug: string): QuestMission[] {
@@ -61,8 +78,11 @@ export function findSkillById(
 	skillId: string,
 	careerTrackSlug?: string,
 ): { pack: RoleKnowledgePackMetadata; skill: TrackSkillDefinition } | null {
+	const matchedPack = careerTrackSlug ? findTrackPack(careerTrackSlug) : null;
 	const packs = careerTrackSlug
-		? [getTrackPack(careerTrackSlug)]
+		? matchedPack
+			? [matchedPack]
+			: []
 		: Object.values(ROLE_KNOWLEDGE_PACKS);
 
 	for (const pack of packs) {
@@ -82,8 +102,11 @@ export function findChapterById(
 	skill: TrackSkillDefinition;
 	chapter: TrackChapterDefinition;
 } | null {
+	const matchedPack = careerTrackSlug ? findTrackPack(careerTrackSlug) : null;
 	const packs = careerTrackSlug
-		? [getTrackPack(careerTrackSlug)]
+		? matchedPack
+			? [matchedPack]
+			: []
 		: Object.values(ROLE_KNOWLEDGE_PACKS);
 
 	for (const pack of packs) {
@@ -103,31 +126,52 @@ export function findMissionById(missionId: string): QuestMission | null {
 
 /**
  * Deterministic Batch-scoped Daily Quest selection by Asia/Dhaka date.
- * All learners in the same Batch on the same Asia/Dhaka calendar date receive the same challenge.
+ * Returns null if no Daily Quest pool exists for the given Career Track so tracks are never mixed.
  */
-export function getDailyQuestForBatchAndDate(
+export function findDailyQuestForBatchAndDate(
 	careerTrackSlug: string,
 	batchId: string | null | undefined,
 	dateDhaka: string,
-): QuestMission {
-	const pool =
-		careerTrackSlug === "backend-developer"
-			? BACKEND_DAILY_QUESTS
-			: FRONTEND_DAILY_QUESTS;
+): QuestMission | null {
+	const pool = DAILY_QUEST_POOLS[careerTrackSlug];
+	if (!pool || pool.length === 0) return null;
 	const seedSource = `${batchId ?? careerTrackSlug}:${dateDhaka}`;
 	let hash = 0;
 	for (let i = 0; i < seedSource.length; i += 1) {
 		hash = (hash * 31 + seedSource.charCodeAt(i)) >>> 0;
 	}
 	const chosen = pool[hash % pool.length] ?? pool[0];
-	if (!chosen) {
-		throw new Error(`No daily quests configured for ${careerTrackSlug}`);
-	}
+	if (!chosen) return null;
 	return {
 		...chosen,
 		batchId: batchId ?? null,
 		questDate: dateDhaka,
 	};
+}
+
+/**
+ * Deterministic Batch-scoped Daily Quest selection for tracks known to have a Role Knowledge Pack.
+ */
+export function getDailyQuestForBatchAndDate(
+	careerTrackSlug: string,
+	batchId: string | null | undefined,
+	dateDhaka: string,
+): QuestMission {
+	const matched = findDailyQuestForBatchAndDate(
+		careerTrackSlug,
+		batchId,
+		dateDhaka,
+	);
+	if (matched) return matched;
+	const fallback = findDailyQuestForBatchAndDate(
+		"frontend-developer",
+		batchId,
+		dateDhaka,
+	);
+	if (!fallback) {
+		throw new Error(`No daily quests configured for ${careerTrackSlug}`);
+	}
+	return fallback;
 }
 
 export function getAllStaticSkillIds(): string[] {

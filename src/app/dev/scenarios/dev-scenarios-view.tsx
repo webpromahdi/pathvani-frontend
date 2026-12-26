@@ -32,6 +32,7 @@ import {
 } from "@/mocks/data/learner-scenarios";
 
 const DESTINATION_BY_SCENARIO: Record<DeferredPhase4Scenario, string> = {
+	paid_new: LEARNER_ROUTES.careerQuest,
 	quest_in_progress: LEARNER_ROUTES.careerQuest,
 	quest_draft: LEARNER_ROUTES.careerQuest,
 	quest_assisted: LEARNER_ROUTES.careerQuest,
@@ -40,6 +41,7 @@ const DESTINATION_BY_SCENARIO: Record<DeferredPhase4Scenario, string> = {
 	checkpoint_failed: LEARNER_ROUTES.careerQuest,
 	checkpoint_passed: LEARNER_ROUTES.skillMap,
 	daily_quest_done: LEARNER_ROUTES.careerQuest,
+	sprint_all_done_today: LEARNER_ROUTES.careerQuest,
 	review_due: LEARNER_ROUTES.careerQuestReview,
 	mock_eligible: LEARNER_ROUTES.readiness,
 	readiness_finalized: LEARNER_ROUTES.readiness,

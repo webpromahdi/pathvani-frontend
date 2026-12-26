@@ -1,7 +1,9 @@
 import type {
 	AssistanceActionType,
 	AssistanceEvent,
+	CareerQuestLearnerState,
 	CareerQuestOverviewResponse,
+	CareerQuestRoadSummary,
 	ChapterCheckpoint,
 	ChapterDetailResponse,
 	ChapterOverviewRow,
@@ -11,12 +13,20 @@ import type {
 	MissionResponse,
 	MissionSessionResponse,
 	MissionStage,
+	MissionType,
 	QuestMission,
 	ReviewQueueItem,
 	SkillDetailResponse,
 	SkillOverviewRow,
+	TodayPracticeItem,
+	TodayPracticeItemStatus,
+	TodayPracticeSummary,
 } from "@/api/contracts/learner/career-quest";
 import type { Enrollment } from "@/api/contracts/learner/enrollment";
+import type {
+	LearnerScenario,
+	LearnerStage,
+} from "@/api/contracts/learner/learner";
 import type {
 	DailyScoreSnapshot,
 	ScoreLedgerEntry,
@@ -40,15 +50,17 @@ import {
 } from "@/mocks/config/policy-defaults";
 import {
 	findChapterById,
+	findDailyQuestForBatchAndDate,
 	findMissionById,
 	findSkillById,
-	getDailyQuestForBatchAndDate,
+	findTrackPack,
 	getTrackMissions,
 	getTrackPack,
 } from "@/mocks/data/career-quest";
 import {
 	calculateMissionXpAward,
 	evaluateMissionResponses,
+	evaluateSingleChallenge,
 } from "@/mocks/engines/mission-evaluator";
 import {
 	refreshReviewQueueStatuses,
@@ -56,12 +68,15 @@ import {
 } from "@/mocks/engines/review-queue-engine";
 import {
 	buildScoringConfiguration,
+	CAREER_ROAD_MILESTONES,
 	computeEnrollmentStreak,
 	computeFullScoringEvaluation,
+	isFreshnessPauseDay,
 	isSprintDayActive,
 } from "@/mocks/engines/scoring-engine";
 import { requireEnrollment } from "@/mocks/engines/shared";
 import { apiFail, mockApi } from "@/mocks/runtime";
+import { buildScenarioRecord } from "@/mocks/seeders/scenario-builder";
 import {
 	type LearnerRecord,
 	learnerStore,
@@ -241,17 +256,20 @@ function buildDailyQuestSummary(
 	record: LearnerRecord,
 	enrollment: Enrollment,
 	asOfDate: Date,
-): DailyQuestSummary {
+): DailyQuestSummary | null {
 	const todayDhaka = toDhakaDateString(asOfDate);
 	const batchCode = enrollment.batchId
 		? enrollment.batchId.toUpperCase()
 		: null;
 	const batchName = enrollment.batchId ? `Batch ${batchCode}` : null;
-	const mission = getDailyQuestForBatchAndDate(
+	const pack = findTrackPack(enrollment.careerTrackSlug);
+	const mission = findDailyQuestForBatchAndDate(
 		enrollment.careerTrackSlug,
 		enrollment.batchId,
 		todayDhaka,
 	);
+	if (!pack || !mission) return null;
+
 	const todayAttempts = record.missionAttempts
 		.filter((a) => {
 			if (a.missionId !== mission.id) return false;
@@ -263,10 +281,10 @@ function buildDailyQuestSummary(
 	const latestAttempt = todayAttempts[0] ?? null;
 	const completedAttempt =
 		todayAttempts.find((a) => a.status === "evaluated") ?? null;
-	const pack = getTrackPack(enrollment.careerTrackSlug);
 
 	return {
 		dateDhaka: todayDhaka,
+		dateLabel: "Today",
 		batchCode,
 		batchName,
 		mission,
@@ -802,21 +820,445 @@ export function applyAttemptCompletionSync(params: {
 	};
 }
 
+export interface OverviewSyncContext {
+	enrollment?: Enrollment | null;
+	stage?: LearnerStage | null;
+	careerTrackTitle?: string | null;
+}
+
+function estimateRemainingMinutes(
+	estimatedMinutes: number,
+	activeStage: MissionStage | null,
+): number {
+	if (!activeStage) return estimatedMinutes;
+	switch (activeStage) {
+		case "brief":
+			return estimatedMinutes;
+		case "discover":
+			return Math.max(2, Math.round(estimatedMinutes * 0.8));
+		case "challenge":
+			return Math.max(2, Math.round(estimatedMinutes * 0.6));
+		case "feedback":
+		case "summary":
+			return 1;
+	}
+}
+
+function formatTrackSlugLabel(slug: string): string {
+	return slug
+		.split("-")
+		.filter(Boolean)
+		.map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+		.join(" ");
+}
+
+function buildInitialCareerRoadSummary(xpTotal = 0): CareerQuestRoadSummary {
+	let currentIdx = 0;
+	for (let i = 0; i < CAREER_ROAD_MILESTONES.length; i += 1) {
+		const milestone = CAREER_ROAD_MILESTONES[i];
+		if (milestone && xpTotal >= milestone.xpRequired) currentIdx = i;
+	}
+	const current = CAREER_ROAD_MILESTONES[currentIdx] ?? {
+		level: 1,
+		title: "Starter Pace",
+		xpRequired: 0,
+		rewardLabel: "Quest Log",
+	};
+	const next = CAREER_ROAD_MILESTONES[currentIdx + 1] ?? null;
+	const progressToNextPercent = next
+		? Math.min(
+				100,
+				Math.round(
+					((xpTotal - current.xpRequired) /
+						Math.max(1, next.xpRequired - current.xpRequired)) *
+						100,
+				),
+			)
+		: 100;
+
+	return {
+		currentLevel: current.level,
+		currentTitle: current.title,
+		xpTotal,
+		currentLevelMinXp: current.xpRequired,
+		nextMilestone: next
+			? {
+					level: next.level,
+					title: next.title,
+					xpRequired: next.xpRequired,
+					rewardLabel: next.rewardLabel,
+					xpRemaining: Math.max(0, next.xpRequired - xpTotal),
+				}
+			: null,
+		progressToNextPercent,
+	};
+}
+
+function resolveInitialSeedScenario(
+	enrollment: Enrollment,
+	stage: LearnerStage | null | undefined,
+	now: Date,
+): LearnerScenario {
+	if (enrollment.accessTier === "free") return "diagnosed_free";
+	if (isPassExpired(enrollment, now)) return "paid_expired";
+	if (stage === "paid_new") return "paid_new";
+	return "paid";
+}
+
+export function hydrateMockRecordFromLiveEnrollment(
+	userId: string,
+	context: OverviewSyncContext | undefined,
+	now: Date,
+): LearnerRecord {
+	const existing = learnerStore.read(userId);
+	const liveEnrollment = context?.enrollment ?? null;
+	if (!liveEnrollment) return existing;
+
+	// Seed once when no local mock record exists yet for this logged-in learner
+	if (!existing.enrollment) {
+		const seedScenario = resolveInitialSeedScenario(
+			liveEnrollment,
+			context?.stage,
+			now,
+		);
+		const seeded = buildScenarioRecord(
+			seedScenario,
+			userId,
+			liveEnrollment.careerTrackSlug,
+		);
+		if (!seeded.enrollment) return seeded;
+		const synced: LearnerRecord = {
+			...seeded,
+			enrollment: {
+				...seeded.enrollment,
+				id: liveEnrollment.id,
+				accessTier: liveEnrollment.accessTier,
+				status: liveEnrollment.status,
+				passStartedAt: liveEnrollment.passStartedAt,
+				passExpiresAt: liveEnrollment.passExpiresAt,
+				batchId: liveEnrollment.batchId ?? seeded.enrollment.batchId,
+			},
+		};
+		return learnerStore.write(userId, synced);
+	}
+
+	// Keep live access state synchronized only for records synced from the live enrollment
+	// (never overwrite explicit /dev/scenarios overrides which use synthetic `enr_*` IDs).
+	if (existing.enrollment.id === liveEnrollment.id) {
+		if (
+			existing.enrollment.careerTrackSlug !== liveEnrollment.careerTrackSlug
+		) {
+			const seedScenario = resolveInitialSeedScenario(
+				liveEnrollment,
+				context?.stage,
+				now,
+			);
+			const reseeded = buildScenarioRecord(
+				seedScenario,
+				userId,
+				liveEnrollment.careerTrackSlug,
+			);
+			if (!reseeded.enrollment) return reseeded;
+			return learnerStore.write(userId, {
+				...reseeded,
+				enrollment: {
+					...reseeded.enrollment,
+					id: liveEnrollment.id,
+					accessTier: liveEnrollment.accessTier,
+					status: liveEnrollment.status,
+					passStartedAt: liveEnrollment.passStartedAt,
+					passExpiresAt: liveEnrollment.passExpiresAt,
+					batchId: liveEnrollment.batchId ?? reseeded.enrollment.batchId,
+				},
+			});
+		}
+
+		const accessChanged =
+			existing.enrollment.accessTier !== liveEnrollment.accessTier ||
+			existing.enrollment.status !== liveEnrollment.status ||
+			existing.enrollment.passStartedAt !== liveEnrollment.passStartedAt ||
+			existing.enrollment.passExpiresAt !== liveEnrollment.passExpiresAt;
+		if (accessChanged) {
+			return learnerStore.write(userId, {
+				...existing,
+				enrollment: {
+					...existing.enrollment,
+					accessTier: liveEnrollment.accessTier,
+					status: liveEnrollment.status,
+					passStartedAt: liveEnrollment.passStartedAt,
+					passExpiresAt: liveEnrollment.passExpiresAt,
+					batchId: liveEnrollment.batchId ?? existing.enrollment.batchId,
+				},
+			});
+		}
+	}
+
+	return existing;
+}
+
+function mapPlannedTaskTypeToMissionType(
+	taskType: PlannedTaskType,
+): MissionType {
+	switch (taskType) {
+		case "chapter_checkpoint":
+			return "chapter_checkpoint";
+		case "daily_quest":
+			return "daily_quest";
+		case "targeted_review":
+			return "review";
+		case "diagnostic_review":
+			return "diagnostic";
+		default:
+			return "standard";
+	}
+}
+
+function buildTodaysPracticeSummary(params: {
+	record: LearnerRecord;
+	enrollment: Enrollment;
+	todayDhaka: string;
+	standardMissions: readonly QuestMission[];
+	recommendedMission: QuestMission | null;
+	passedCheckpoints: ReadonlySet<string>;
+	refreshedReviews: readonly ReviewQueueItem[];
+}): TodayPracticeSummary {
+	const {
+		record,
+		enrollment,
+		todayDhaka,
+		standardMissions,
+		recommendedMission,
+		passedCheckpoints,
+		refreshedReviews,
+	} = params;
+
+	const todaySprintDay = record.sprintDays.find(
+		(d) => d.calendarDate === todayDhaka,
+	);
+
+	if (todaySprintDay?.dayType === "rest") {
+		return {
+			dateDhaka: todayDhaka,
+			dayStatus: "rest",
+			dayStatusLabel: "Rest day",
+			completedCount: 0,
+			totalCount: 0,
+			items: [],
+		};
+	}
+
+	if (todaySprintDay && isFreshnessPauseDay(todaySprintDay)) {
+		const label =
+			todaySprintDay.dayType === "exam_pause"
+				? "Exam pause"
+				: todaySprintDay.dayType === "holiday_pause"
+					? "Holiday pause"
+					: "Paused";
+		return {
+			dateDhaka: todayDhaka,
+			dayStatus: "paused",
+			dayStatusLabel: label,
+			completedCount: 0,
+			totalCount: 0,
+			items: [],
+		};
+	}
+
+	// Scheduled Sprint practice activities only — Daily Quest lives in its dedicated card.
+	const scheduledPracticeTaskTypes = new Set<PlannedTaskType>([
+		"quest_mission",
+		"independent_challenge",
+		"chapter_checkpoint",
+		"targeted_review",
+	]);
+
+	const resolveMissionStatus = (
+		mission: QuestMission,
+		sprintCompleted: boolean,
+	): TodayPracticeItemStatus => {
+		if (sprintCompleted) return "completed";
+		const lock = getChapterLockState(
+			mission.chapterId,
+			mission.prerequisiteChapterId,
+			passedCheckpoints,
+			enrollment.careerTrackSlug,
+		);
+		const prog = computeMissionProgress({
+			mission,
+			attempts: record.missionAttempts,
+			reviewQueue: refreshedReviews,
+			isChapterLocked: lock.isLocked,
+			chapterLockReason: lock.lockReason,
+		});
+		if (prog.hasDraft) return "in_progress";
+		if (prog.passedIndependent) return "completed";
+		return "not_started";
+	};
+
+	const items: TodayPracticeItem[] = [];
+
+	if (todaySprintDay && todaySprintDay.plannedTasks.length > 0) {
+		for (const task of todaySprintDay.plannedTasks) {
+			if (!scheduledPracticeTaskTypes.has(task.taskType)) continue;
+			const matchedMission = task.referenceId
+				? resolveMissionForTrack(task.referenceId, enrollment, todayDhaka)
+				: null;
+
+			// Never surface missions belonging to a different Career Track or Daily Quests
+			if (
+				matchedMission &&
+				(matchedMission.careerTrackSlug !== enrollment.careerTrackSlug ||
+					matchedMission.missionType === "daily_quest")
+			) {
+				continue;
+			}
+
+			const status: TodayPracticeItemStatus = matchedMission
+				? resolveMissionStatus(matchedMission, task.completed)
+				: task.completed
+					? "completed"
+					: task.status === "in_progress"
+						? "in_progress"
+						: "not_started";
+
+			items.push({
+				id: task.id,
+				missionId: matchedMission?.id ?? task.referenceId ?? null,
+				sprintTaskId: task.id,
+				title: matchedMission?.title ?? task.title,
+				skillName: matchedMission?.skillName ?? task.skillName,
+				chapterTitle: matchedMission?.chapterTitle ?? null,
+				missionType:
+					matchedMission?.missionType ??
+					mapPlannedTaskTypeToMissionType(task.taskType),
+				estimatedMinutes:
+					matchedMission?.estimatedMinutes ?? task.estimatedMinutes,
+				status,
+			});
+		}
+	}
+
+	// If no Sprint tasks exist for today on a planned day, derive up to 2 scheduled track missions
+	if (items.length === 0 && standardMissions.length > 0) {
+		const seenIds = new Set<string>();
+		const candidates: QuestMission[] = [];
+		if (
+			recommendedMission &&
+			recommendedMission.missionType !== "daily_quest"
+		) {
+			candidates.push(recommendedMission);
+			seenIds.add(recommendedMission.id);
+		}
+		for (const m of standardMissions) {
+			if (candidates.length >= 2) break;
+			if (seenIds.has(m.id)) continue;
+			const lock = getChapterLockState(
+				m.chapterId,
+				m.prerequisiteChapterId,
+				passedCheckpoints,
+				enrollment.careerTrackSlug,
+			);
+			if (lock.isLocked) continue;
+			candidates.push(m);
+			seenIds.add(m.id);
+		}
+		for (const m of candidates) {
+			items.push({
+				id: `practice_${m.id}`,
+				missionId: m.id,
+				sprintTaskId: null,
+				title: m.title,
+				skillName: m.skillName,
+				chapterTitle: m.chapterTitle,
+				missionType: m.missionType,
+				estimatedMinutes: m.estimatedMinutes,
+				status: resolveMissionStatus(m, false),
+			});
+		}
+	}
+
+	const completedCount = items.filter((i) => i.status === "completed").length;
+
+	return {
+		dateDhaka: todayDhaka,
+		dayStatus: "planned",
+		dayStatusLabel: null,
+		completedCount,
+		totalCount: items.length,
+		items,
+	};
+}
+
 export const careerQuestService = {
-	getOverview() {
+	getOverview(context?: OverviewSyncContext) {
 		return mockApi(
 			(): CareerQuestOverviewResponse => {
 				const user = requireLearnerSession();
-				const record = learnerStore.read(user.id);
-				const enrollment = requireEnrollment(record);
 				const now = new Date();
+				const record = hydrateMockRecordFromLiveEnrollment(
+					user.id,
+					context,
+					now,
+				);
+				const enrollment = requireEnrollment(record);
 				const todayDhaka = toDhakaDateString(now);
 
-				const pack = getTrackPack(enrollment.careerTrackSlug);
+				const pack = findTrackPack(enrollment.careerTrackSlug);
 				const trackMissions = getTrackMissions(enrollment.careerTrackSlug);
 				const standardMissions = trackMissions.filter(
 					(m) => m.missionType === "standard",
 				);
+
+				// Explicit unavailable state when a Career Track has no published Quest Pack yet —
+				// never mix another track's skills, missions, or Daily Quests.
+				if (!pack || standardMissions.length === 0) {
+					const trackName =
+						context?.careerTrackTitle?.trim() ||
+						pack?.careerTrackName ||
+						formatTrackSlugLabel(enrollment.careerTrackSlug);
+					return {
+						careerTrackSlug: enrollment.careerTrackSlug,
+						careerTrackName: trackName,
+						packId: pack?.packId ?? "",
+						packVersion: pack?.version ?? "0.0.0",
+						learnerState: "pack_unavailable",
+						isFirstTimeLearner: true,
+						accessState: {
+							accessTier: enrollment.accessTier,
+							hasActivePaidPass: hasActivePaidPass(enrollment, now),
+							isPassExpired: isPassExpired(enrollment, now),
+							passExpiresAt: enrollment.passExpiresAt,
+						},
+						currentObjective: `Career Quest missions for ${trackName} are being prepared.`,
+						recommendedMission: null,
+						summary: {
+							completedMissions: 0,
+							totalMissions: 0,
+							passedCheckpoints: 0,
+							requiredCheckpoints: 0,
+							dueReviewsCount: 0,
+							xpTotal: enrollment.xpTotal ?? 0,
+						},
+						todaysPractice: {
+							dateDhaka: todayDhaka,
+							dayStatus: "planned",
+							dayStatusLabel: null,
+							completedCount: 0,
+							totalCount: 0,
+							items: [],
+						},
+						careerRoad: buildInitialCareerRoadSummary(enrollment.xpTotal ?? 0),
+						streak: {
+							currentStreak: enrollment.currentStreak ?? 0,
+							longestStreak: enrollment.longestStreak ?? 0,
+							activeToday: false,
+						},
+						dailyQuest: null,
+						dueReviews: [],
+						skills: [],
+					};
+				}
+
 				const passedCheckpoints = getPassedCheckpointChapterIds(
 					record,
 					trackMissions,
@@ -839,17 +1281,53 @@ export const careerQuestService = {
 					asOfDate: now,
 				});
 
-				// Recommend next mission:
-				// 1) Existing in-progress draft mission
-				// 2) Due Targeted Review mission
-				// 3) Next uncompleted mission in weakest skill
-				// 4) Next unpassed required Chapter Checkpoint
+				const completedStandardCount = standardMissions.filter(
+					(m) =>
+						computeMissionProgress({
+							mission: m,
+							attempts: record.missionAttempts,
+							reviewQueue: refreshedReviews,
+							isChapterLocked: false,
+							chapterLockReason: null,
+						}).passedIndependent,
+				).length;
+				const trackAttemptsCount = record.missionAttempts.filter((a) => {
+					const m = findMissionById(a.missionId);
+					return m?.careerTrackSlug === enrollment.careerTrackSlug;
+				}).length;
 				const inProgressAttempt = [...record.missionAttempts]
-					.filter((a) => a.status === "in_progress")
+					.filter((a) => {
+						if (a.status !== "in_progress") return false;
+						const m = findMissionById(a.missionId);
+						return m?.careerTrackSlug === enrollment.careerTrackSlug;
+					})
 					.sort((a, b) => b.lastSavedAt.localeCompare(a.lastSavedAt))[0];
 
-				let recommendedMission: CareerQuestOverviewResponse["recommendedMission"] =
-					null;
+				const isFirstTimeLearner =
+					completedStandardCount === 0 && trackAttemptsCount === 0;
+				const allStandardMissionsCompleted =
+					standardMissions.length > 0 &&
+					completedStandardCount >= standardMissions.length &&
+					!inProgressAttempt;
+
+				const learnerState: CareerQuestLearnerState = isFirstTimeLearner
+					? "new_learner"
+					: allStandardMissionsCompleted
+						? "all_completed"
+						: "in_progress";
+
+				// Recommend next mission based on actual progress state:
+				// 1) Existing in-progress draft mission
+				// 2) First foundational mission for new learners
+				// 3) Next uncompleted mission in weakest skill
+				// 4) Next unpassed required Chapter Checkpoint (including after all standard missions complete)
+				// When all missions AND required checkpoints are complete, leave recommendedMission null
+				// so the UI renders a genuine completion message without a misleading Resume Mission action.
+				let recommendedBase: {
+					mission: QuestMission;
+					progress: MissionProgress;
+					reason: string;
+				} | null = null;
 
 				if (inProgressAttempt) {
 					const m = resolveMissionForTrack(
@@ -858,7 +1336,7 @@ export const careerQuestService = {
 						todayDhaka,
 					);
 					if (m) {
-						recommendedMission = {
+						recommendedBase = {
 							mission: m,
 							progress: computeMissionProgress({
 								mission: m,
@@ -873,6 +1351,21 @@ export const careerQuestService = {
 					}
 				}
 
+				if (!recommendedBase && isFirstTimeLearner && standardMissions[0]) {
+					const firstMission = standardMissions[0];
+					recommendedBase = {
+						mission: firstMission,
+						progress: computeMissionProgress({
+							mission: firstMission,
+							attempts: record.missionAttempts,
+							reviewQueue: refreshedReviews,
+							isChapterLocked: false,
+							chapterLockReason: null,
+						}),
+						reason: `Start your ${pack.careerTrackName} journey with this foundational mission.`,
+					};
+				}
+
 				const skillOrderByWeakness = [...scoring.skillMap.skills].sort(
 					(a, b) => {
 						const aScore = a.assessmentsCount > 0 ? a.masteryScore : 45;
@@ -881,7 +1374,7 @@ export const careerQuestService = {
 					},
 				);
 
-				if (!recommendedMission) {
+				if (!recommendedBase && !allStandardMissionsCompleted) {
 					for (const sp of skillOrderByWeakness) {
 						const candidate = standardMissions.find((m) => {
 							if (m.skillId !== sp.skillNodeId) return false;
@@ -909,7 +1402,7 @@ export const careerQuestService = {
 								isChapterLocked: false,
 								chapterLockReason: null,
 							});
-							recommendedMission = {
+							recommendedBase = {
 								mission: candidate,
 								progress: prog,
 								reason:
@@ -922,14 +1415,14 @@ export const careerQuestService = {
 					}
 				}
 
-				if (!recommendedMission) {
+				if (!recommendedBase) {
 					const nextCheckpoint = trackMissions.find(
 						(m) =>
 							m.missionType === "chapter_checkpoint" &&
 							!passedCheckpoints.has(m.chapterId),
 					);
 					if (nextCheckpoint) {
-						recommendedMission = {
+						recommendedBase = {
 							mission: nextCheckpoint,
 							progress: computeMissionProgress({
 								mission: nextCheckpoint,
@@ -939,20 +1432,7 @@ export const careerQuestService = {
 								chapterLockReason: null,
 							}),
 							reason:
-								"Pass this required Chapter Checkpoint independently to advance toward Mock Interview eligibility.",
-						};
-					} else if (standardMissions[0]) {
-						recommendedMission = {
-							mission: standardMissions[0],
-							progress: computeMissionProgress({
-								mission: standardMissions[0],
-								attempts: record.missionAttempts,
-								reviewQueue: refreshedReviews,
-								isChapterLocked: false,
-								chapterLockReason: null,
-							}),
-							reason:
-								"Revisit any completed mission to keep your skills fresh.",
+								"Pass this required Chapter Checkpoint independently to unlock the next milestone.",
 						};
 					}
 				}
@@ -1024,6 +1504,12 @@ export const careerQuestService = {
 						(sum, c) => sum + c.completedMissions,
 						0,
 					);
+					const completedChapters = chapters.filter((ch) =>
+						ch.chapter.isCheckpointRequired
+							? Boolean(ch.checkpoint?.passed)
+							: ch.totalMissions > 0 &&
+								ch.completedMissions >= ch.totalMissions,
+					).length;
 
 					return {
 						skill,
@@ -1032,31 +1518,91 @@ export const careerQuestService = {
 						freshnessFactor: sp?.freshnessFactor ?? 1,
 						totalMissions,
 						completedMissions,
+						completedChapters,
+						totalChapters: chapters.length,
 						requiredCheckpointsTotal: sp?.requiredCheckpointTopicsCount ?? 0,
 						requiredCheckpointsPassed: sp?.passedCheckpointTopicsCount ?? 0,
-						isCurrentFocus: recommendedMission?.mission.skillId === skill.id,
+						isCurrentFocus: recommendedBase?.mission.skillId === skill.id,
 						chapters,
 					};
 				});
 
-				const completedStandardCount = standardMissions.filter(
-					(m) =>
-						computeMissionProgress({
-							mission: m,
-							attempts: record.missionAttempts,
-							reviewQueue: refreshedReviews,
-							isChapterLocked: false,
-							chapterLockReason: null,
-						}).passedIndependent,
-				).length;
+				let recommendedMission: CareerQuestOverviewResponse["recommendedMission"] =
+					null;
+				if (recommendedBase) {
+					const matchedChapter = skills
+						.flatMap((s) => s.chapters)
+						.find((c) => c.chapter.id === recommendedBase.mission.chapterId);
+					const completedInChapter = matchedChapter?.completedMissions ?? 0;
+					const totalInChapter = matchedChapter?.totalMissions ?? 0;
+					const percent =
+						totalInChapter > 0
+							? Math.round((completedInChapter / totalInChapter) * 100)
+							: 0;
+					const activeDraft = record.missionAttempts.find(
+						(a) =>
+							a.missionId === recommendedBase.mission.id &&
+							a.status === "in_progress",
+					);
+					const activeStage = activeDraft?.currentStage ?? null;
+					recommendedMission = {
+						...recommendedBase,
+						activeStage,
+						remainingMinutes: estimateRemainingMinutes(
+							recommendedBase.mission.estimatedMinutes,
+							activeStage,
+						),
+						chapterProgress: {
+							completedMissions: completedInChapter,
+							totalMissions: totalInChapter,
+							percent,
+						},
+					};
+				}
 
+				const dailyQuest = buildDailyQuestSummary(record, enrollment, now);
 				const dueReviews = refreshedReviews.filter((r) => r.status === "due");
+				const todaysPractice = buildTodaysPracticeSummary({
+					record,
+					enrollment,
+					todayDhaka,
+					standardMissions,
+					recommendedMission: recommendedMission?.mission ?? null,
+					passedCheckpoints,
+					refreshedReviews,
+				});
+
+				const roadData = scoring.achievementsAndRoad;
+				const currentRoadMilestone = roadData.milestones.find(
+					(m) => m.isCurrent,
+				);
+				const careerRoad: CareerQuestRoadSummary = {
+					currentLevel: roadData.currentLevel,
+					currentTitle: roadData.currentTitle,
+					xpTotal: roadData.xpTotal,
+					currentLevelMinXp: currentRoadMilestone?.xpRequired ?? 0,
+					nextMilestone: roadData.nextMilestone
+						? {
+								level: roadData.nextMilestone.level,
+								title: roadData.nextMilestone.title,
+								xpRequired: roadData.nextMilestone.xpRequired,
+								rewardLabel: roadData.nextMilestone.rewardLabel,
+								xpRemaining: Math.max(
+									0,
+									roadData.nextMilestone.xpRequired - roadData.xpTotal,
+								),
+							}
+						: null,
+					progressToNextPercent: roadData.progressToNextPercent,
+				};
 
 				return {
 					careerTrackSlug: pack.careerTrackSlug,
 					careerTrackName: pack.careerTrackName,
 					packId: pack.packId,
 					packVersion: pack.version,
+					learnerState,
+					isFirstTimeLearner,
 					accessState: {
 						accessTier: enrollment.accessTier,
 						hasActivePaidPass: hasActivePaidPass(enrollment, now),
@@ -1065,7 +1611,9 @@ export const careerQuestService = {
 					},
 					currentObjective: recommendedMission
 						? `Focus on ${recommendedMission.mission.skillName}: ${recommendedMission.mission.chapterTitle}`
-						: `Continue building independent mastery across ${pack.careerTrackName}.`,
+						: learnerState === "all_completed"
+							? `All available missions completed in ${pack.careerTrackName}.`
+							: `Continue building independent mastery across ${pack.careerTrackName}.`,
 					recommendedMission,
 					summary: {
 						completedMissions: completedStandardCount,
@@ -1077,7 +1625,14 @@ export const careerQuestService = {
 						dueReviewsCount: dueReviews.length,
 						xpTotal: scoring.readiness.xpAndEngagement.xpTotal,
 					},
-					dailyQuest: buildDailyQuestSummary(record, enrollment, now),
+					todaysPractice,
+					careerRoad,
+					streak: {
+						currentStreak: roadData.streak.currentStreak,
+						longestStreak: roadData.streak.longestStreak,
+						activeToday: roadData.streak.activeToday,
+					},
+					dailyQuest,
 					dueReviews,
 					skills,
 				};
@@ -1087,13 +1642,17 @@ export const careerQuestService = {
 		);
 	},
 
-	getSkillDetail(skillId: string) {
+	getSkillDetail(skillId: string, context?: OverviewSyncContext) {
 		return mockApi(
 			(): SkillDetailResponse => {
 				const user = requireLearnerSession();
-				const record = learnerStore.read(user.id);
-				const enrollment = requireEnrollment(record);
 				const now = new Date();
+				const record = hydrateMockRecordFromLiveEnrollment(
+					user.id,
+					context,
+					now,
+				);
+				const enrollment = requireEnrollment(record);
 				const todayDhaka = toDhakaDateString(now);
 
 				const found = findSkillById(skillId, enrollment.careerTrackSlug);
@@ -1126,6 +1685,32 @@ export const careerQuestService = {
 					(s) => s.skillNodeId === found.skill.id,
 				);
 
+				const availableSkills = found.pack.skills.map((s) => {
+					const skillProgress = scoring.skillMap.skills.find(
+						(item) => item.skillNodeId === s.id,
+					);
+					const sMissions = trackMissions.filter(
+						(m) => m.skillId === s.id && m.missionType === "standard",
+					);
+					const sCompleted = sMissions.filter(
+						(m) =>
+							computeMissionProgress({
+								mission: m,
+								attempts: record.missionAttempts,
+								reviewQueue: refreshedReviews,
+								isChapterLocked: false,
+								chapterLockReason: null,
+							}).passedIndependent,
+					).length;
+					return {
+						id: s.id,
+						name: s.name,
+						completedMissions: sCompleted,
+						totalMissions: sMissions.length,
+						proficiencyStatus: skillProgress?.status ?? "not_assessed",
+					};
+				});
+
 				const chapters = found.skill.chapters.map((chapter) => {
 					const lock = getChapterLockState(
 						chapter.id,
@@ -1138,16 +1723,28 @@ export const careerQuestService = {
 							(m) => m.chapterId === chapter.id && m.missionType === "standard",
 						)
 						.sort((a, b) => a.order - b.order)
-						.map((mission) => ({
-							mission,
-							progress: computeMissionProgress({
+						.map((mission) => {
+							const progress = computeMissionProgress({
 								mission,
 								attempts: record.missionAttempts,
 								reviewQueue: refreshedReviews,
 								isChapterLocked: lock.isLocked,
 								chapterLockReason: lock.lockReason,
-							}),
-						}));
+							});
+							const activeDraft = record.missionAttempts.find(
+								(a) => a.missionId === mission.id && a.status === "in_progress",
+							);
+							const activeStage = activeDraft?.currentStage ?? null;
+							return {
+								mission,
+								progress,
+								activeStage,
+								remainingMinutes: estimateRemainingMinutes(
+									mission.estimatedMinutes,
+									activeStage,
+								),
+							};
+						});
 					const checkpoint = buildChapterCheckpoint({
 						chapterId: chapter.id,
 						chapterTitle: chapter.title,
@@ -1185,6 +1782,21 @@ export const careerQuestService = {
 					};
 				});
 
+				const completedMissions = chapters.reduce(
+					(sum, ch) => sum + ch.completedMissions,
+					0,
+				);
+				const totalMissions = chapters.reduce(
+					(sum, ch) => sum + ch.totalMissions,
+					0,
+				);
+				const chaptersWithCheckpoints = chapters.filter((ch) =>
+					Boolean(ch.checkpoint),
+				);
+				const passedCheckpointsCount = chaptersWithCheckpoints.filter(
+					(ch) => ch.checkpoint?.passed,
+				).length;
+
 				return {
 					careerTrackSlug: found.pack.careerTrackSlug,
 					careerTrackName: found.pack.careerTrackName,
@@ -1197,10 +1809,15 @@ export const careerQuestService = {
 						passExpiresAt: enrollment.passExpiresAt,
 					},
 					skill: found.skill,
+					availableSkills,
 					proficiencyStatus: sp?.status ?? "not_assessed",
 					masteryScore: sp?.masteryScore ?? 0,
 					freshnessFactor: sp?.freshnessFactor ?? 1,
 					assessmentsCount: sp?.assessmentsCount ?? 0,
+					completedMissions,
+					totalMissions,
+					passedCheckpoints: passedCheckpointsCount,
+					totalCheckpoints: chaptersWithCheckpoints.length,
 					chapters,
 					dueReviews: refreshedReviews.filter(
 						(r) => r.skillId === found.skill.id && r.status !== "completed",
@@ -1212,13 +1829,17 @@ export const careerQuestService = {
 		);
 	},
 
-	getChapterDetail(chapterId: string) {
+	getChapterDetail(chapterId: string, context?: OverviewSyncContext) {
 		return mockApi(
 			(): ChapterDetailResponse => {
 				const user = requireLearnerSession();
-				const record = learnerStore.read(user.id);
-				const enrollment = requireEnrollment(record);
 				const now = new Date();
+				const record = hydrateMockRecordFromLiveEnrollment(
+					user.id,
+					context,
+					now,
+				);
+				const enrollment = requireEnrollment(record);
 				const todayDhaka = toDhakaDateString(now);
 
 				const found = findChapterById(chapterId, enrollment.careerTrackSlug);
@@ -1306,13 +1927,17 @@ export const careerQuestService = {
 		);
 	},
 
-	getMissionSession(missionId: string) {
+	getMissionSession(missionId: string, context?: OverviewSyncContext) {
 		return mockApi(
 			(): MissionSessionResponse => {
 				const user = requireLearnerSession();
-				const record = learnerStore.read(user.id);
-				const enrollment = requireEnrollment(record);
 				const now = new Date();
+				const record = hydrateMockRecordFromLiveEnrollment(
+					user.id,
+					context,
+					now,
+				);
+				const enrollment = requireEnrollment(record);
 				const todayDhaka = toDhakaDateString(now);
 
 				const mission = resolveMissionForTrack(
@@ -1377,12 +2002,14 @@ export const careerQuestService = {
 				let dailyQuestMeta: MissionSessionResponse["dailyQuestMeta"] = null;
 				if (mission.missionType === "daily_quest") {
 					const dq = buildDailyQuestSummary(record, enrollment, now);
-					dailyQuestMeta = {
-						dateDhaka: dq.dateDhaka,
-						batchCode: dq.batchCode,
-						completedToday: dq.completedToday,
-						shareSummaryText: dq.shareSummaryText,
-					};
+					if (dq) {
+						dailyQuestMeta = {
+							dateDhaka: dq.dateDhaka,
+							batchCode: dq.batchCode,
+							completedToday: dq.completedToday,
+							shareSummaryText: dq.shareSummaryText,
+						};
+					}
 				}
 
 				// Find next mission inside the same chapter (or checkpoint)
@@ -1408,6 +2035,13 @@ export const careerQuestService = {
 					readOnlyReason = lock.lockReason;
 				}
 
+				const streak = computeEnrollmentStreak({
+					enrollment,
+					sprintDaysList: record.sprintDays,
+					activeDayMinMinutes: scoringConfig.activeDayMinMinutes,
+					asOfDate: now,
+				});
+
 				return {
 					careerTrackSlug: pack.careerTrackSlug,
 					careerTrackName: pack.careerTrackName,
@@ -1429,8 +2063,10 @@ export const careerQuestService = {
 								title: nextSibling.title,
 								missionType: nextSibling.missionType,
 								chapterTitle: nextSibling.chapterTitle,
+								estimatedMinutes: nextSibling.estimatedMinutes,
 							}
 						: null,
+					currentStreak: streak.currentStreak,
 					canStartOrEdit,
 					readOnlyReason,
 				};
@@ -1752,6 +2388,87 @@ export const careerQuestService = {
 		);
 	},
 
+	evaluateChallenge(input: {
+		attemptId: string;
+		challengeId: string;
+		response: MissionResponse;
+		challengeIndex?: number;
+	}) {
+		return mockApi(
+			(): MissionAttempt => {
+				const user = requireLearnerSession();
+				const record = learnerStore.read(user.id);
+				const enrollment = requireEnrollment(record);
+				const now = new Date();
+				const todayDhaka = toDhakaDateString(now);
+
+				assertActivePaidAccess(enrollment, now, "evaluate a challenge");
+
+				const existing = record.missionAttempts.find(
+					(a) => a.id === input.attemptId,
+				);
+				if (!existing) {
+					apiFail("ATTEMPT_NOT_FOUND", "Mission attempt not found.");
+				}
+				if (existing.status === "evaluated") {
+					return existing;
+				}
+
+				const mission = resolveMissionForTrack(
+					existing.missionId,
+					enrollment,
+					todayDhaka,
+				);
+				if (!mission) {
+					apiFail("MISSION_NOT_FOUND", "Quest Mission not found.");
+				}
+
+				const challenge = mission.content.challenges.find(
+					(c) => c.id === input.challengeId,
+				);
+				if (!challenge) {
+					apiFail("CHALLENGE_NOT_FOUND", "Challenge not found in mission.");
+				}
+
+				const detail = evaluateSingleChallenge(
+					challenge,
+					input.response,
+					existing.isEquivalentRetry,
+				);
+
+				const updated: MissionAttempt = {
+					...existing,
+					currentStage: "feedback",
+					responses: {
+						...existing.responses,
+						[input.challengeId]: input.response,
+					},
+					savedState: {
+						...existing.savedState,
+						challengeIndex:
+							input.challengeIndex ?? existing.savedState.challengeIndex ?? 0,
+						evaluatedChallenges: {
+							...(existing.savedState.evaluatedChallenges ?? {}),
+							[input.challengeId]: detail,
+						},
+					},
+					lastSavedAt: now.toISOString(),
+				};
+
+				learnerStore.write(user.id, {
+					...record,
+					missionAttempts: record.missionAttempts.map((a) =>
+						a.id === updated.id ? updated : a,
+					),
+				});
+
+				return updated;
+			},
+			"Challenge evaluated.",
+			220,
+		);
+	},
+
 	submitAttempt(input: {
 		attemptId: string;
 		responses: Record<string, MissionResponse>;
@@ -1800,9 +2517,13 @@ export const careerQuestService = {
 				const hasAtLeastOneAnswer = mission.content.challenges.some((ch) => {
 					const resp = mergedResponses[ch.id];
 					if (!resp) return false;
-					return resp.responseType === "single_choice"
-						? Boolean(resp.optionId)
-						: Boolean(resp.text?.trim());
+					if (resp.responseType === "single_choice") {
+						return Boolean(resp.optionId);
+					}
+					if (resp.responseType === "multiple_choice") {
+						return Boolean(resp.optionIds && resp.optionIds.length > 0);
+					}
+					return Boolean(resp.text?.trim());
 				});
 				if (!hasAtLeastOneAnswer) {
 					apiFail(
@@ -1877,14 +2598,21 @@ export const careerQuestService = {
 				const user = requireLearnerSession();
 				const record = learnerStore.read(user.id);
 				const enrollment = requireEnrollment(record);
-				return buildDailyQuestSummary(record, enrollment, new Date());
+				const summary = buildDailyQuestSummary(record, enrollment, new Date());
+				if (!summary) {
+					apiFail(
+						"DAILY_QUEST_UNAVAILABLE",
+						"No Daily Quest is configured for this Career Track yet.",
+					);
+				}
+				return summary;
 			},
 			"Daily Quest fetched successfully.",
 			160,
 		);
 	},
 
-	getReviewQueue() {
+	getReviewQueue(context?: OverviewSyncContext) {
 		return mockApi(
 			(): {
 				careerTrackName: string;
@@ -1895,9 +2623,13 @@ export const careerQuestService = {
 				completed: ReviewQueueItem[];
 			} => {
 				const user = requireLearnerSession();
-				const record = learnerStore.read(user.id);
-				const enrollment = requireEnrollment(record);
 				const now = new Date();
+				const record = hydrateMockRecordFromLiveEnrollment(
+					user.id,
+					context,
+					now,
+				);
+				const enrollment = requireEnrollment(record);
 				const todayDhaka = toDhakaDateString(now);
 				const pack = getTrackPack(enrollment.careerTrackSlug);
 				const items = refreshReviewQueueStatuses(

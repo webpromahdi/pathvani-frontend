@@ -8,13 +8,10 @@ import {
 	HistoryIcon,
 	RotateCcwIcon,
 } from "lucide-react";
-import type {
-	ReviewQueueItem,
-	ReviewQueueSource,
-} from "@/api/contracts/learner/career-quest";
+import type { ReviewQueueItem } from "@/api/contracts/learner/career-quest";
 import AppLink from "@/components/shared/AppLink";
+import Eyebrow from "@/components/shared/Eyebrow";
 import { ErrorState, LoadingState } from "@/components/shared/QueryState";
-import WorkspacePageHeader from "@/components/shells/components/WorkspacePageHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -24,16 +21,9 @@ import {
 	FreeQuestGate,
 } from "@/features/learner/career-quest/components/QuestAccessGate";
 import { useReviewQueue } from "@/features/learner/career-quest/hooks/use-career-quest";
+import { reviewSourceLabels } from "@/features/learner/career-quest/lib/quest-labels";
 import { useLearnerJourney } from "@/features/learner/shared/hooks/use-learner-queries";
 import { formatCalendarDate } from "@/lib/dhaka-date";
-
-const sourceLabels: Record<ReviewQueueSource, string> = {
-	diagnostic: "Skill Test",
-	quest_mission: "Quest Mission",
-	chapter_checkpoint: "Chapter Checkpoint",
-	peer_interview: "Peer Interview",
-	mentor_interview: "Mentor Interview",
-};
 
 function ReviewItemList({
 	items,
@@ -46,37 +36,37 @@ function ReviewItemList({
 }) {
 	if (items.length === 0) {
 		return (
-			<p className="border-y py-8 text-sm text-muted-foreground">
+			<div className="border border-border bg-card px-6 py-10 text-center text-sm text-muted-foreground">
 				{emptyLabel}
-			</p>
+			</div>
 		);
 	}
 
 	return (
-		<ul className="divide-y border-y">
+		<ul className="divide-y divide-border border border-border bg-card">
 			{items.map((item) => (
 				<li
 					key={item.id}
-					className="flex flex-col gap-4 py-5 sm:flex-row sm:items-start sm:justify-between"
+					className="flex flex-col gap-4 p-5 sm:flex-row sm:items-start sm:justify-between"
 				>
 					<div className="min-w-0 flex-1">
 						<div className="flex flex-wrap items-center gap-2">
-							<h3 className="text-base font-medium text-foreground">
+							<h3 className="text-base font-semibold text-foreground">
 								{item.conceptName}
 							</h3>
 							<Badge
 								variant="outline"
-								className="h-5 px-1.5 font-mono text-[10px] font-normal"
+								className="h-5 px-2 font-mono text-[10px] font-normal"
 							>
-								{sourceLabels[item.source]}
+								{reviewSourceLabels[item.source]}
 							</Badge>
-							<span className="font-mono text-[11px] text-muted-foreground">
-								Interval: {item.intervalDays}d · {item.consecutivePasses}{" "}
+							<span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+								Interval {item.intervalDays}d · {item.consecutivePasses}{" "}
 								consecutive pass{item.consecutivePasses === 1 ? "" : "es"}
 							</span>
 						</div>
 						<p className="mt-1 text-xs text-muted-foreground">
-							{item.skillName} · {item.chapterTitle}
+							{item.skillName} / {item.chapterTitle}
 						</p>
 						<p className="mt-2 text-sm/relaxed text-foreground">
 							{item.reason}
@@ -93,11 +83,11 @@ function ReviewItemList({
 						{item.history.length > 0 ? (
 							<div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
 								<HistoryIcon className="size-3.5" aria-hidden="true" />
-								<span>History:</span>
+								<span>Recent reviews:</span>
 								{item.history.slice(0, 3).map((h) => (
 									<span
 										key={h.id}
-										className="border bg-surface px-2 py-0.5 font-mono text-[11px]"
+										className="border border-border bg-surface px-2 py-0.5 font-mono text-[11px]"
 									>
 										{h.score}% ({h.isIndependent ? "Independent" : "Assisted"})
 									</span>
@@ -116,15 +106,15 @@ function ReviewItemList({
 							href={`${LEARNER_ROUTES.careerQuestMission(item.missionId)}?reviewId=${encodeURIComponent(item.id)}`}
 						>
 							{isExpired ? (
-								"Inspect Concept"
+								"Inspect concept"
 							) : (
 								<>
-									<RotateCcwIcon data-icon="inline-start" />
+									<RotateCcwIcon data-icon="inline-start" aria-hidden="true" />
 									{item.status === "upcoming"
-										? "Review Early"
+										? "Review early"
 										: item.status === "completed"
 											? "Revisit"
-											: "Start Review"}
+											: "Start review"}
 								</>
 							)}
 						</AppLink>
@@ -135,11 +125,16 @@ function ReviewItemList({
 	);
 }
 
-export default function ReviewQueueView() {
+export default function ReviewQueueScreen() {
 	const journey = useLearnerJourney();
-	const reviewQuery = useReviewQueue(Boolean(journey.data?.enrollment));
+	const enrollment = journey.data?.enrollment ?? null;
+	const reviewQuery = useReviewQueue(Boolean(enrollment), {
+		enrollment,
+		stage: journey.data?.stage ?? null,
+		careerTrackTitle: journey.data?.careerTrack?.title ?? null,
+	});
 
-	if (journey.isPending || reviewQuery.isPending) {
+	if (journey.isPending || (Boolean(enrollment) && reviewQuery.isPending)) {
 		return <LoadingState label="Loading Targeted Review Queue" />;
 	}
 	if (journey.isError || reviewQuery.isError) {
@@ -155,16 +150,18 @@ export default function ReviewQueueView() {
 	const data = reviewQuery.data;
 	if (!data) {
 		return (
-			<div className="flex max-w-xl flex-col gap-4">
-				<WorkspacePageHeader
-					eyebrow="Career Quest"
-					title="Targeted Review Queue"
-					description="Select a Career Track and complete your Skill Test to receive spaced-repetition concept recommendations."
-				/>
+			<div className="mx-auto flex max-w-xl flex-col gap-5 border border-border bg-card p-6 sm:p-8">
+				<h1 className="text-xl font-bold tracking-tight text-foreground">
+					Targeted Review Queue
+				</h1>
+				<p className="text-sm/relaxed text-muted-foreground">
+					Select a Career Track and complete your Skill Test to receive
+					spaced-repetition concept recommendations.
+				</p>
 				<Button asChild size="xl" className="w-fit">
 					<AppLink href={LEARNER_ROUTES.onboardingTrack}>
 						Select Career Track
-						<ArrowRightIcon data-icon="inline-end" />
+						<ArrowRightIcon data-icon="inline-end" aria-hidden="true" />
 					</AppLink>
 				</Button>
 			</div>
@@ -187,21 +184,28 @@ export default function ReviewQueueView() {
 	const isExpired = data.accessState.isPassExpired;
 
 	return (
-		<div className="flex flex-col gap-8">
-			<div className="flex flex-col gap-4">
+		<div className="mx-auto flex w-full max-w-5xl flex-col gap-6 py-1 sm:py-2">
+			<div className="flex flex-col gap-3">
 				<AppLink
 					href={LEARNER_ROUTES.careerQuest}
-					className="inline-flex w-fit items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-primary"
+					className="inline-flex w-fit items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-primary"
 				>
 					<ArrowLeftIcon className="size-3.5" aria-hidden="true" />
 					Back to Career Quest
 				</AppLink>
 
-				<WorkspacePageHeader
-					eyebrow={`Career Quest · ${data.careerTrackName}`}
-					title="Targeted Review Queue"
-					description="Prioritized spaced-repetition queue generated from Skill Test gaps, Quest Mission attempts, and Chapter Checkpoints. Reuses existing mission content with equivalent retry variations."
-				/>
+				<header className="flex flex-col gap-1.5">
+					<Eyebrow className="font-semibold text-primary">
+						{data.careerTrackName}
+					</Eyebrow>
+					<h1 className="text-3xl font-bold tracking-tight text-foreground sm:text-[2.25rem]">
+						Targeted Review Queue
+					</h1>
+					<p className="text-sm text-muted-foreground sm:text-base">
+						Spaced-repetition concepts surfaced from your Skill Test, Quest
+						Missions, and Chapter Checkpoints.
+					</p>
+				</header>
 			</div>
 
 			{isExpired ? (
@@ -209,18 +213,18 @@ export default function ReviewQueueView() {
 			) : null}
 
 			<div className="border-l-2 border-primary bg-surface px-4 py-3 text-xs/relaxed text-muted-foreground">
-				<strong className="font-medium text-foreground">
+				<strong className="font-semibold text-foreground">
 					Spaced-repetition progression:
 				</strong>{" "}
-				Independent passing reviews advance the next review interval (1d → 3d →
-				7d → 14d → 30d). Assisted reviews record history without advancing
-				mastery intervals. You may start upcoming reviews early at any time.
+				Independent passing reviews advance the review interval (1d → 3d → 7d →
+				14d → 30d). Assisted reviews save history without advancing mastery
+				intervals. You can practice upcoming reviews early anytime.
 			</div>
 
-			<Tabs defaultValue="due" className="flex flex-col gap-6">
+			<Tabs defaultValue="due" className="flex flex-col gap-5">
 				<TabsList className="w-fit">
 					<TabsTrigger value="due" className="font-mono text-xs">
-						Due Now ({data.due.length})
+						Due now ({data.due.length})
 					</TabsTrigger>
 					<TabsTrigger value="upcoming" className="font-mono text-xs">
 						Upcoming ({data.upcoming.length})
