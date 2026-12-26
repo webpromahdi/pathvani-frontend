@@ -1,68 +1,196 @@
 "use client";
 
-import { buildLearnerProgressFromSprint } from "@/api/contracts/learner/learner";
+import { useSyncExternalStore } from "react";
 import { ErrorState } from "@/components/shared/QueryState";
-import WorkspaceSkeleton from "@/components/shared/WorkspaceSkeleton";
-import DiagnosedOverview from "@/features/learner/overview/components/DiagnosedOverview";
-import ExpiredLearnerOverview from "@/features/learner/overview/components/ExpiredLearnerOverview";
-import NewLearnerOverview from "@/features/learner/overview/components/NewLearnerOverview";
-import NewlyActivatedPaidOverview from "@/features/learner/overview/components/NewlyActivatedPaidOverview";
-import PaidLearnerOverview from "@/features/learner/overview/components/PaidLearnerOverview";
-import PreDiagnosticOverview from "@/features/learner/overview/components/PreDiagnosticOverview";
+import {
+	useAttemptDetail,
+	useCareerQuestOverview,
+} from "@/features/learner/career-quest/hooks/use-career-quest";
+import DashboardHeader from "@/features/learner/overview/components/DashboardHeader";
+import DashboardSkeleton from "@/features/learner/overview/components/DashboardSkeleton";
+import NextActionBanner from "@/features/learner/overview/components/NextActionBanner";
+import {
+	DiagnosedSummaryCard,
+	PassStatusContextCard,
+	PreDiagnosticContextCards,
+} from "@/features/learner/overview/components/OverviewContextCards";
+import ReadinessOverviewCard from "@/features/learner/overview/components/ReadinessOverviewCard";
+import TodayActivitiesCard from "@/features/learner/overview/components/TodayActivitiesCard";
+import WeeklyActivityCard from "@/features/learner/overview/components/WeeklyActivityCard";
+import {
+	resolveHeroBannerModel,
+	resolveReadinessOverviewModel,
+	resolveTodayActivitiesModel,
+	resolveWeeklyActivityModel,
+	resolveWelcomeModel,
+	shouldFetchCareerQuestForJourney,
+	shouldFetchReadinessForStage,
+	shouldFetchSprintForStage,
+} from "@/features/learner/overview/lib/dashboard-selectors";
+import { useReadinessSummary } from "@/features/learner/scoring/hooks/use-scoring";
 import { useLearnerJourney } from "@/features/learner/shared/hooks/use-learner-queries";
 import { useCurrentSprint } from "@/features/learner/sprint/hooks/use-sprint";
-import { isOnboardingStage } from "@/lib/learner-stage";
+import { toDhakaDateString } from "@/lib/dhaka-date";
 
-/** Chooses one overview composition from the learner's journey stage. */
-export default function LearnerOverviewView() {
-	const journey = useLearnerJourney();
-	const enrollmentId =
-		journey.data?.enrollment?.id ?? journey.data?.enrollmentId ?? null;
-	const needsSprintHydration =
-		journey.data?.stage === "paid_active" && !journey.data.progress;
-	const currentSprint = useCurrentSprint(
-		enrollmentId,
-		Boolean(needsSprintHydration && enrollmentId),
+const emptySubscribe = () => () => {};
+
+/** Client-safe Asia/Dhaka date string (avoids prerender `new Date()` errors under `cacheComponents: true`). */
+function useClientDhakaDate(): string {
+	return useSyncExternalStore(
+		emptySubscribe,
+		() => toDhakaDateString(new Date()),
+		() => "",
+	);
+}
+
+/**
+ * Dynamic, context-aware Learner Dashboard (Overview).
+ * Adapts layout cards, CTAs, and visualizations to the learner's live backend stage
+ * across onboarding, diagnostics, Free tier, first Sprint setup, active preparation,
+ * rest/pause days, and expired passes without fabricating progress or empty charts.
+ */
+export default function LearnerOverviewScreen() {
+	const clientDhakaDate = useClientDhakaDate();
+	const journeyQuery = useLearnerJourney();
+	const journey = journeyQuery.data;
+
+	const enrollmentId = journey?.enrollment?.id ?? journey?.enrollmentId ?? null;
+	const stage = journey?.stage;
+
+	const fetchSprint = Boolean(
+		enrollmentId && stage && shouldFetchSprintForStage(stage),
+	);
+	const fetchReadiness = Boolean(
+		enrollmentId && stage && shouldFetchReadinessForStage(stage),
+	);
+	const fetchCareerQuest = Boolean(
+		enrollmentId && shouldFetchCareerQuestForJourney(journey),
 	);
 
-	if (journey.isPending) return <WorkspaceSkeleton />;
-	if (journey.isError) return <ErrorState onRetry={() => journey.refetch()} />;
+	const sprintQuery = useCurrentSprint(enrollmentId, fetchSprint);
+	const readinessQuery = useReadinessSummary(enrollmentId, 30, fetchReadiness);
+	const careerQuestQuery = useCareerQuestOverview(
+		enrollmentId,
+		fetchCareerQuest,
+	);
 
-	const data = journey.data;
-	if (isOnboardingStage(data.stage)) {
-		return <NewLearnerOverview journey={data} />;
+	const activeAttemptId =
+		stage === "paid_active"
+			? (careerQuestQuery.data?.continueMission?.activeAttemptId ?? null)
+			: null;
+	const attemptQuery = useAttemptDetail(
+		enrollmentId,
+		activeAttemptId,
+		Boolean(enrollmentId && activeAttemptId),
+	);
+
+	if (journeyQuery.isPending) {
+		return <DashboardSkeleton />;
 	}
-	if (
-		data.stage === "diagnostic_ready" ||
-		data.stage === "diagnostic_in_progress" ||
-		data.stage === "diagnostic_processing" ||
-		data.stage === "diagnostic_failed"
-	) {
-		return <PreDiagnosticOverview journey={data} />;
+
+	if (journeyQuery.isError || !journey) {
+		return <ErrorState onRetry={() => journeyQuery.refetch()} />;
 	}
-	if (data.stage === "paid_expired") {
-		return <ExpiredLearnerOverview journey={data} />;
+
+	// Wait for initial Sprint resolution on active paid learners so hero and today's activities render cleanly without flickering
+	if (journey.stage === "paid_active" && sprintQuery.isPending) {
+		return <DashboardSkeleton />;
 	}
-	if (data.stage === "paid_new") {
-		return <NewlyActivatedPaidOverview journey={data} />;
-	}
-	if (data.stage === "paid_active") {
-		if (needsSprintHydration && currentSprint.isPending) {
-			return <WorkspaceSkeleton />;
-		}
-		const progress =
-			data.progress ??
-			buildLearnerProgressFromSprint({
-				sprint: currentSprint.data ?? null,
-				enrollment: data.enrollment,
-				sprintSummary: data.sprintSummary,
-			});
-		return (
-			<PaidLearnerOverview
-				journey={{ ...data, progress }}
-				progress={progress}
-			/>
-		);
-	}
-	return <DiagnosedOverview journey={data} />;
+
+	const sprint = sprintQuery.data ?? null;
+	const readiness = readinessQuery.data ?? null;
+	const careerQuest = careerQuestQuery.data ?? null;
+	const activeAttempt = attemptQuery.data?.attempt ?? null;
+
+	const fallbackDhakaDate =
+		sprint?.todayDate ??
+		(readiness?.asOfDate ? toDhakaDateString(readiness.asOfDate) : "") ??
+		clientDhakaDate;
+	const effectiveDhakaDate = fallbackDhakaDate || clientDhakaDate;
+
+	const welcomeModel = resolveWelcomeModel({
+		journey,
+		sprint,
+		todayDhakaDate: effectiveDhakaDate,
+	});
+	const heroModel = resolveHeroBannerModel({
+		journey,
+		sprint,
+		careerQuest,
+		activeAttempt,
+	});
+	const todayModel = resolveTodayActivitiesModel({
+		journey,
+		sprint,
+		careerQuest,
+	});
+
+	const readinessModel = readiness
+		? resolveReadinessOverviewModel(readiness)
+		: null;
+	const weeklyActivityModel =
+		sprint && sprint.days.length > 0
+			? resolveWeeklyActivityModel(sprint)
+			: null;
+
+	const showReadinessCard = shouldFetchReadinessForStage(journey.stage);
+	const showWeeklyActivityChart =
+		(journey.stage === "paid_active" &&
+			(sprintQuery.isPending ||
+				sprintQuery.isError ||
+				Boolean(sprint?.hasGeneratedPlan && sprint.days.length > 0))) ||
+		(journey.stage === "paid_expired" &&
+			Boolean(sprint?.hasPersistedDaysInWeek && sprint.days.length > 0));
+
+	return (
+		<div className="flex flex-col gap-6">
+			<DashboardHeader model={welcomeModel} />
+
+			<div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-12">
+				{/* Primary left column (~58%): Hero Banner + Today's Activities */}
+				<div className="flex min-w-0 flex-col gap-6 xl:col-span-7">
+					<NextActionBanner model={heroModel} />
+					<TodayActivitiesCard
+						model={todayModel}
+						isSprintError={
+							journey.stage === "paid_active" && sprintQuery.isError
+						}
+						onRetrySprint={() => sprintQuery.refetch()}
+					/>
+				</div>
+
+				{/* Secondary right column (~42%): Readiness Overview + Weekly Activity (or stage-appropriate context cards) */}
+				<aside
+					aria-label="Readiness and weekly preparation summary"
+					className="flex min-w-0 flex-col gap-6 xl:col-span-5"
+				>
+					{showReadinessCard ? (
+						<>
+							<ReadinessOverviewCard
+								model={readinessModel}
+								isLoading={readinessQuery.isPending}
+								isError={readinessQuery.isError}
+								onRetry={() => readinessQuery.refetch()}
+							/>
+
+							{showWeeklyActivityChart ? (
+								<WeeklyActivityCard
+									model={weeklyActivityModel}
+									isLoading={sprintQuery.isPending}
+									isError={sprintQuery.isError}
+									onRetry={() => sprintQuery.refetch()}
+								/>
+							) : journey.stage === "diagnosed" ? (
+								<DiagnosedSummaryCard journey={journey} />
+							) : (
+								<PassStatusContextCard journey={journey} />
+							)}
+						</>
+					) : (
+						<PreDiagnosticContextCards journey={journey} />
+					)}
+				</aside>
+			</div>
+		</div>
+	);
 }
