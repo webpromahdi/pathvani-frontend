@@ -13,7 +13,10 @@ import { LoadingState } from "@/components/shared/QueryState";
 import { Button } from "@/components/ui/button";
 import { ROUTES, resolveAuthRedirect } from "@/config/routes";
 import AuthStatusPanel from "@/features/auth/components/AuthStatusPanel";
-import { setAuthenticatedSessionCache } from "@/features/auth/lib/session-cache";
+import {
+	authKeys,
+	setAuthenticatedSessionCache,
+} from "@/features/auth/lib/session-cache";
 
 /**
  * Completes the backend Google OAuth redirect (`GET /api/v1/auth/google/callback` ->
@@ -38,14 +41,22 @@ export default function GoogleCallbackScreen() {
 		}
 
 		let cancelled = false;
-		authClient
-			.getMe()
+		queryClient
+			.fetchQuery({
+				queryKey: authKeys.session(),
+				queryFn: authClient.getMe,
+			})
 			.then((session) => {
 				if (cancelled) return;
+				if (!session) {
+					setErrorMessage(
+						"Google sign-in could not be verified. Please try again.",
+					);
+					return;
+				}
 				setAuthenticatedSessionCache(queryClient, session);
 				const redirectHint = consumeOAuthRedirectHint();
 				router.replace(resolveAuthRedirect(session.user, redirectHint));
-				router.refresh();
 			})
 			.catch((error) => {
 				if (cancelled) return;

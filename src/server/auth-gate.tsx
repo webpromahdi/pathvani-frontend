@@ -9,6 +9,12 @@ export interface ServerProtectedGateProps {
 	children: ReactNode;
 	roles?: readonly UserRole[];
 	allowMustChangePassword?: boolean;
+	/**
+	 * Set `false` on nested gates whose ancestor already mounted
+	 * `AuthSessionHydrator` (e.g., `(protected)/layout.tsx`), avoiding
+	 * redundant client hydration providers and effects.
+	 */
+	hydrateClient?: boolean;
 }
 
 /**
@@ -23,6 +29,7 @@ export async function ServerProtectedGate({
 	children,
 	roles,
 	allowMustChangePassword = false,
+	hydrateClient = true,
 }: ServerProtectedGateProps) {
 	const auth = await verifyServerAuth();
 
@@ -31,6 +38,7 @@ export async function ServerProtectedGate({
 	}
 
 	if (auth.status === "needs_refresh") {
+		if (!hydrateClient) return <>{children}</>;
 		return (
 			<AuthSessionHydrator session={null} needsRefresh>
 				{children}
@@ -47,6 +55,8 @@ export async function ServerProtectedGate({
 	if (roles && roles.length > 0 && !roles.includes(session.user.role)) {
 		redirect(getPostAuthDestination(session.user));
 	}
+
+	if (!hydrateClient) return <>{children}</>;
 
 	return (
 		<AuthSessionHydrator session={session}>{children}</AuthSessionHydrator>

@@ -7,7 +7,7 @@ import { ServerProtectedGate } from "@/server/auth-gate";
 export default function MentorLayout({ children }: { children: ReactNode }) {
 	return (
 		<Suspense fallback={<LoadingState className="min-h-svh" />}>
-			<ServerProtectedGate roles={["mentor"]}>
+			<ServerProtectedGate roles={["mentor"]} hydrateClient={false}>
 				<RequireRole role="mentor">
 					<RoleWorkspaceShell role="mentor">{children}</RoleWorkspaceShell>
 				</RequireRole>

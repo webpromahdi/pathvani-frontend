@@ -43,6 +43,7 @@ import {
 	registerSchema,
 	resetPasswordSchema,
 } from "@/features/auth/schemas";
+import { getMissingPasswordMessage } from "@/lib/validation";
 import {
 	ACCESS_TOKEN_COOKIE_NAME,
 	buildAuthCookieHeader,
@@ -679,6 +680,45 @@ describe("Phase 01 — TanStack Form Zod Schemas & Error Extraction", () => {
 			}).success,
 			true,
 		);
+
+		// Change password rejects reusing the exact same password
+		const samePassResult = createChangePasswordSchema(true).safeParse({
+			currentPassword: "Updated@123",
+			password: "Updated@123",
+			confirmPassword: "Updated@123",
+		});
+		assert.equal(samePassResult.success, false);
+		if (!samePassResult.success) {
+			assert.equal(
+				samePassResult.error.issues[0]?.message,
+				"New password must be different from your current password.",
+			);
+		}
+
+		// Password validation explains specifically which rules are missing
+		assert.equal(
+			getMissingPasswordMessage("1234"),
+			"Password must include at least 8 characters, an uppercase letter (A-Z), a lowercase letter (a-z), and a special character (e.g. !@#$%).",
+		);
+		assert.equal(
+			getMissingPasswordMessage("Password1"),
+			"Password must include a special character (e.g. !@#$%).",
+		);
+		const weakReg = registerSchema.safeParse({
+			fullName: "Mahdi Al Hasan",
+			email: "mahdi@example.com",
+			phone: "",
+			password: "password1!",
+			confirmPassword: "password1!",
+			acceptTerms: true,
+		});
+		assert.equal(weakReg.success, false);
+		if (!weakReg.success) {
+			assert.equal(
+				weakReg.error.issues[0]?.message,
+				"Password must include an uppercase letter (A-Z).",
+			);
+		}
 
 		// Backend accept-invite requires email, 16+ char inviteToken, and strong matching password
 		assert.equal(

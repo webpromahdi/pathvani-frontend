@@ -26,6 +26,7 @@ import {
 } from "@/api/http-client";
 import {
 	GOOGLE_AUTH_ENDPOINT,
+	OAUTH_REDIRECT_COOKIE_NAME,
 	OAUTH_REDIRECT_STORAGE_KEY,
 	OTP_RESEND_SECONDS,
 } from "@/config/auth";
@@ -47,6 +48,35 @@ export function getGoogleAuthStartUrl(): string {
 	return buildApiUrl(GOOGLE_AUTH_ENDPOINT);
 }
 
+function writeOAuthRedirectCookie(value: string | null) {
+	if (typeof window === "undefined") return;
+	if ("cookieStore" in window && window.cookieStore) {
+		if (value) {
+			void window.cookieStore
+				.set({
+					name: OAUTH_REDIRECT_COOKIE_NAME,
+					value: encodeURIComponent(value),
+					path: "/",
+					expires: Date.now() + 300_000,
+					sameSite: "lax",
+				})
+				.catch(() => {});
+		} else {
+			void window.cookieStore
+				.delete({ name: OAUTH_REDIRECT_COOKIE_NAME, path: "/" })
+				.catch(() => {});
+		}
+		return;
+	}
+	if (typeof document === "undefined") return;
+	const secure = window.location.protocol === "https:" ? "; Secure" : "";
+	const raw = value
+		? `${OAUTH_REDIRECT_COOKIE_NAME}=${encodeURIComponent(value)}; Path=/; Max-Age=300; SameSite=Lax${secure}`
+		: `${OAUTH_REDIRECT_COOKIE_NAME}=; Path=/; Max-Age=0; SameSite=Lax${secure}`;
+	// biome-ignore lint/suspicious/noDocumentCookie: Fallback when Cookie Store API is unavailable.
+	document.cookie = raw;
+}
+
 /** Stores a validated post-OAuth destination path (non-credential UI hint only). */
 export function saveOAuthRedirectHint(redirect: string | null | undefined) {
 	if (typeof window === "undefined") return;
@@ -60,11 +90,13 @@ export function saveOAuthRedirectHint(redirect: string | null | undefined) {
 	} catch {
 		// Ignore storage access errors in private browsing contexts.
 	}
+	writeOAuthRedirectCookie(safe);
 }
 
 /** Consumes and clears any post-OAuth relative redirect hint. */
 export function consumeOAuthRedirectHint(): string | null {
 	if (typeof window === "undefined") return null;
+	writeOAuthRedirectCookie(null);
 	try {
 		const raw = window.sessionStorage.getItem(OAUTH_REDIRECT_STORAGE_KEY);
 		window.sessionStorage.removeItem(OAUTH_REDIRECT_STORAGE_KEY);

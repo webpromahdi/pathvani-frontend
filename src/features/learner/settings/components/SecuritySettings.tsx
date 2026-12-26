@@ -6,18 +6,23 @@ import {
 	LogOutIcon,
 	ShieldOffIcon,
 } from "lucide-react";
-import type { Learner } from "@/api/contracts/learner/learner";
+import type { AuthProvider } from "@/api/contracts/auth";
 import AppLink from "@/components/shared/AppLink";
 import { Button } from "@/components/ui/button";
 import { ROUTES } from "@/config/routes";
 
+export interface SecurityAccountSummary {
+	emailVerified: boolean;
+	provider: AuthProvider;
+}
+
 export default function SecuritySettings({
-	learner,
+	account,
 	onLogout,
 	onLogoutAll,
 	logoutAllPending = false,
 }: {
-	learner: Learner;
+	account: SecurityAccountSummary;
 	onLogout: () => void;
 	onLogoutAll?: () => void;
 	logoutAllPending?: boolean;
@@ -29,13 +34,13 @@ export default function SecuritySettings({
 					<dt className="text-muted-foreground">Email verification</dt>
 					<dd className="inline-flex items-center gap-1.5 font-medium text-success">
 						<CircleCheckIcon className="size-4" aria-hidden="true" />
-						{learner.emailVerified ? "Verified" : "Pending"}
+						{account.emailVerified ? "Verified" : "Pending"}
 					</dd>
 				</div>
 				<div className="flex items-center justify-between gap-4 py-4">
 					<dt className="text-muted-foreground">Sign-in method</dt>
 					<dd className="font-medium text-foreground">
-						{learner.provider === "google" ? "Google" : "Email and password"}
+						{account.provider === "google" ? "Google" : "Email and password"}
 					</dd>
 				</div>
 			</dl>

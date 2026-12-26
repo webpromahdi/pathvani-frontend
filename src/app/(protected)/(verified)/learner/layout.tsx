@@ -10,7 +10,7 @@ export default function LearnerRoleLayout({
 }) {
 	return (
 		<Suspense fallback={<LoadingState className="min-h-svh" />}>
-			<ServerProtectedGate roles={["learner"]}>
+			<ServerProtectedGate roles={["learner"]} hydrateClient={false}>
 				<RequireRole role="learner">{children}</RequireRole>
 			</ServerProtectedGate>
 		</Suspense>

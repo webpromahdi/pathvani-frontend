@@ -6,7 +6,7 @@ import AppLink from "@/components/shared/AppLink";
 import AppShell from "@/components/shells/AppShell";
 import { ROLE_LABELS } from "@/config/roles";
 import { ROUTES } from "@/config/routes";
-import { useLogout, useLogoutAll } from "@/features/auth/hooks/use-logout";
+import { useLogout } from "@/features/auth/hooks/use-logout";
 import { useSession } from "@/features/auth/hooks/use-session";
 import {
 	type NonLearnerRole,
@@ -24,25 +24,30 @@ export default function RoleWorkspaceShell({
 	const pathname = usePathname();
 	const { user } = useSession();
 	const logout = useLogout();
-	const { logoutAll } = useLogoutAll();
 
 	if (!user) return null;
 
 	const roleLabel = ROLE_LABELS[role];
 	const homeHref = ROUTES.workspace(role);
+	const settingsHref = ROUTES.settings(role);
+	const profileHref = ROUTES.profile(role);
+	const isSettingsRoute =
+		pathname === settingsHref || pathname.startsWith(`${settingsHref}/`);
 
 	return (
 		<AppShell
 			user={user}
 			onLogout={logout}
-			onLogoutAll={logoutAll}
 			pathname={pathname}
 			homeHref={homeHref}
 			homeLabel={`Pathvani ${roleLabel.toLowerCase()} workspace`}
 			navLabel={`${roleLabel} navigation`}
 			navGroups={ROLE_WORKSPACE_NAV[role]}
-			title={`${roleLabel} Workspace`}
+			title={isSettingsRoute ? "Settings" : `${roleLabel} Workspace`}
+			crumbs={isSettingsRoute ? [{ label: "Account" }] : []}
 			accountSubtitle={roleLabel}
+			profileHref={profileHref}
+			settingsHref={settingsHref}
 			headerRight={
 				<span className="hidden border px-3 py-1 font-mono text-xs tracking-[0.12em] text-highlight-strong uppercase md:inline-flex">
 					{roleLabel}

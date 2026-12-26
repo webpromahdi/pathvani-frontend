@@ -3,7 +3,7 @@
 import { useForm } from "@tanstack/react-form";
 import { useState } from "react";
 import type { Session } from "@/api/contracts/auth";
-import { getErrorMessage, getFieldErrors } from "@/api/errors";
+import { getErrorCode, getErrorMessage, getFieldErrors } from "@/api/errors";
 import FormErrorAlert from "@/components/shared/FormErrorAlert";
 import SubmitButton from "@/components/shared/SubmitButton";
 import { FieldGroup } from "@/components/ui/field";
@@ -27,6 +27,7 @@ export default function AcceptInviteForm({
 	inviteToken,
 	onActivated,
 }: AcceptInviteFormProps) {
+	const [formError, setFormError] = useState<string | null>(null);
 	const [serverFieldErrors, setServerFieldErrors] = useState<
 		Record<string, string>
 	>({});
@@ -44,6 +45,7 @@ export default function AcceptInviteForm({
 			onSubmit: acceptInviteSchema,
 		},
 		onSubmit: async ({ value }) => {
+			setFormError(null);
 			setServerFieldErrors({});
 			mutation.mutate(
 				{
@@ -54,7 +56,21 @@ export default function AcceptInviteForm({
 				{
 					onSuccess: onActivated,
 					onError: (error) => {
-						setServerFieldErrors(getFieldErrors(error));
+						const code = getErrorCode(error);
+						const fieldMap = getFieldErrors(error);
+						setServerFieldErrors(fieldMap);
+						const knownFields = new Set(["email", "password"]);
+						const mappedKeys = Object.keys(fieldMap).filter((key) =>
+							knownFields.has(key),
+						);
+						const hasUnmappedError =
+							mappedKeys.length === 0 ||
+							Object.keys(fieldMap).some((key) => !knownFields.has(key));
+						setFormError(
+							code === "VALIDATION_ERROR" && !hasUnmappedError
+								? null
+								: getErrorMessage(error),
+						);
 					},
 				},
 			);
@@ -62,6 +78,7 @@ export default function AcceptInviteForm({
 	});
 
 	const clearServerField = (key: string) => {
+		if (formError) setFormError(null);
 		if (serverFieldErrors[key]) {
 			setServerFieldErrors((prev) => ({ ...prev, [key]: "" }));
 		}
@@ -77,9 +94,7 @@ export default function AcceptInviteForm({
 			}}
 			className="flex flex-col gap-6"
 		>
-			<FormErrorAlert
-				message={mutation.isError ? getErrorMessage(mutation.error) : null}
-			/>
+			<FormErrorAlert message={formError} />
 			<FieldGroup className="gap-5">
 				<form.Field name="email">
 					{(field) => (

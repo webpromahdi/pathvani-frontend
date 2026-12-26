@@ -48,7 +48,6 @@ type SiteHeaderProps = {
 	pathname: string;
 	user: UserAccount | null;
 	onLogout: () => void;
-	onLogoutAll?: () => void;
 };
 
 const featureIcons: Record<FeatureNavIcon, LucideIcon> = {
@@ -68,7 +67,6 @@ export default function SiteHeader({
 	pathname,
 	user,
 	onLogout,
-	onLogoutAll,
 }: SiteHeaderProps) {
 	const [menuValue, setMenuValue] = useState("");
 	const [mobileFeaturesOpen, setMobileFeaturesOpen] = useState(false);
@@ -342,21 +340,12 @@ export default function SiteHeader({
 				<div className="hidden items-center justify-end gap-2 lg:flex">
 					<ModeToggle className="size-10" />
 					{user ? (
-						<>
-							<Button
-								asChild
-								variant="ghost"
-								size="lg"
-								className="h-10 px-3 text-sm"
-							>
-								<AppLink href={getPostAuthDestination(user)}>Workspace</AppLink>
-							</Button>
-							<UserMenu
-								user={user}
-								onLogout={onLogout}
-								onLogoutAll={onLogoutAll}
-							/>
-						</>
+						<UserMenu
+							user={user}
+							onLogout={onLogout}
+							profileHref={ROUTES.profile(user.role)}
+							settingsHref={ROUTES.settings(user.role)}
+						/>
 					) : (
 						<>
 							<Button
@@ -515,7 +504,7 @@ export default function SiteHeader({
 											href={getPostAuthDestination(user)}
 											onClick={close}
 										>
-											Go to Workspace
+											Dashboard
 										</AppLink>
 									</Button>
 									<Button

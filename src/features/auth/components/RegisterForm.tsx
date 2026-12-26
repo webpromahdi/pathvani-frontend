@@ -76,7 +76,23 @@ export default function RegisterForm({ onRegistered }: RegisterFormProps) {
 							fieldMap.phone = getErrorMessage(error);
 						}
 						setServerFieldErrors(fieldMap);
-						setFormError(getErrorMessage(error));
+						const knownFields = new Set([
+							"fullName",
+							"email",
+							"phone",
+							"password",
+						]);
+						const mappedKeys = Object.keys(fieldMap).filter((key) =>
+							knownFields.has(key),
+						);
+						const hasUnmappedError =
+							mappedKeys.length === 0 ||
+							Object.keys(fieldMap).some((key) => !knownFields.has(key));
+						setFormError(
+							code === "VALIDATION_ERROR" && !hasUnmappedError
+								? null
+								: getErrorMessage(error),
+						);
 					},
 				},
 			);

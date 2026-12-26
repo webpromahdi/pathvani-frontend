@@ -1,9 +1,8 @@
 import {
-	KeyRoundIcon,
-	LayoutGridIcon,
+	LayoutDashboardIcon,
 	LogOutIcon,
 	SettingsIcon,
-	ShieldOffIcon,
+	UserIcon,
 } from "lucide-react";
 import type { UserAccount } from "@/api/contracts/auth";
 import AppLink from "@/components/shared/AppLink";
@@ -18,22 +17,21 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { ROLE_LABELS } from "@/config/roles";
-import { getPostAuthDestination, ROUTES } from "@/config/routes";
+import { getPostAuthDestination } from "@/config/routes";
 
 type UserMenuProps = {
 	user: UserAccount;
 	onLogout: () => void;
-	onLogoutAll?: () => void;
 	showWorkspaceLink?: boolean;
+	profileHref?: string;
 	settingsHref?: string;
 };
 
 export default function UserMenu({
 	user,
 	onLogout,
-	onLogoutAll,
 	showWorkspaceLink = true,
+	profileHref,
 	settingsHref,
 }: UserMenuProps) {
 	return (
@@ -51,24 +49,32 @@ export default function UserMenu({
 				</Button>
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end" className="w-64">
-				<DropdownMenuLabel className="flex flex-col gap-0.5 px-2 py-2">
-					<span className="truncate text-sm font-medium text-foreground">
-						{user.fullName}
-					</span>
-					<span className="truncate font-mono text-[11px] font-normal text-muted-foreground">
-						{user.email}
-					</span>
-					<span className="mt-1 text-[11px] font-medium text-highlight-strong uppercase">
-						{ROLE_LABELS[user.role]}
-					</span>
+				<DropdownMenuLabel className="flex items-center gap-2.5 px-2 py-2 font-normal">
+					<InitialsAvatar name={user.fullName} size="sm" />
+					<div className="flex min-w-0 flex-1 flex-col gap-0.5">
+						<span className="truncate text-sm font-medium text-foreground">
+							{user.fullName}
+						</span>
+						<span className="truncate font-mono text-[11px] text-muted-foreground">
+							{user.email}
+						</span>
+					</div>
 				</DropdownMenuLabel>
 				<DropdownMenuSeparator />
 				<DropdownMenuGroup>
 					{showWorkspaceLink ? (
 						<DropdownMenuItem asChild className="text-sm">
 							<AppLink href={getPostAuthDestination(user)}>
-								<LayoutGridIcon />
-								Go to workspace
+								<LayoutDashboardIcon />
+								Dashboard
+							</AppLink>
+						</DropdownMenuItem>
+					) : null}
+					{profileHref ? (
+						<DropdownMenuItem asChild className="text-sm">
+							<AppLink href={profileHref}>
+								<UserIcon />
+								My Profile
 							</AppLink>
 						</DropdownMenuItem>
 					) : null}
@@ -80,27 +86,12 @@ export default function UserMenu({
 							</AppLink>
 						</DropdownMenuItem>
 					) : null}
-					<DropdownMenuItem asChild className="text-sm">
-						<AppLink href={ROUTES.changePassword}>
-							<KeyRoundIcon />
-							Change password
-						</AppLink>
-					</DropdownMenuItem>
 				</DropdownMenuGroup>
 				<DropdownMenuSeparator />
 				<DropdownMenuItem onSelect={onLogout} className="text-sm">
 					<LogOutIcon />
 					Log out
 				</DropdownMenuItem>
-				{onLogoutAll ? (
-					<DropdownMenuItem
-						onSelect={onLogoutAll}
-						className="text-sm text-destructive focus:text-destructive"
-					>
-						<ShieldOffIcon />
-						Log out all devices
-					</DropdownMenuItem>
-				) : null}
 			</DropdownMenuContent>
 		</DropdownMenu>
 	);

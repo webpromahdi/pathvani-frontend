@@ -43,7 +43,6 @@ export default function LoginView({
 				demoAccounts={demoAccounts}
 				onSuccess={(session) => {
 					router.replace(resolveAuthRedirect(session.user, redirect));
-					router.refresh();
 				}}
 				onUnverified={(email) =>
 					router.push(

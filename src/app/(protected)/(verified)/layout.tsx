@@ -10,7 +10,7 @@ export default function VerifiedPasswordLayout({
 }) {
 	return (
 		<Suspense fallback={<LoadingState className="min-h-svh" />}>
-			<ServerProtectedGate>
+			<ServerProtectedGate hydrateClient={false}>
 				<RequirePasswordCurrent>{children}</RequirePasswordCurrent>
 			</ServerProtectedGate>
 		</Suspense>

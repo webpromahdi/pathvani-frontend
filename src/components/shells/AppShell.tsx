@@ -28,17 +28,18 @@ export interface RouteBreadcrumb {
 export interface AppShellProps {
 	user: UserAccount;
 	onLogout: () => void;
-	onLogoutAll?: () => void;
 	pathname: string;
 	homeHref: string;
 	homeLabel: string;
 	navLabel: string;
 	navGroups: WorkspaceNavGroup[];
 	isLocked?: (item: WorkspaceNavItem) => boolean;
+	onItemPrefetch?: (item: WorkspaceNavItem) => void;
 	title: string;
 	breadcrumbPage?: string;
 	crumbs?: RouteBreadcrumb[];
 	accountSubtitle?: string;
+	profileHref?: string;
 	settingsHref?: string;
 	headerRight?: ReactNode;
 	footer?: ReactNode;
@@ -53,17 +54,18 @@ export interface AppShellProps {
 export default function AppShell({
 	user,
 	onLogout,
-	onLogoutAll,
 	pathname,
 	homeHref,
 	homeLabel,
 	navLabel,
 	navGroups,
 	isLocked,
+	onItemPrefetch,
 	title,
 	breadcrumbPage,
 	crumbs = [],
 	accountSubtitle,
+	profileHref,
 	settingsHref,
 	headerRight,
 	footer,
@@ -77,6 +79,7 @@ export default function AppShell({
 			pathname={pathname}
 			isLocked={isLocked}
 			onNavigate={onNavigate}
+			onItemPrefetch={onItemPrefetch}
 			label={navLabel}
 		/>
 	);
@@ -151,8 +154,8 @@ export default function AppShell({
 						<UserMenu
 							user={user}
 							onLogout={onLogout}
-							onLogoutAll={onLogoutAll}
 							showWorkspaceLink={false}
+							profileHref={profileHref}
 							settingsHref={settingsHref}
 						/>
 					</div>

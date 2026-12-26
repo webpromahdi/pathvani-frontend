@@ -77,6 +77,8 @@ export default function WorkspaceLayout({ children }: { children: ReactNode }) {
 								user={user}
 								onLogout={logout}
 								showWorkspaceLink={false}
+								profileHref={ROUTES.profile(user.role)}
+								settingsHref={ROUTES.settings(user.role)}
 							/>
 						</div>
 						<div className="md:hidden">

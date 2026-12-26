@@ -1,7 +1,8 @@
 "use client";
 
 import { buildLearnerProgressFromSprint } from "@/api/contracts/learner/learner";
-import { ErrorState, LoadingState } from "@/components/shared/QueryState";
+import { ErrorState } from "@/components/shared/QueryState";
+import WorkspaceSkeleton from "@/components/shared/WorkspaceSkeleton";
 import DiagnosedOverview from "@/features/learner/overview/components/DiagnosedOverview";
 import ExpiredLearnerOverview from "@/features/learner/overview/components/ExpiredLearnerOverview";
 import NewLearnerOverview from "@/features/learner/overview/components/NewLearnerOverview";
@@ -24,7 +25,7 @@ export default function LearnerOverviewView() {
 		Boolean(needsSprintHydration && enrollmentId),
 	);
 
-	if (journey.isPending) return <LoadingState />;
+	if (journey.isPending) return <WorkspaceSkeleton />;
 	if (journey.isError) return <ErrorState onRetry={() => journey.refetch()} />;
 
 	const data = journey.data;
@@ -47,7 +48,7 @@ export default function LearnerOverviewView() {
 	}
 	if (data.stage === "paid_active") {
 		if (needsSprintHydration && currentSprint.isPending) {
-			return <LoadingState />;
+			return <WorkspaceSkeleton />;
 		}
 		const progress =
 			data.progress ??

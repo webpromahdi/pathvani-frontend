@@ -17,6 +17,7 @@ type WorkspaceSidebarNavProps = {
 	/** Whether an item's access rule is currently unmet for this user. */
 	isLocked?: (item: WorkspaceNavItem) => boolean;
 	onNavigate?: () => void;
+	onItemPrefetch?: (item: WorkspaceNavItem) => void;
 	label?: string;
 };
 
@@ -41,11 +42,13 @@ function NavItem({
 	active,
 	locked,
 	onNavigate,
+	onPrefetch,
 }: {
 	item: WorkspaceNavItem;
 	active: boolean;
 	locked: boolean;
 	onNavigate?: () => void;
+	onPrefetch?: (item: WorkspaceNavItem) => void;
 }) {
 	const Icon = item.icon;
 	const content = (
@@ -88,6 +91,8 @@ function NavItem({
 			<AppLink
 				href={item.href}
 				onClick={onNavigate}
+				onMouseEnter={onPrefetch ? () => onPrefetch(item) : undefined}
+				onFocus={onPrefetch ? () => onPrefetch(item) : undefined}
 				aria-current={active ? "page" : undefined}
 				className={cn(
 					"flex min-h-9 items-center gap-2.5 border-l-2 px-3 text-[13px] font-medium transition-colors outline-none focus-visible:ring-1 focus-visible:ring-ring",
@@ -108,6 +113,7 @@ export default function WorkspaceSidebarNav({
 	pathname,
 	isLocked,
 	onNavigate,
+	onItemPrefetch,
 	label = "Workspace",
 }: WorkspaceSidebarNavProps) {
 	const activeGroupId = groups.find((group) =>
@@ -145,6 +151,7 @@ export default function WorkspaceSidebarNav({
 								active={isNavItemActive(item, pathname)}
 								locked={isLocked?.(item) ?? false}
 								onNavigate={onNavigate}
+								onPrefetch={onItemPrefetch}
 							/>
 						))}
 					</ul>

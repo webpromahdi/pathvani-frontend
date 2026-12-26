@@ -2,7 +2,8 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import AppLink from "@/components/shared/AppLink";
-import { ErrorState, LoadingState } from "@/components/shared/QueryState";
+import { ErrorState } from "@/components/shared/QueryState";
+import WorkspaceSkeleton from "@/components/shared/WorkspaceSkeleton";
 import WorkspacePageHeader from "@/components/shells/components/WorkspacePageHeader";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -31,7 +32,7 @@ export default function LearnerSettingsView() {
 		? (params.get("tab") as string)
 		: "profile";
 
-	if (journey.isPending) return <LoadingState />;
+	if (journey.isPending) return <WorkspaceSkeleton />;
 	if (journey.isError) return <ErrorState onRetry={() => journey.refetch()} />;
 
 	const profile = journey.data.enrollment?.intakeProfile;
@@ -98,7 +99,7 @@ export default function LearnerSettingsView() {
 				</TabsContent>
 				<TabsContent value="security">
 					<SecuritySettings
-						learner={journey.data.learner}
+						account={journey.data.learner}
 						onLogout={logout}
 						onLogoutAll={logoutAll}
 						logoutAllPending={logoutAllPending}
