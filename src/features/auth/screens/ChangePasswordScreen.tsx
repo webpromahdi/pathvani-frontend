@@ -2,7 +2,6 @@
 
 import { InfoIcon, ShieldAlertIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { getPostAuthDestination, ROUTES } from "@/config/routes";
 import AuthFormHeader from "@/features/auth/components/AuthFormHeader";
@@ -54,13 +53,11 @@ export default function ChangePasswordView() {
 			) : null}
 			<ChangePasswordForm
 				mandatory={mandatory}
-				onChanged={(result) => {
-					toast.success(result.message);
+				onChanged={() => {
 					const loginUrl = user.email
 						? `${ROUTES.login}?email=${encodeURIComponent(user.email)}&reason=password_changed`
 						: `${ROUTES.login}?reason=password_changed`;
-					router.replace(loginUrl);
-					router.refresh();
+					window.location.replace(loginUrl);
 				}}
 				onCancel={() => router.push(getPostAuthDestination(user))}
 			/>

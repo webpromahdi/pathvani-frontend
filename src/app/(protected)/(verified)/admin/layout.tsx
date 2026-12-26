@@ -7,7 +7,7 @@ import { ServerProtectedGate } from "@/server/auth-gate";
 export default function AdminLayout({ children }: { children: ReactNode }) {
 	return (
 		<Suspense fallback={<LoadingState className="min-h-svh" />}>
-			<ServerProtectedGate roles={["platform_admin"]}>
+			<ServerProtectedGate roles={["platform_admin"]} hydrateClient={false}>
 				<RequireRole role="platform_admin">
 					<RoleWorkspaceShell role="platform_admin">
 						{children}

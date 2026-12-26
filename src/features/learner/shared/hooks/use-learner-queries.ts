@@ -391,13 +391,15 @@ export function useLearnerId() {
 	return useSession().user?.id ?? "anonymous";
 }
 
+const STANDARD_LEARNER_STALE_TIME_MS = 2 * 60 * 1000;
+
 export function useMyEnrollments(enabled = true) {
 	const learnerId = useLearnerId();
 	return useQuery({
 		queryKey: learnerKeys.enrollments(learnerId),
 		queryFn: () => enrollmentClient.listMyEnrollments({ limit: 20 }),
 		enabled: enabled && learnerId !== "anonymous",
-		staleTime: 30_000,
+		staleTime: STANDARD_LEARNER_STALE_TIME_MS,
 	});
 }
 
@@ -408,7 +410,7 @@ export function useActiveEnrollment(enabled = true) {
 		queryFn: () => enrollmentClient.listMyEnrollments({ limit: 20 }),
 		select: (result) => selectPrimaryEnrollment(result.items),
 		enabled: enabled && learnerId !== "anonymous",
-		staleTime: 30_000,
+		staleTime: STANDARD_LEARNER_STALE_TIME_MS,
 	});
 }
 
@@ -428,7 +430,7 @@ export function useEnrollmentById(enrollmentId: string | null, enabled = true) {
 		},
 		enabled:
 			enabled && learnerId !== "anonymous" && Boolean(enrollmentId?.trim()),
-		staleTime: 30_000,
+		staleTime: STANDARD_LEARNER_STALE_TIME_MS,
 	});
 }
 
@@ -444,7 +446,7 @@ export function useLearnerJourney(
 				enrollmentId ? { enrollmentId } : undefined,
 			),
 		enabled: enabled && learnerId !== "anonymous",
-		staleTime: 30_000,
+		staleTime: STANDARD_LEARNER_STALE_TIME_MS,
 	});
 }
 
@@ -466,7 +468,7 @@ export function useCareerTrackOverview(
 		},
 		enabled:
 			enabled && learnerId !== "anonymous" && Boolean(enrollmentId?.trim()),
-		staleTime: 30_000,
+		staleTime: STANDARD_LEARNER_STALE_TIME_MS,
 	});
 }
 
@@ -485,7 +487,7 @@ export function useEnrollmentCv(
 		},
 		enabled:
 			enabled && learnerId !== "anonymous" && Boolean(enrollmentId?.trim()),
-		staleTime: 30_000,
+		staleTime: STANDARD_LEARNER_STALE_TIME_MS,
 	});
 }
 
@@ -504,7 +506,7 @@ export function useDiagnosticStatus(
 		},
 		enabled:
 			enabled && learnerId !== "anonymous" && Boolean(enrollmentId?.trim()),
-		staleTime: 15_000,
+		staleTime: 30_000,
 	});
 }
 

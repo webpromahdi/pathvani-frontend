@@ -4,7 +4,7 @@ import { useForm } from "@tanstack/react-form";
 import { useState } from "react";
 import { toast } from "sonner";
 import type { PendingVerification, Session } from "@/api/contracts/auth";
-import { getErrorCode, getErrorMessage } from "@/api/errors";
+import { getErrorCode, getErrorMessage, getFieldErrors } from "@/api/errors";
 import FormErrorAlert from "@/components/shared/FormErrorAlert";
 import SubmitButton from "@/components/shared/SubmitButton";
 import { Button } from "@/components/ui/button";
@@ -54,6 +54,9 @@ export default function OtpVerificationForm({
 	const [error, setError] = useState<{ title: string; message: string } | null>(
 		null,
 	);
+	const [serverFieldError, setServerFieldError] = useState<string | undefined>(
+		undefined,
+	);
 	const verify = useVerifyEmailMutation();
 	const resend = useResendCodeMutation();
 	const countdown = useCountdown(initialCooldownSeconds);
@@ -65,11 +68,14 @@ export default function OtpVerificationForm({
 		},
 		onSubmit: async ({ value }) => {
 			setError(null);
+			setServerFieldError(undefined);
 			verify.mutate(
 				{ email, otp: value.code },
 				{
 					onSuccess: onVerified,
 					onError: (err) => {
+						const fieldMap = getFieldErrors(err);
+						setServerFieldError(fieldMap.otp);
 						setError({
 							title: getOtpErrorTitle(getErrorCode(err)),
 							message: getErrorMessage(err),
@@ -122,6 +128,7 @@ export default function OtpVerificationForm({
 					const fieldError = getFieldDisplayError(
 						field.state.meta,
 						form.state.submissionAttempts,
+						serverFieldError,
 					);
 					return (
 						<Field
@@ -142,7 +149,10 @@ export default function OtpVerificationForm({
 								pattern="^[0-9]*$"
 								autoComplete="one-time-code"
 								value={field.state.value}
-								onChange={field.handleChange}
+								onChange={(val) => {
+									if (serverFieldError) setServerFieldError(undefined);
+									field.handleChange(val);
+								}}
 								onBlur={field.handleBlur}
 								aria-invalid={fieldError ? true : undefined}
 								containerClassName="w-full"

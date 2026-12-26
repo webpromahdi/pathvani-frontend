@@ -3,7 +3,7 @@
 import { useForm } from "@tanstack/react-form";
 import { useMemo, useState } from "react";
 import type { ChangePasswordResult } from "@/api/contracts/auth";
-import { getErrorMessage, getFieldErrors } from "@/api/errors";
+import { getErrorCode, getErrorMessage, getFieldErrors } from "@/api/errors";
 import FormErrorAlert from "@/components/shared/FormErrorAlert";
 import SubmitButton from "@/components/shared/SubmitButton";
 import { Button } from "@/components/ui/button";
@@ -29,6 +29,7 @@ export default function ChangePasswordForm({
 	onChanged,
 	onCancel,
 }: ChangePasswordFormProps) {
+	const [formError, setFormError] = useState<string | null>(null);
 	const [serverFieldErrors, setServerFieldErrors] = useState<
 		Record<string, string>
 	>({});
@@ -51,6 +52,7 @@ export default function ChangePasswordForm({
 			onSubmit: schema,
 		},
 		onSubmit: async ({ value }) => {
+			setFormError(null);
 			setServerFieldErrors({});
 			mutation.mutate(
 				{
@@ -60,7 +62,31 @@ export default function ChangePasswordForm({
 				{
 					onSuccess: onChanged,
 					onError: (error) => {
-						setServerFieldErrors(getFieldErrors(error));
+						const code = getErrorCode(error);
+						const fieldMap = { ...getFieldErrors(error) };
+						if (
+							(code === "INVALID_CURRENT_PASSWORD" ||
+								code === "CURRENT_PASSWORD_REQUIRED") &&
+							!fieldMap.currentPassword
+						) {
+							fieldMap.currentPassword = getErrorMessage(error);
+						}
+						if (code === "SAME_PASSWORD" && !fieldMap.newPassword) {
+							fieldMap.newPassword = getErrorMessage(error);
+						}
+						setServerFieldErrors(fieldMap);
+						const knownFields = new Set(["currentPassword", "newPassword"]);
+						const mappedKeys = Object.keys(fieldMap).filter((key) =>
+							knownFields.has(key),
+						);
+						const hasUnmappedError =
+							mappedKeys.length === 0 ||
+							Object.keys(fieldMap).some((key) => !knownFields.has(key));
+						setFormError(
+							code === "VALIDATION_ERROR" && !hasUnmappedError
+								? null
+								: getErrorMessage(error),
+						);
 					},
 				},
 			);
@@ -68,6 +94,7 @@ export default function ChangePasswordForm({
 	});
 
 	const clearServerField = (key: string) => {
+		if (formError) setFormError(null);
 		if (serverFieldErrors[key]) {
 			setServerFieldErrors((prev) => ({ ...prev, [key]: "" }));
 		}
@@ -83,9 +110,7 @@ export default function ChangePasswordForm({
 			}}
 			className="flex flex-col gap-6"
 		>
-			<FormErrorAlert
-				message={mutation.isError ? getErrorMessage(mutation.error) : null}
-			/>
+			<FormErrorAlert message={formError} />
 			<FieldGroup className="gap-5">
 				<form.Field name="currentPassword">
 					{(field) => {

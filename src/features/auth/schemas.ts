@@ -83,6 +83,13 @@ export function createChangePasswordSchema(requireCurrentPassword: boolean) {
 				: z.string().max(128, "Password is too long."),
 			...newPasswordShape,
 		})
+		.refine(
+			(data) => !data.currentPassword || data.password !== data.currentPassword,
+			{
+				path: ["password"],
+				message: "New password must be different from your current password.",
+			},
+		)
 		.refine((data) => data.password === data.confirmPassword, matchPasswords);
 }
 

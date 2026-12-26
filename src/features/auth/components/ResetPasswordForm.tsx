@@ -3,7 +3,7 @@
 import { useForm } from "@tanstack/react-form";
 import { useState } from "react";
 import { toast } from "sonner";
-import { getErrorMessage, getFieldErrors } from "@/api/errors";
+import { getErrorCode, getErrorMessage, getFieldErrors } from "@/api/errors";
 import FormErrorAlert from "@/components/shared/FormErrorAlert";
 import SubmitButton from "@/components/shared/SubmitButton";
 import { Button } from "@/components/ui/button";
@@ -43,6 +43,7 @@ export default function ResetPasswordForm({
 	defaultEmail = "",
 	onReset,
 }: ResetPasswordFormProps) {
+	const [formError, setFormError] = useState<string | null>(null);
 	const [serverFieldErrors, setServerFieldErrors] = useState<
 		Record<string, string>
 	>({});
@@ -61,6 +62,7 @@ export default function ResetPasswordForm({
 			onSubmit: resetPasswordSchema,
 		},
 		onSubmit: async ({ value }) => {
+			setFormError(null);
 			setServerFieldErrors({});
 			mutation.mutate(
 				{
@@ -71,7 +73,32 @@ export default function ResetPasswordForm({
 				{
 					onSuccess: (res) => onReset(res.email),
 					onError: (error) => {
-						setServerFieldErrors(getFieldErrors(error));
+						const code = getErrorCode(error);
+						const fieldMap = { ...getFieldErrors(error) };
+						if (
+							(code === "INVALID_OTP" ||
+								code === "OTP_EXPIRED_OR_INVALID" ||
+								code === "OTP_MAX_ATTEMPTS_EXCEEDED") &&
+							!fieldMap.otp
+						) {
+							fieldMap.otp = getErrorMessage(error);
+						}
+						if (code === "SAME_PASSWORD" && !fieldMap.newPassword) {
+							fieldMap.newPassword = getErrorMessage(error);
+						}
+						setServerFieldErrors(fieldMap);
+						const knownFields = new Set(["email", "otp", "newPassword"]);
+						const mappedKeys = Object.keys(fieldMap).filter((key) =>
+							knownFields.has(key),
+						);
+						const hasUnmappedError =
+							mappedKeys.length === 0 ||
+							Object.keys(fieldMap).some((key) => !knownFields.has(key));
+						setFormError(
+							code === "VALIDATION_ERROR" && !hasUnmappedError
+								? null
+								: getErrorMessage(error),
+						);
 					},
 				},
 			);
@@ -79,6 +106,7 @@ export default function ResetPasswordForm({
 	});
 
 	const clearServerField = (key: string) => {
+		if (formError) setFormError(null);
 		if (serverFieldErrors[key]) {
 			setServerFieldErrors((prev) => ({ ...prev, [key]: "" }));
 		}
@@ -97,9 +125,7 @@ export default function ResetPasswordForm({
 			}}
 			className="flex flex-col gap-6"
 		>
-			<FormErrorAlert
-				message={mutation.isError ? getErrorMessage(mutation.error) : null}
-			/>
+			<FormErrorAlert message={formError} />
 			<FieldGroup className="gap-5">
 				<form.Field name="email">
 					{(field) => (

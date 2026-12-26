@@ -57,7 +57,6 @@ export default function VerifyEmailView() {
 					onClick={() => {
 						setVerified(null);
 						router.replace(LEARNER_ROUTES.onboardingTrack);
-						router.refresh();
 					}}
 				>
 					Choose Career Track

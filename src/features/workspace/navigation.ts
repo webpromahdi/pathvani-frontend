@@ -6,17 +6,11 @@ import {
 	IdCardIcon,
 	LayoutDashboardIcon,
 	SettingsIcon,
-	ShieldCheckIcon,
 	UserCheckIcon,
 	UsersIcon,
 } from "lucide-react";
 import type { UserRole } from "@/api/contracts/auth";
-import {
-	ADMIN_ROUTES,
-	MENTOR_ROUTES,
-	RECRUITER_ROUTES,
-	ROUTES,
-} from "@/config/routes";
+import { ADMIN_ROUTES, MENTOR_ROUTES, RECRUITER_ROUTES } from "@/config/routes";
 import type { WorkspaceNavGroup } from "@/types/navigation";
 
 export type NonLearnerRole = Exclude<UserRole, "learner">;
@@ -60,10 +54,10 @@ export const ROLE_WORKSPACE_NAV: Record<NonLearnerRole, WorkspaceNavGroup[]> = {
 			label: "Account",
 			items: [
 				{
-					id: "security",
-					label: "Account Security",
-					icon: ShieldCheckIcon,
-					href: ROUTES.changePassword,
+					id: "settings",
+					label: "Settings",
+					icon: SettingsIcon,
+					href: MENTOR_ROUTES.settings,
 					status: "available",
 				},
 			],
@@ -113,10 +107,10 @@ export const ROLE_WORKSPACE_NAV: Record<NonLearnerRole, WorkspaceNavGroup[]> = {
 			label: "Account",
 			items: [
 				{
-					id: "security",
-					label: "Account Security",
-					icon: ShieldCheckIcon,
-					href: ROUTES.changePassword,
+					id: "settings",
+					label: "Settings",
+					icon: SettingsIcon,
+					href: ADMIN_ROUTES.settings,
 					status: "available",
 				},
 			],
@@ -166,10 +160,10 @@ export const ROLE_WORKSPACE_NAV: Record<NonLearnerRole, WorkspaceNavGroup[]> = {
 			label: "Account",
 			items: [
 				{
-					id: "security",
-					label: "Account Security",
-					icon: ShieldCheckIcon,
-					href: ROUTES.changePassword,
+					id: "settings",
+					label: "Settings",
+					icon: SettingsIcon,
+					href: RECRUITER_ROUTES.settings,
 					status: "available",
 				},
 			],

@@ -1,5 +1,4 @@
 import PasswordInput from "./PasswordInput";
-import PasswordRequirements from "./PasswordRequirements";
 import TextField from "./TextField";
 
 export interface ControlledPasswordFieldProps {
@@ -26,7 +25,6 @@ export default function NewPasswordFields({
 	confirmLabel = "Confirm new password",
 }: NewPasswordFieldsProps) {
 	const passwordId = `${idPrefix}-password`;
-	const passwordRulesId = `${idPrefix}-password-rules`;
 	const passwordErrorId = `${passwordId}-error`;
 	const confirmId = `${idPrefix}-confirm`;
 	const confirmErrorId = `${confirmId}-error`;
@@ -37,12 +35,6 @@ export default function NewPasswordFields({
 				id={passwordId}
 				label={passwordLabel}
 				error={passwordField.error}
-				hint={
-					<PasswordRequirements
-						id={passwordRulesId}
-						value={passwordField.value}
-					/>
-				}
 				control={
 					<PasswordInput
 						id={passwordId}
@@ -53,11 +45,7 @@ export default function NewPasswordFields({
 						onChange={(e) => passwordField.onChange(e.target.value)}
 						onBlur={passwordField.onBlur}
 						aria-invalid={passwordField.error ? true : undefined}
-						aria-describedby={
-							passwordField.error
-								? `${passwordRulesId} ${passwordErrorId}`
-								: passwordRulesId
-						}
+						aria-describedby={passwordField.error ? passwordErrorId : undefined}
 					/>
 				}
 			/>

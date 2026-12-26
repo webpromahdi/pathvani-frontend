@@ -34,18 +34,33 @@ export const LEARNER_ROUTES = {
 	accountPayments: "/learner/account/payments",
 	accountBatch: "/learner/account/batch",
 	settings: "/learner/settings",
+	profile: "/learner/settings?tab=profile",
+	settingsTab: (tab: "profile" | "preferences" | "appearance" | "security") =>
+		`/learner/settings?tab=${tab}`,
 } as const;
 
 export const MENTOR_ROUTES = {
 	home: "/mentor",
+	settings: "/mentor/settings",
+	profile: "/mentor/settings?tab=profile",
+	settingsTab: (tab: "profile" | "appearance" | "security") =>
+		`/mentor/settings?tab=${tab}`,
 } as const;
 
 export const ADMIN_ROUTES = {
 	home: "/admin",
+	settings: "/admin/settings",
+	profile: "/admin/settings?tab=profile",
+	settingsTab: (tab: "profile" | "appearance" | "security") =>
+		`/admin/settings?tab=${tab}`,
 } as const;
 
 export const RECRUITER_ROUTES = {
 	home: "/recruiter",
+	settings: "/recruiter/settings",
+	profile: "/recruiter/settings?tab=profile",
+	settingsTab: (tab: "profile" | "appearance" | "security") =>
+		`/recruiter/settings?tab=${tab}`,
 } as const;
 
 export const ROUTES = {
@@ -78,6 +93,30 @@ export const ROUTES = {
 				return ADMIN_ROUTES.home;
 			case "recruiter":
 				return RECRUITER_ROUTES.home;
+		}
+	},
+	settings: (role: UserRole) => {
+		switch (role) {
+			case "learner":
+				return LEARNER_ROUTES.settings;
+			case "mentor":
+				return MENTOR_ROUTES.settings;
+			case "platform_admin":
+				return ADMIN_ROUTES.settings;
+			case "recruiter":
+				return RECRUITER_ROUTES.settings;
+		}
+	},
+	profile: (role: UserRole) => {
+		switch (role) {
+			case "learner":
+				return LEARNER_ROUTES.profile;
+			case "mentor":
+				return MENTOR_ROUTES.profile;
+			case "platform_admin":
+				return ADMIN_ROUTES.profile;
+			case "recruiter":
+				return RECRUITER_ROUTES.profile;
 		}
 	},
 	learner: LEARNER_ROUTES,

@@ -40,7 +40,6 @@ export default function AcceptInviteView() {
 				inviteToken={trimmedToken}
 				onActivated={(session) => {
 					router.replace(resolveAuthRedirect(session.user, null));
-					router.refresh();
 				}}
 			/>
 		</div>

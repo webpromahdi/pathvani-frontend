@@ -9,10 +9,11 @@ export const OTP_RESEND_SECONDS = 60;
 export const GOOGLE_AUTH_ENDPOINT = "/api/v1/auth/google";
 
 /**
- * Non-credential UI navigation hint stored transiently in sessionStorage across
- * the Google OAuth redirect round-trip, validated via `getSafeRedirect` on return.
+ * Non-credential UI navigation hint stored transiently across the Google OAuth
+ * redirect round-trip, validated via `getSafeRedirect` on return.
  */
 export const OAUTH_REDIRECT_STORAGE_KEY = "pathvani.auth.oauth_redirect";
+export const OAUTH_REDIRECT_COOKIE_NAME = "pathvani_oauth_redirect";
 
 export type AuthSplitVisualVariant = "login" | "register";
 
