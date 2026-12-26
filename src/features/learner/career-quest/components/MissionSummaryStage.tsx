@@ -4,6 +4,7 @@ import {
 	AlertCircleIcon,
 	ArrowLeftIcon,
 	ArrowRightIcon,
+	AwardIcon,
 	CheckCircle2Icon,
 	CheckIcon,
 	ChevronDownIcon,
@@ -12,13 +13,17 @@ import {
 	RefreshCwIcon,
 	ShieldAlertIcon,
 	ShieldCheckIcon,
+	SparklesIcon,
 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
-import type {
-	ChallengeEvaluationDetail,
-	MissionAttempt,
-	MissionSessionResponse,
+import {
+	type ChallengeEvaluationDetail,
+	formatDailyQuestShareCardText,
+	type LearnerSafeMission,
+	type MissionAttempt,
+	type MissionCompletionSummaryResponse,
+	type MissionSessionResponse,
 } from "@/api/contracts/learner/career-quest";
 import AppLink from "@/components/shared/AppLink";
 import { Button } from "@/components/ui/button";
@@ -28,11 +33,15 @@ import {
 	CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { LEARNER_ROUTES } from "@/config/routes";
+import { useDailyQuestShareCard } from "@/features/learner/career-quest/hooks/use-career-quest";
 import { cn } from "@/lib/utils";
 
 interface MissionSummaryStageProps {
+	enrollmentId: string;
 	session: MissionSessionResponse;
+	mission: LearnerSafeMission;
 	attempt: MissionAttempt;
+	completionSummary: MissionCompletionSummaryResponse | null;
 	onRetryChallenge: () => void;
 	isRetrying: boolean;
 }
@@ -59,30 +68,34 @@ function getResultLabel(status: ChallengeEvaluationDetail["resultStatus"]) {
 }
 
 export default function MissionSummaryStage({
+	enrollmentId,
 	session,
+	mission,
 	attempt,
+	completionSummary,
 	onRetryChallenge,
 	isRetrying,
 }: MissionSummaryStageProps) {
 	const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
-	const {
-		mission,
-		checkpointMeta,
-		dailyQuestMeta,
-		nextRecommendedMission,
-		currentStreak,
-	} = session;
+	const isDailyQuest = mission.missionType === "daily_quest";
+	const shareCardQuery = useDailyQuestShareCard(
+		enrollmentId,
+		isDailyQuest &&
+			(attempt.status === "evaluated" || attempt.status === "submitted"),
+	);
 
-	const perChallenge = attempt.aiEvaluation?.perChallenge ?? [];
-	const totalChallenges =
-		perChallenge.length || mission.content.challenges.length;
+	const { checkpointQuota } = session;
+	const nextRecommendedMission =
+		completionSummary?.nextRecommendedMission ?? session.nextRecommendedMission;
+
+	const perChallenge = attempt.evaluation?.perChallenge ?? [];
+	const totalChallenges = perChallenge.length || mission.challenges.length;
 	const correctCount = perChallenge.filter((c) => c.passed).length;
 
 	const isCheckpoint = mission.missionType === "chapter_checkpoint";
-	const isDailyQuest = mission.missionType === "daily_quest";
 	const canRetry =
 		session.canStartOrEdit &&
-		(!checkpointMeta || checkpointMeta.canStartNewAttempt);
+		(!checkpointQuota || checkpointQuota.canAttemptNow);
 
 	const headingTitle = attempt.passed
 		? isCheckpoint
@@ -93,65 +106,85 @@ export default function MissionSummaryStage({
 		: "Attempt saved";
 
 	const masteryLine =
-		attempt.isScoringEligible && attempt.passed
-			? totalChallenges === 2
-				? "Both independent attempts count toward Mastery."
-				: totalChallenges === 1
-					? "Your independent attempt counts toward Mastery."
-					: `All ${totalChallenges} independent attempts count toward Mastery.`
+		attempt.evaluation?.evidenceStatusLabel ??
+		(attempt.isScoringEligible && attempt.passed
+			? "Independent attempt recorded toward Mastery & Readiness Score."
 			: !attempt.isIndependent
 				? "Completed with learning assistance — excluded from Mastery. Try an equivalent independent retry to earn Mastery evidence."
-				: "Saved to history without erasing prior progress. Review missed concepts and try an equivalent independent retry.";
+				: "Saved to history without erasing prior progress. Review missed concepts and try an equivalent independent retry.");
 
 	const toggleRow = (id: string) => {
 		setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
 	};
 
+	const shareSummaryText = shareCardQuery.data
+		? formatDailyQuestShareCardText(shareCardQuery.data)
+		: null;
+
 	const copyShareCard = async () => {
-		if (!dailyQuestMeta?.shareSummaryText) return;
+		if (!shareSummaryText) return;
 		try {
-			await navigator.clipboard.writeText(dailyQuestMeta.shareSummaryText);
+			await navigator.clipboard.writeText(shareSummaryText);
 			toast.success("Answer-free Daily Quest summary copied.");
 		} catch {
 			toast.error("Could not copy automatically. Select the text below.");
 		}
 	};
 
-	const streakCount = Math.max(currentStreak, attempt.passed ? 1 : 0);
+	const streakCount = completionSummary?.sprintSync.currentStreak ?? null;
+	const scorePct = attempt.score !== null ? Math.round(attempt.score) : null;
+	const backHref = mission.skillNodeId
+		? LEARNER_ROUTES.careerQuestSkill(mission.skillNodeId)
+		: LEARNER_ROUTES.careerQuest;
 
 	return (
 		<section
 			aria-labelledby="summary-stage-heading"
 			className="flex flex-col gap-6 border border-border bg-card p-6 sm:p-8"
 		>
-			{/* Outcome Heading matching Reference Image 2 */}
-			<div className="flex items-center gap-3">
-				{attempt.passed ? (
-					<CheckCircle2Icon
-						className="size-7 shrink-0 text-success"
-						aria-hidden="true"
-					/>
-				) : (
-					<AlertCircleIcon
-						className="size-7 shrink-0 text-warning"
-						aria-hidden="true"
-					/>
-				)}
-				<h2
-					id="summary-stage-heading"
-					className="text-2xl font-bold tracking-tight text-foreground sm:text-[1.75rem]"
-				>
-					{headingTitle}
-				</h2>
+			{/* Outcome Heading */}
+			<div className="flex flex-wrap items-center justify-between gap-3">
+				<div className="flex items-center gap-3">
+					{attempt.passed ? (
+						<CheckCircle2Icon
+							className="size-7 shrink-0 text-success"
+							aria-hidden="true"
+						/>
+					) : (
+						<AlertCircleIcon
+							className="size-7 shrink-0 text-warning"
+							aria-hidden="true"
+						/>
+					)}
+					<h2
+						id="summary-stage-heading"
+						className="text-2xl font-bold tracking-tight text-foreground sm:text-[1.75rem]"
+					>
+						{headingTitle}
+					</h2>
+				</div>
+				{attempt.evaluation?.technicalAccuracyLabel ? (
+					<span className="bg-surface px-3 py-1 font-mono text-xs font-medium text-foreground">
+						{attempt.evaluation.technicalAccuracyLabel}
+					</span>
+				) : null}
 			</div>
 
-			{/* 3-Column Tinted Metrics Strip matching Reference Image 2 */}
+			{/* 3-Column Tinted Metrics Strip */}
 			<dl className="grid grid-cols-1 divide-y divide-border bg-surface sm:grid-cols-3 sm:divide-x sm:divide-y-0">
 				<div className="flex flex-col items-center gap-0.5 px-4 py-4 text-center">
 					<dd className="text-2xl font-bold tracking-tight text-foreground tabular-nums">
-						{correctCount} of {totalChallenges}
+						{perChallenge.length > 0
+							? `${correctCount} of ${totalChallenges}`
+							: scorePct !== null
+								? `${scorePct}%`
+								: "—"}
 					</dd>
-					<dt className="text-xs text-muted-foreground">Correct answers</dt>
+					<dt className="text-xs text-muted-foreground">
+						{scorePct !== null
+							? `Correct answers (${scorePct}%)`
+							: "Correct answers"}
+					</dt>
 				</div>
 
 				<div className="flex flex-col items-center gap-0.5 px-4 py-4 text-center">
@@ -163,9 +196,15 @@ export default function MissionSummaryStage({
 
 				<div className="flex flex-col items-center gap-0.5 px-4 py-4 text-center">
 					<dd className="text-2xl font-bold tracking-tight text-foreground tabular-nums">
-						{streakCount} {streakCount === 1 ? "day" : "days"}
+						{streakCount !== null
+							? `${streakCount} ${streakCount === 1 ? "day" : "days"}`
+							: attempt.isIndependent
+								? "Independent"
+								: "Assisted"}
 					</dd>
-					<dt className="text-xs text-muted-foreground">Practice streak</dt>
+					<dt className="text-xs text-muted-foreground">
+						{streakCount !== null ? "Practice streak" : "Attempt mode"}
+					</dt>
 				</div>
 			</dl>
 
@@ -173,7 +212,80 @@ export default function MissionSummaryStage({
 				<p className="text-xs text-muted-foreground">{attempt.xpCapNote}</p>
 			) : null}
 
-			{/* Expandable Challenge Results Accordion matching Reference Image 2 */}
+			{/* Live Server Mastery / Readiness / Achievement Deltas */}
+			{completionSummary ? (
+				<div className="grid gap-3 sm:grid-cols-2">
+					{completionSummary.scoring.recordedToScoreLedger ? (
+						<div className="border border-border bg-surface px-4 py-3 text-xs/relaxed">
+							<p className="font-mono text-[11px] font-semibold text-primary uppercase">
+								Score Ledger updated
+							</p>
+							<p className="mt-1 text-foreground">
+								{completionSummary.scoring.masteryDelta.skillName &&
+								completionSummary.scoring.masteryDelta.after !== null
+									? `${completionSummary.scoring.masteryDelta.skillName} Mastery: ${Math.round(completionSummary.scoring.masteryDelta.before ?? 0)}% → ${Math.round(completionSummary.scoring.masteryDelta.after)}%`
+									: `Overall Mastery: ${Math.round(completionSummary.scoring.masteryDelta.overallBefore)}% → ${Math.round(completionSummary.scoring.masteryDelta.overallAfter)}%`}
+							</p>
+							<p className="mt-0.5 font-mono text-muted-foreground">
+								Pre-Mentor:{" "}
+								{completionSummary.scoring.readinessDelta.preMentorBefore.toFixed(
+									1,
+								)}{" "}
+								→{" "}
+								{completionSummary.scoring.readinessDelta.preMentorAfter.toFixed(
+									1,
+								)}
+								{completionSummary.scoring.freshnessRestored
+									? " · Freshness restored"
+									: ""}
+							</p>
+						</div>
+					) : null}
+
+					{completionSummary.achievements.newlyEarned.length > 0 ? (
+						<div className="border border-primary/35 bg-surface px-4 py-3 text-xs/relaxed">
+							<p className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold text-primary uppercase">
+								<AwardIcon className="size-3.5" aria-hidden="true" />
+								New achievement unlocked
+							</p>
+							<ul className="mt-1 flex flex-col gap-0.5 text-foreground">
+								{completionSummary.achievements.newlyEarned.map((ach) => (
+									<li key={ach.code} className="font-medium">
+										{ach.title}
+									</li>
+								))}
+							</ul>
+						</div>
+					) : null}
+				</div>
+			) : null}
+
+			{completionSummary && completionSummary.reviewUpdates.length > 0 ? (
+				<div className="border-l-2 border-primary bg-surface px-4 py-3 text-xs/relaxed text-muted-foreground">
+					<p className="font-semibold text-foreground">
+						Targeted Review schedule updated
+					</p>
+					<ul className="mt-1 flex flex-col gap-0.5">
+						{completionSummary.reviewUpdates.map((upd) => (
+							<li key={upd.reviewItemId}>
+								<span className="font-medium text-foreground">
+									{upd.conceptName}
+								</span>{" "}
+								—{" "}
+								{upd.action === "mastered"
+									? "Mastered in spaced repetition"
+									: upd.action === "advanced"
+										? `Interval advanced to ${upd.intervalDays}d (next ${upd.nextReviewDate})`
+										: upd.action === "retained_assisted"
+											? "Saved in history (assisted attempt does not advance interval)"
+											: `Scheduled for review on ${upd.nextReviewDate}`}
+							</li>
+						))}
+					</ul>
+				</div>
+			) : null}
+
+			{/* Expandable Challenge Results Accordion */}
 			{perChallenge.length > 0 ? (
 				<div className="flex flex-col gap-3">
 					<h3 className="text-base font-bold text-foreground">
@@ -250,7 +362,7 @@ export default function MissionSummaryStage({
 													{ch.prompt}
 												</p>
 												<span className="font-mono text-muted-foreground tabular-nums">
-													{ch.score}/{ch.maxPoints} pts
+													{Math.round(ch.score)}/{Math.round(ch.maxPoints)} pts
 												</span>
 											</div>
 											{ch.userAnswerDisplay ? (
@@ -278,7 +390,7 @@ export default function MissionSummaryStage({
 				</div>
 			) : null}
 
-			{/* Mastery Eligibility Line matching Reference Image 2 */}
+			{/* Mastery Eligibility Line */}
 			<div className="flex items-start gap-2.5 text-sm text-foreground">
 				{attempt.isScoringEligible && attempt.passed ? (
 					<ShieldCheckIcon
@@ -295,32 +407,35 @@ export default function MissionSummaryStage({
 			</div>
 
 			{/* Checkpoint weekly attempts note */}
-			{isCheckpoint && checkpointMeta ? (
+			{isCheckpoint && checkpointQuota ? (
 				<div className="border-l-2 border-primary bg-surface px-4 py-3 text-xs/relaxed text-muted-foreground">
 					<strong className="font-semibold text-foreground">
 						Weekly checkpoint attempts:{" "}
 						<span className="font-mono">
-							{checkpointMeta.attemptsUsedThisWeek}/
-							{checkpointMeta.maxAttemptsPerWeek}
+							{checkpointQuota.attemptsUsedThisWeek}/
+							{checkpointQuota.maxAttemptsPerWeek}
 						</span>
 						.
 					</strong>{" "}
-					{checkpointMeta.canStartNewAttempt
+					{checkpointQuota.canAttemptNow
 						? "Equivalent independent retries stay available if you want to improve your Mastery score."
-						: "Weekly attempt limit reached. Review chapter missions and try again next week."}
+						: (checkpointQuota.blockedReason ??
+							"Weekly attempt limit reached. Review chapter missions and try again next week.")}
 				</div>
 			) : null}
 
 			{/* Daily Quest answer-free shareable card */}
-			{isDailyQuest && dailyQuestMeta?.shareSummaryText ? (
+			{isDailyQuest && shareSummaryText ? (
 				<div className="flex flex-col gap-3 border border-border bg-surface p-4">
 					<div className="flex flex-wrap items-center justify-between gap-2">
 						<div>
-							<p className="font-mono text-xs font-semibold tracking-[0.1em] text-primary uppercase">
+							<p className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold tracking-[0.1em] text-primary uppercase">
+								<SparklesIcon className="size-3.5" aria-hidden="true" />
 								Answer-free result card
 							</p>
 							<p className="text-xs text-muted-foreground">
-								Share your Daily Quest completion without revealing answers.
+								Share your Daily Quest completion without revealing questions or
+								answers.
 							</p>
 						</div>
 						<Button
@@ -336,12 +451,12 @@ export default function MissionSummaryStage({
 						</Button>
 					</div>
 					<p className="border border-border bg-background px-3 py-2 font-mono text-xs text-foreground">
-						{dailyQuestMeta.shareSummaryText}
+						{shareSummaryText}
 					</p>
 				</div>
 			) : null}
 
-			{/* Up Next Tinted Strip matching Reference Image 2 */}
+			{/* Up Next Tinted Strip */}
 			{nextRecommendedMission ? (
 				<div className="flex flex-wrap items-center gap-x-3 gap-y-1 bg-surface px-4 py-3 text-sm">
 					<span className="font-semibold text-primary">Up next</span>
@@ -356,11 +471,11 @@ export default function MissionSummaryStage({
 				</div>
 			) : null}
 
-			{/* Card Footer matching Reference Image 2 */}
+			{/* Card Footer */}
 			<div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-5">
 				<div className="flex flex-wrap items-center gap-4">
 					<AppLink
-						href={LEARNER_ROUTES.careerQuestSkill(mission.skillId)}
+						href={backHref}
 						className="inline-flex items-center gap-1.5 text-sm font-medium text-primary underline-offset-4 hover:underline"
 					>
 						<ArrowLeftIcon className="size-4" aria-hidden="true" />

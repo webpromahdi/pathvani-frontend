@@ -13,9 +13,9 @@ const apiBaseUrl = normalizeBaseUrl(process.env.NEXT_PUBLIC_API_URL);
 
 /**
  * Runtime environment configuration shared safely across client and server code.
- * - Integrated modules (Auth, Tracks, Pricing, Enrollment, Profile, CV, Diagnostics,
- *   Subscription/Payments, Batches, and Sprint) always use the real backend at `apiBaseUrl`.
- * - `apiMode` defaults to `"http"` and only gates deferred Career Quest & Scoring mock clients.
+ * All implemented Pathvani modules (Auth, Tracks, Pricing, Enrollment, Profile, CV,
+ * Diagnostics, Subscription/Payments, Batches, Sprint, Career Quest, Skill Map,
+ * Readiness, Score Ledger, and Achievements) run against the live backend at `apiBaseUrl`.
  */
 export const env = {
 	apiMode,

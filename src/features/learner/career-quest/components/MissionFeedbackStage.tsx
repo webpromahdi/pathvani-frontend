@@ -20,6 +20,8 @@ import { cn } from "@/lib/utils";
 interface MissionFeedbackStageProps {
 	attempt: MissionAttempt;
 	detail: ChallengeEvaluationDetail;
+	eligibilityReason?: string | null;
+	recommendedNextAction?: string | null;
 	challengeIndex: number;
 	totalChallenges: number;
 	hasNextChallenge: boolean;
@@ -34,6 +36,8 @@ interface MissionFeedbackStageProps {
 export default function MissionFeedbackStage({
 	attempt,
 	detail,
+	eligibilityReason,
+	recommendedNextAction,
 	challengeIndex,
 	totalChallenges,
 	hasNextChallenge,
@@ -70,7 +74,7 @@ export default function MissionFeedbackStage({
 		? detail.userAnswerDisplay.length > 64
 			? `${detail.userAnswerDisplay.slice(0, 64).trim()}…`
 			: detail.userAnswerDisplay
-		: `${detail.score}/${detail.maxPoints} pts`;
+		: `${Math.round(detail.score)}/${Math.round(detail.maxPoints)} pts`;
 
 	const promptRecap = detail.scenario
 		? `${detail.scenario} ${detail.prompt}`
@@ -78,6 +82,8 @@ export default function MissionFeedbackStage({
 
 	const tipText =
 		detail.takeawayTip ??
+		recommendedNextAction ??
+		detail.recommendedAction ??
 		(isCorrect
 			? "Carry this principle forward — you can revisit Discover anytime from the mission stepper."
 			: detail.missingOrIncorrect[0]
@@ -85,16 +91,15 @@ export default function MissionFeedbackStage({
 				: "Review the concept explanation and try an equivalent independent retry.");
 
 	const showDetailLists =
-		!isCorrect &&
-		(detail.correctlyExplained.length > 0 ||
-			detail.missingOrIncorrect.length > 0);
+		detail.correctlyExplained.length > 0 ||
+		detail.missingOrIncorrect.length > 0;
 
 	return (
 		<section
 			aria-labelledby="feedback-stage-heading"
 			className="flex flex-col gap-5 border border-border bg-card p-6 sm:p-8"
 		>
-			{/* Top Meta Bar matching Reference Image 3 */}
+			{/* Top Meta Bar */}
 			<div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
 				<span className="font-mono text-xs font-semibold tracking-[0.12em] text-primary uppercase">
 					Challenge {challengeIndex + 1} of {totalChallenges}
@@ -161,7 +166,7 @@ export default function MissionFeedbackStage({
 				{promptRecap}
 			</p>
 
-			{/* Tinted Explanation Panel matching Reference Image 3 */}
+			{/* Tinted Explanation Panel */}
 			<div className="flex flex-col gap-2.5 bg-surface px-5 py-4">
 				<p className="text-xs font-bold text-primary">{explanationHeading}</p>
 
@@ -226,7 +231,11 @@ export default function MissionFeedbackStage({
 				<p>{tipText}</p>
 			</div>
 
-			{!isIndependent ? (
+			{eligibilityReason ? (
+				<p className="text-xs/relaxed text-muted-foreground">
+					{eligibilityReason}
+				</p>
+			) : !isIndependent ? (
 				<p className="text-xs/relaxed text-muted-foreground">
 					Because learning assistance was used in this attempt, feedback is
 					saved without updating Mastery. You can launch an equivalent
@@ -234,7 +243,7 @@ export default function MissionFeedbackStage({
 				</p>
 			) : null}
 
-			{/* Card Footer matching Reference Image 3 */}
+			{/* Card Footer */}
 			<div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-5">
 				<div className="flex flex-wrap items-center gap-4">
 					{hasDiscover ? (

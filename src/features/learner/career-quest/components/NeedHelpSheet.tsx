@@ -6,18 +6,22 @@ import {
 	CheckCircle2Icon,
 	HelpCircleIcon,
 	LightbulbIcon,
+	Loader2Icon,
 	LockIcon,
 	RefreshCwIcon,
 	SaveIcon,
 	SparklesIcon,
 } from "lucide-react";
 import { useState } from "react";
+import { toast } from "sonner";
 import type {
 	AssistanceActionType,
-	Challenge,
+	CheckSimplerPracticeResponse,
+	LearnerSafeChallenge,
+	LearnerSafeMission,
 	MissionAttempt,
-	QuestMission,
 } from "@/api/contracts/learner/career-quest";
+import { getErrorMessage } from "@/api/errors";
 import { Button } from "@/components/ui/button";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
@@ -28,12 +32,14 @@ import {
 	SheetTitle,
 	SheetTrigger,
 } from "@/components/ui/sheet";
+import { useCheckSimplerPractice } from "@/features/learner/career-quest/hooks/use-career-quest";
 import { cn } from "@/lib/utils";
 
 interface NeedHelpSheetProps {
-	mission: QuestMission;
+	enrollmentId: string;
+	mission: LearnerSafeMission;
 	attempt: MissionAttempt | null;
-	currentChallenge: Challenge | null;
+	currentChallenge: LearnerSafeChallenge | null;
 	canUseActions: boolean;
 	isRecording: boolean;
 	onAssistance: (
@@ -46,10 +52,10 @@ interface NeedHelpSheetProps {
 
 /**
  * Persistent contextual "Need help?" drawer available throughout the Mission Player (Doc §4.7).
- * Supports Back to Discover, Hint, Guided Review, Worked Example, Simpler Practice,
- * Equivalent Independent Retry, and Save & Exit while enforcing checkpoint rules.
+ * Server-authoritative assistance tracking: never exposes or checks answer keys on the client.
  */
 export default function NeedHelpSheet({
+	enrollmentId,
 	mission,
 	attempt,
 	currentChallenge,
@@ -60,26 +66,79 @@ export default function NeedHelpSheet({
 	onSaveAndExit,
 }: NeedHelpSheetProps) {
 	const [open, setOpen] = useState(false);
-	const [simplerOpen, setSimplerOpen] = useState(false);
-	const [simplerChoice, setSimplerChoice] = useState<string | undefined>(
-		undefined,
-	);
-	const [simplerChecked, setSimplerChecked] = useState(false);
+	const [simplerState, setSimplerState] = useState<{
+		challengeId: string | null;
+		open: boolean;
+		choice: string | undefined;
+		result: CheckSimplerPracticeResponse | null;
+	}>({
+		challengeId: null,
+		open: false,
+		choice: undefined,
+		result: null,
+	});
+	const checkSimplerPractice = useCheckSimplerPractice();
+
+	const challengeId = currentChallenge?.id ?? null;
+	const isCurrentSimpler = simplerState.challengeId === challengeId;
+	const simplerOpen = isCurrentSimpler && simplerState.open;
+	const simplerChoice = isCurrentSimpler ? simplerState.choice : undefined;
+	const simplerResult = isCurrentSimpler ? simplerState.result : null;
 
 	const isCheckpointRestricted = mission.restrictsAssistanceDuringAttempt;
-	const hasDiscover = Boolean(mission.content.discoverStage);
-	const isEvaluated = attempt?.status === "evaluated";
-	const hintAvailable = Boolean(currentChallenge?.hint);
-	const workedExampleAvailable = Boolean(currentChallenge?.workedExample);
-	const simplerPractice = currentChallenge?.simplerPractice ?? null;
+	const hasDiscover = Boolean(mission.discoverStage);
+	const isEvaluated =
+		attempt?.status === "evaluated" || attempt?.status === "submitted";
+	const hintAvailable = Boolean(currentChallenge?.hasHint);
+	const workedExampleAvailable = Boolean(currentChallenge?.hasWorkedExample);
+	const simplerAvailable = Boolean(currentChallenge?.hasSimplerPractice);
+	const revealedSimplerPractice =
+		currentChallenge?.revealedSimplerPractice ?? null;
 	const isAssisted = attempt ? !attempt.isIndependent : false;
 
 	const triggerAndClose = (
 		type: AssistanceActionType,
-		challengeId?: string | null,
+		targetChallengeId?: string | null,
 	) => {
-		onAssistance(type, challengeId);
+		onAssistance(type, targetChallengeId);
 		setOpen(false);
+	};
+
+	const handleToggleSimplerPractice = () => {
+		const nextOpen = !simplerOpen;
+		setSimplerState({
+			challengeId,
+			open: nextOpen,
+			choice: nextOpen ? simplerChoice : undefined,
+			result: nextOpen ? simplerResult : null,
+		});
+		if (nextOpen && !revealedSimplerPractice && currentChallenge) {
+			onAssistance("simpler_practice", currentChallenge.id);
+		}
+	};
+
+	const handleCheckSimplerPractice = () => {
+		if (!attempt || !currentChallenge || !simplerChoice) return;
+		const targetChallengeId = currentChallenge.id;
+		checkSimplerPractice.mutate(
+			{
+				enrollmentId,
+				attemptId: attempt.id,
+				input: {
+					challengeId: targetChallengeId,
+					selectedOptionId: simplerChoice,
+				},
+			},
+			{
+				onSuccess: (res) =>
+					setSimplerState((prev) =>
+						prev.challengeId === targetChallengeId
+							? { ...prev, result: res }
+							: prev,
+					),
+				onError: (err) => toast.error(getErrorMessage(err)),
+			},
+		);
 	};
 
 	return (
@@ -161,8 +220,10 @@ export default function NeedHelpSheet({
 									type="button"
 									variant="outline"
 									size="sm"
-									disabled={isRecording}
-									onClick={() => triggerAndClose("back_to_discover")}
+									disabled={isRecording || isCheckpointRestricted}
+									onClick={() =>
+										triggerAndClose("back_to_discover", currentChallenge?.id)
+									}
 								>
 									Open
 								</Button>
@@ -296,7 +357,7 @@ export default function NeedHelpSheet({
 							</Button>
 						</div>
 
-						{simplerPractice ? (
+						{simplerAvailable ? (
 							<div className="flex flex-col gap-3 py-4">
 								<div className="flex items-start justify-between gap-4">
 									<div className="flex items-start gap-3">
@@ -309,8 +370,8 @@ export default function NeedHelpSheet({
 												Simpler practice
 											</p>
 											<p className="text-xs/relaxed text-muted-foreground">
-												Warm up with a prerequisite check before returning to
-												the main challenge.
+												Warm up with a prerequisite check verified by the server
+												before returning to the main challenge.
 											</p>
 										</div>
 									</div>
@@ -324,77 +385,101 @@ export default function NeedHelpSheet({
 											isCheckpointRestricted ||
 											isRecording
 										}
-										onClick={() => {
-											setSimplerOpen((v) => !v);
-											if (!simplerOpen) {
-												onAssistance(
-													"simpler_practice",
-													currentChallenge?.id ?? null,
-												);
-											}
-										}}
+										onClick={handleToggleSimplerPractice}
 									>
 										{simplerOpen ? "Hide" : "Try"}
 									</Button>
 								</div>
 
 								{simplerOpen ? (
-									<div className="flex flex-col gap-3 border border-border bg-surface p-4">
-										<p className="text-sm font-medium text-foreground">
-											{simplerPractice.prompt}
-										</p>
-										<RadioGroup
-											value={simplerChoice ?? ""}
-											onValueChange={(val) => {
-												setSimplerChoice(val);
-												setSimplerChecked(false);
-											}}
-											className="flex flex-col gap-2"
-										>
-											{simplerPractice.options.map((opt) => {
-												const active = simplerChoice === opt.id;
-												const optId = `simpler-${currentChallenge?.id ?? "q"}-${opt.id}`;
-												return (
-													<label
-														key={opt.id}
-														htmlFor={optId}
+									revealedSimplerPractice ? (
+										<div className="flex flex-col gap-3 border border-border bg-surface p-4">
+											<p className="text-sm font-medium text-foreground">
+												{revealedSimplerPractice.prompt}
+											</p>
+											<RadioGroup
+												value={simplerChoice ?? ""}
+												onValueChange={(val) => {
+													setSimplerState({
+														challengeId,
+														open: true,
+														choice: val,
+														result: null,
+													});
+												}}
+												className="flex flex-col gap-2"
+											>
+												{revealedSimplerPractice.options.map((opt) => {
+													const active = simplerChoice === opt.id;
+													const optId = `simpler-${currentChallenge?.id ?? "q"}-${opt.id}`;
+													return (
+														<label
+															key={opt.id}
+															htmlFor={optId}
+															className={cn(
+																"flex cursor-pointer items-center gap-2.5 border px-3 py-2 text-left text-xs transition-colors",
+																active
+																	? "border-primary bg-secondary font-medium text-foreground"
+																	: "border-border bg-background text-foreground hover:border-primary/40",
+															)}
+														>
+															<RadioGroupItem
+																id={optId}
+																value={opt.id}
+																className="shrink-0"
+															/>
+															<span>{opt.label}</span>
+														</label>
+													);
+												})}
+											</RadioGroup>
+											<Button
+												type="button"
+												size="sm"
+												className="w-fit"
+												disabled={
+													!simplerChoice || checkSimplerPractice.isPending
+												}
+												onClick={handleCheckSimplerPractice}
+											>
+												{checkSimplerPractice.isPending ? (
+													<>
+														<Loader2Icon
+															className="size-3.5 animate-spin"
+															data-icon="inline-start"
+															aria-hidden="true"
+														/>
+														Checking…
+													</>
+												) : (
+													"Check answer"
+												)}
+											</Button>
+											{simplerResult ? (
+												<p className="border-t border-border pt-2.5 text-xs/relaxed text-foreground">
+													<strong
 														className={cn(
-															"flex cursor-pointer items-center gap-2.5 border px-3 py-2 text-left text-xs transition-colors",
-															active
-																? "border-primary bg-secondary font-medium text-foreground"
-																: "border-border bg-background text-foreground hover:border-primary/40",
+															"font-semibold",
+															simplerResult.isCorrect
+																? "text-success"
+																: "text-highlight-strong",
 														)}
 													>
-														<RadioGroupItem
-															id={optId}
-															value={opt.id}
-															className="shrink-0"
-														/>
-														<span>{opt.label}</span>
-													</label>
-												);
-											})}
-										</RadioGroup>
-										<Button
-											type="button"
-											size="sm"
-											className="w-fit"
-											disabled={!simplerChoice}
-											onClick={() => setSimplerChecked(true)}
-										>
-											Check answer
-										</Button>
-										{simplerChecked ? (
-											<p className="border-t border-border pt-2.5 text-xs/relaxed text-foreground">
-												<strong className="font-semibold">
-													{simplerChoice === simplerPractice.correctOptionId
-														? "Correct:"
-														: "Note:"}
-												</strong>{" "}
-												{simplerPractice.explanation}
-											</p>
-										) : null}
-									</div>
+														{simplerResult.isCorrect ? "Correct:" : "Note:"}
+													</strong>{" "}
+													{simplerResult.explanation}
+												</p>
+											) : null}
+										</div>
+									) : (
+										<div className="flex items-center gap-2 border border-border bg-surface p-4 text-xs text-muted-foreground">
+											<Loader2Icon
+												className="size-3.5 animate-spin text-primary"
+												aria-hidden="true"
+											/>
+											Loading simpler practice warm-up…
+										</div>
+									)
 								) : null}
 							</div>
 						) : null}

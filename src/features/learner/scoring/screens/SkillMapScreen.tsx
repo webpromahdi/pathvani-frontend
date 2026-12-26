@@ -8,8 +8,9 @@ import {
 	SnowflakeIcon,
 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import type { SkillProficiencyStatus } from "@/api/contracts/learner/scoring";
+import { getErrorMessage } from "@/api/errors";
 import AppLink from "@/components/shared/AppLink";
 import Eyebrow from "@/components/shared/Eyebrow";
 import { ErrorState, LoadingState } from "@/components/shared/QueryState";
@@ -25,6 +26,7 @@ import {
 import { LEARNER_ROUTES } from "@/config/routes";
 import { ExpiredPassBanner } from "@/features/learner/career-quest/components/QuestAccessGate";
 import {
+	freshnessStatusLabels,
 	skillStatusLabels,
 	skillStatusStyles,
 } from "@/features/learner/career-quest/lib/quest-labels";
@@ -51,12 +53,8 @@ export default function SkillMapScreen() {
 
 	const journey = useLearnerJourney();
 	const enrollment = journey.data?.enrollment ?? null;
-	const hasEnrollment = Boolean(enrollment);
-	const mapQuery = useSkillMap(hasEnrollment, {
-		enrollment,
-		stage: journey.data?.stage ?? null,
-		careerTrackTitle: journey.data?.careerTrack?.title ?? null,
-	});
+	const enrollmentId = enrollment?.id ?? journey.data?.enrollmentId ?? null;
+	const hasEnrollment = Boolean(enrollmentId);
 
 	const [selectedSkillId, setSelectedSkillId] = useState<string | null>(
 		initialSkillParam,
@@ -64,12 +62,11 @@ export default function SkillMapScreen() {
 	const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
 	const [viewMode, setViewMode] = useState<"map" | "list">("map");
 
-	const skills = mapQuery.data?.skills ?? [];
-
-	const filteredSkills = useMemo(() => {
-		if (statusFilter === "all") return skills;
-		return skills.filter((s) => s.status === statusFilter);
-	}, [skills, statusFilter]);
+	const mapQuery = useSkillMap(
+		enrollmentId,
+		{ status: statusFilter },
+		hasEnrollment,
+	);
 
 	if (journey.isPending || (hasEnrollment && mapQuery.isPending)) {
 		return <LoadingState label="Loading Skill Map" />;
@@ -77,6 +74,9 @@ export default function SkillMapScreen() {
 	if (journey.isError || mapQuery.isError) {
 		return (
 			<ErrorState
+				description={getErrorMessage(
+					journey.isError ? journey.error : mapQuery.error,
+				)}
 				onRetry={() =>
 					journey.isError ? journey.refetch() : mapQuery.refetch()
 				}
@@ -84,7 +84,7 @@ export default function SkillMapScreen() {
 		);
 	}
 
-	if (!enrollment) {
+	if (!enrollment || !enrollmentId) {
 		return (
 			<div className="mx-auto flex max-w-xl flex-col gap-5 border border-border bg-card p-6 sm:p-8">
 				<div className="flex items-start gap-3">
@@ -115,15 +115,15 @@ export default function SkillMapScreen() {
 	const data = mapQuery.data;
 	if (!data) return null;
 
+	const visibleSkills = data.skills;
+
 	// Default selection: explicit click -> query param -> first developing/weak skill -> first skill
 	const activeSkill =
-		filteredSkills.find((s) => s.skillNodeId === selectedSkillId) ??
-		data.skills.find((s) => s.skillNodeId === selectedSkillId) ??
-		filteredSkills.find(
+		visibleSkills.find((s) => s.skillNodeId === selectedSkillId) ??
+		visibleSkills.find(
 			(s) => s.status === "developing" || s.status === "needs_improvement",
 		) ??
-		filteredSkills[0] ??
-		data.skills[0] ??
+		visibleSkills[0] ??
 		null;
 
 	const isFree = data.accessState.accessTier === "free";
@@ -144,7 +144,10 @@ export default function SkillMapScreen() {
 			</header>
 
 			{isExpired ? (
-				<ExpiredPassBanner contextNote="Your assessed Skill Map stays preserved and skill freshness decay is suspended while your pass is expired." />
+				<ExpiredPassBanner
+					passExpiresAt={data.accessState.passExpiresAt}
+					contextNote="Your assessed Skill Map stays preserved and skill freshness decay is suspended while your pass is expired."
+				/>
 			) : null}
 
 			{isFree ? (
@@ -203,37 +206,40 @@ export default function SkillMapScreen() {
 					</div>
 
 					{/* Canvas or List Body */}
-					{filteredSkills.length === 0 ? (
+					{visibleSkills.length === 0 ? (
 						<div className="flex flex-col items-center gap-3 px-6 py-14 text-center">
 							<p className="text-sm font-semibold text-foreground">
-								No skills match &ldquo;
-								{STATUS_FILTER_OPTIONS.find((o) => o.value === statusFilter)
-									?.label ?? statusFilter}
-								&rdquo;
+								{statusFilter === "all"
+									? "No skills available for this Career Track yet"
+									: `No skills match “${STATUS_FILTER_OPTIONS.find((o) => o.value === statusFilter)?.label ?? statusFilter}”`}
 							</p>
-							<p className="text-xs text-muted-foreground">
-								Reset the status filter to explore your full{" "}
-								{data.careerTrackName} skill hierarchy.
-							</p>
-							<Button
-								type="button"
-								variant="outline"
-								size="sm"
-								onClick={() => setStatusFilter("all")}
-							>
-								Show all statuses
-							</Button>
+							{statusFilter !== "all" ? (
+								<>
+									<p className="text-xs text-muted-foreground">
+										Reset the status filter to explore your full{" "}
+										{data.careerTrackName} skill hierarchy.
+									</p>
+									<Button
+										type="button"
+										variant="outline"
+										size="sm"
+										onClick={() => setStatusFilter("all")}
+									>
+										Show all statuses
+									</Button>
+								</>
+							) : null}
 						</div>
 					) : viewMode === "map" ? (
 						<SkillMapCanvas
 							trackName={data.careerTrackName}
-							skills={filteredSkills}
+							skills={visibleSkills}
 							selectedSkillId={activeSkill?.skillNodeId ?? ""}
 							onSelectSkill={setSelectedSkillId}
 						/>
 					) : (
 						<ul className="divide-y divide-border">
-							{filteredSkills.map((skill) => {
+							{visibleSkills.map((skill) => {
 								const isSelected =
 									skill.skillNodeId === activeSkill?.skillNodeId;
 								const style = skillStatusStyles[skill.status];
@@ -292,7 +298,8 @@ export default function SkillMapScreen() {
 												) : null}
 												{!isUnassessed ? (
 													<span className="font-mono tabular-nums">
-														Freshness {Math.round(skill.freshnessFactor * 100)}%
+														{freshnessStatusLabels[skill.freshnessStatus]} (
+														{Math.round(skill.freshnessFactor * 100)}%)
 													</span>
 												) : null}
 											</div>
@@ -345,6 +352,7 @@ export default function SkillMapScreen() {
 				{/* Right Panel: Selected Skill Inspector */}
 				{activeSkill ? (
 					<SkillMapInspector
+						enrollmentId={enrollmentId}
 						skill={activeSkill}
 						isFree={isFree}
 						isExpired={isExpired}

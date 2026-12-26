@@ -34,8 +34,10 @@ const categoryLabels: Record<Achievement["category"], string> = {
 
 export default function AchievementsView() {
 	const journey = useLearnerJourney();
-	const hasEnrollment = Boolean(journey.data?.enrollment);
-	const achQuery = useAchievementsAndRoad(hasEnrollment);
+	const enrollmentId =
+		journey.data?.enrollment?.id ?? journey.data?.enrollmentId ?? null;
+	const hasEnrollment = Boolean(enrollmentId);
+	const achQuery = useAchievementsAndRoad(enrollmentId, hasEnrollment);
 
 	if (journey.isPending || (hasEnrollment && achQuery.isPending)) {
 		return <LoadingState label="Loading Achievements & Career Road" />;
@@ -191,9 +193,9 @@ export default function AchievementsView() {
 							className="mt-0.5 size-3.5 shrink-0 text-primary"
 							aria-hidden="true"
 						/>
-						XP-based Career Road titles reflect preparation engagement only—not
-						verified professional seniority. Repeatable missions are capped at{" "}
-						10 XP per repeat and {data.dailyXpCap} XP per day.
+						{data.separationNote} Repeatable missions are capped at{" "}
+						{data.maxXpPerMissionRepeat} XP per repeat and {data.dailyXpCap} XP
+						per day.
 					</p>
 				</section>
 
@@ -283,9 +285,12 @@ export default function AchievementsView() {
 					<p className="border-t pt-4 text-xs/relaxed text-muted-foreground">
 						Rest days and approved pauses protect your streak without requiring
 						study activity. Your separate rolling{" "}
-						<strong className="font-medium text-foreground">
-							Consistency score ({Math.round(data.streak.consistencyScore)}%)
-						</strong>{" "}
+						<AppLink
+							href={LEARNER_ROUTES.readiness}
+							className="font-medium text-primary underline-offset-4 hover:underline"
+						>
+							Consistency score
+						</AppLink>{" "}
 						is tracked in Readiness Score.
 					</p>
 				</section>
@@ -418,10 +423,7 @@ export default function AchievementsView() {
 									</div>
 								</div>
 								<span className="pl-12 font-mono text-xs text-muted-foreground sm:pl-0">
-									{ach.progressTarget !== undefined &&
-									ach.progressCurrent !== undefined
-										? `${Math.min(ach.progressCurrent, ach.progressTarget)} / ${ach.progressTarget}`
-										: ach.requirementText}
+									{ach.passportEligible ? "Passport-eligible" : "In progress"}
 								</span>
 							</li>
 						))}

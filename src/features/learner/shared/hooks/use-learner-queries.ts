@@ -132,26 +132,259 @@ export const learnerKeys = {
 		enrollmentId
 			? (["learner", learnerId, "pauses", enrollmentId, "extended"] as const)
 			: (["learner", learnerId, "pauses", "extended"] as const),
-	careerQuestOverview: (learnerId: string) =>
-		["learner", learnerId, "career-quest", "overview"] as const,
-	careerQuestSkill: (learnerId: string, skillId: string) =>
-		["learner", learnerId, "career-quest", "skill", skillId] as const,
-	careerQuestChapter: (learnerId: string, chapterId: string) =>
-		["learner", learnerId, "career-quest", "chapter", chapterId] as const,
-	careerQuestMission: (learnerId: string, missionId: string) =>
-		["learner", learnerId, "career-quest", "mission", missionId] as const,
-	careerQuestReview: (learnerId: string) =>
-		["learner", learnerId, "career-quest", "review"] as const,
-	dailyQuest: (learnerId: string) =>
-		["learner", learnerId, "career-quest", "daily"] as const,
-	skillMap: (learnerId: string) =>
-		["learner", learnerId, "scoring", "skill-map"] as const,
-	readiness: (learnerId: string, historyLimit = 30) =>
-		["learner", learnerId, "scoring", "readiness", historyLimit] as const,
-	scoreLedger: (learnerId: string, filters?: object) =>
-		["learner", learnerId, "scoring", "ledger", filters ?? {}] as const,
-	achievements: (learnerId: string) =>
-		["learner", learnerId, "scoring", "achievements"] as const,
+	careerQuestOverview: (learnerId: string, enrollmentId?: string | null) =>
+		enrollmentId
+			? ([
+					"learner",
+					learnerId,
+					"career-quest",
+					enrollmentId,
+					"overview",
+				] as const)
+			: (["learner", learnerId, "career-quest", "overview"] as const),
+	careerQuestMissions: (
+		learnerId: string,
+		enrollmentId?: string | null,
+		filters?: object,
+	) =>
+		enrollmentId
+			? ([
+					"learner",
+					learnerId,
+					"career-quest",
+					enrollmentId,
+					"missions",
+					filters ?? {},
+				] as const)
+			: ([
+					"learner",
+					learnerId,
+					"career-quest",
+					"missions",
+					filters ?? {},
+				] as const),
+	careerQuestSkill: (
+		learnerId: string,
+		enrollmentId: string | null | undefined,
+		skillRef: string,
+	) =>
+		enrollmentId
+			? ([
+					"learner",
+					learnerId,
+					"career-quest",
+					enrollmentId,
+					"skill",
+					skillRef,
+				] as const)
+			: (["learner", learnerId, "career-quest", "skill", skillRef] as const),
+	careerQuestSkillHistory: (
+		learnerId: string,
+		enrollmentId: string | null | undefined,
+		skillRef: string,
+		filters?: object,
+	) =>
+		enrollmentId
+			? ([
+					"learner",
+					learnerId,
+					"career-quest",
+					enrollmentId,
+					"skill-history",
+					skillRef,
+					filters ?? {},
+				] as const)
+			: ([
+					"learner",
+					learnerId,
+					"career-quest",
+					"skill-history",
+					skillRef,
+					filters ?? {},
+				] as const),
+	careerQuestChapter: (
+		learnerId: string,
+		enrollmentId: string | null | undefined,
+		chapterId: string,
+	) =>
+		enrollmentId
+			? ([
+					"learner",
+					learnerId,
+					"career-quest",
+					enrollmentId,
+					"chapter",
+					chapterId,
+				] as const)
+			: (["learner", learnerId, "career-quest", "chapter", chapterId] as const),
+	careerQuestMission: (
+		learnerId: string,
+		enrollmentId: string | null | undefined,
+		missionId: string,
+	) =>
+		enrollmentId
+			? ([
+					"learner",
+					learnerId,
+					"career-quest",
+					enrollmentId,
+					"mission",
+					missionId,
+				] as const)
+			: (["learner", learnerId, "career-quest", "mission", missionId] as const),
+	careerQuestAttempt: (
+		learnerId: string,
+		enrollmentId: string | null | undefined,
+		attemptId: string,
+	) =>
+		enrollmentId
+			? ([
+					"learner",
+					learnerId,
+					"career-quest",
+					enrollmentId,
+					"attempt",
+					attemptId,
+				] as const)
+			: (["learner", learnerId, "career-quest", "attempt", attemptId] as const),
+	careerQuestGeneration: (
+		learnerId: string,
+		enrollmentId: string | null | undefined,
+		generationId: string,
+	) =>
+		enrollmentId
+			? ([
+					"learner",
+					learnerId,
+					"career-quest",
+					enrollmentId,
+					"generation",
+					generationId,
+				] as const)
+			: ([
+					"learner",
+					learnerId,
+					"career-quest",
+					"generation",
+					generationId,
+				] as const),
+	careerQuestReview: (
+		learnerId: string,
+		enrollmentId?: string | null,
+		filters?: object,
+	) =>
+		enrollmentId
+			? ([
+					"learner",
+					learnerId,
+					"career-quest",
+					enrollmentId,
+					"review",
+					filters ?? {},
+				] as const)
+			: ([
+					"learner",
+					learnerId,
+					"career-quest",
+					"review",
+					filters ?? {},
+				] as const),
+	careerQuestReviewHistory: (
+		learnerId: string,
+		enrollmentId: string | null | undefined,
+		reviewItemId: string,
+	) =>
+		enrollmentId
+			? ([
+					"learner",
+					learnerId,
+					"career-quest",
+					enrollmentId,
+					"review-history",
+					reviewItemId,
+				] as const)
+			: ([
+					"learner",
+					learnerId,
+					"career-quest",
+					"review-history",
+					reviewItemId,
+				] as const),
+	dailyQuest: (learnerId: string, enrollmentId?: string | null) =>
+		enrollmentId
+			? (["learner", learnerId, "career-quest", enrollmentId, "daily"] as const)
+			: (["learner", learnerId, "career-quest", "daily"] as const),
+	dailyQuestShareCard: (learnerId: string, enrollmentId?: string | null) =>
+		enrollmentId
+			? ([
+					"learner",
+					learnerId,
+					"career-quest",
+					enrollmentId,
+					"daily-share-card",
+				] as const)
+			: (["learner", learnerId, "career-quest", "daily-share-card"] as const),
+	skillMap: (
+		learnerId: string,
+		enrollmentId?: string | null,
+		filters?: object,
+	) =>
+		enrollmentId
+			? ([
+					"learner",
+					learnerId,
+					"scoring",
+					enrollmentId,
+					"skill-map",
+					filters ?? {},
+				] as const)
+			: ([
+					"learner",
+					learnerId,
+					"scoring",
+					"skill-map",
+					filters ?? {},
+				] as const),
+	readiness: (
+		learnerId: string,
+		enrollmentId?: string | null,
+		historyLimit = 30,
+	) =>
+		enrollmentId
+			? ([
+					"learner",
+					learnerId,
+					"scoring",
+					enrollmentId,
+					"readiness",
+					historyLimit,
+				] as const)
+			: (["learner", learnerId, "scoring", "readiness", historyLimit] as const),
+	scoreLedger: (
+		learnerId: string,
+		enrollmentId?: string | null,
+		filters?: object,
+	) =>
+		enrollmentId
+			? ([
+					"learner",
+					learnerId,
+					"scoring",
+					enrollmentId,
+					"ledger",
+					filters ?? {},
+				] as const)
+			: (["learner", learnerId, "scoring", "ledger", filters ?? {}] as const),
+	achievements: (learnerId: string, enrollmentId?: string | null) =>
+		enrollmentId
+			? ([
+					"learner",
+					learnerId,
+					"scoring",
+					enrollmentId,
+					"achievements",
+				] as const)
+			: (["learner", learnerId, "scoring", "achievements"] as const),
 };
 
 export function useLearnerId() {

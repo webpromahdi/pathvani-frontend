@@ -18,9 +18,10 @@ export default function CareerRoadCard({
 	careerRoad,
 	streak,
 }: CareerRoadCardProps) {
-	const xpRightLabel = careerRoad.nextMilestone
-		? `${careerRoad.xpTotal.toLocaleString()} / ${careerRoad.nextMilestone.xpRequired.toLocaleString()} XP`
-		: `${careerRoad.xpTotal.toLocaleString()} XP`;
+	const xpRightLabel =
+		careerRoad.nextLevelXpRequired !== null
+			? `${careerRoad.xpTotal.toLocaleString()} / ${careerRoad.nextLevelXpRequired.toLocaleString()} XP`
+			: `${careerRoad.xpTotal.toLocaleString()} XP`;
 
 	return (
 		<section
@@ -59,8 +60,8 @@ export default function CareerRoadCard({
 					</span>
 				</div>
 				<Progress
-					value={careerRoad.progressToNextPercent}
-					aria-label={`Level ${careerRoad.currentLevel} XP progress (${careerRoad.progressToNextPercent}%)`}
+					value={careerRoad.progressPercentInLevel}
+					aria-label={`Level ${careerRoad.currentLevel} XP progress (${careerRoad.progressPercentInLevel}%)`}
 					className="h-2 bg-primary/15"
 				/>
 			</div>

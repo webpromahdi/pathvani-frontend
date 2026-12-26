@@ -2,17 +2,21 @@
 
 import { CheckIcon, Loader2Icon, LockIcon } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { careerQuestClient } from "@/api/clients/learner/career-quest.client";
 import type {
 	AssistanceActionType,
-	Challenge,
 	ChallengeEvaluationDetail,
+	DraftSaveableStage,
+	LearnerSafeChallenge,
+	LearnerSafeMission,
 	MissionAttempt,
+	MissionCompletionSummaryResponse,
 	MissionResponse,
 	MissionStage,
 } from "@/api/contracts/learner/career-quest";
-import { getErrorMessage } from "@/api/errors";
+import { getErrorCode, getErrorMessage } from "@/api/errors";
 import AppLink from "@/components/shared/AppLink";
 import BrandLogo from "@/components/shared/BrandLogo";
 import Eyebrow from "@/components/shared/Eyebrow";
@@ -44,12 +48,13 @@ import { useLearnerJourney } from "@/features/learner/shared/hooks/use-learner-q
 import { useDebouncedCallback } from "@/hooks/use-debounced-callback";
 
 function isChallengeAnswered(
-	_challenge: Challenge,
+	challenge: LearnerSafeChallenge,
 	response: MissionResponse | undefined,
 ): boolean {
+	if (challenge.isEvaluated) return true;
 	if (!response) return false;
 	if (response.responseType === "single_choice") {
-		return Boolean(response.optionId);
+		return Boolean(response.optionId?.trim());
 	}
 	if (response.responseType === "multiple_choice") {
 		return Boolean(response.optionIds && response.optionIds.length > 0);
@@ -57,11 +62,24 @@ function isChallengeAnswered(
 	return Boolean(response.text?.trim());
 }
 
+function toDraftSaveableStage(
+	stage: MissionStage,
+): DraftSaveableStage | undefined {
+	if (
+		stage === "brief" ||
+		stage === "discover" ||
+		stage === "challenge" ||
+		stage === "feedback"
+	) {
+		return stage;
+	}
+	return undefined;
+}
+
 /**
  * Unified distraction-free Quest Mission Player (Doc §4.4–§4.11).
  * Serves Regular Quest Missions, Daily Quests, Targeted Reviews, and Chapter Checkpoints
- * through the 5-stage workflow: Brief → Discover → Challenge → Feedback → Summary,
- * with per-challenge immediate feedback for multi-challenge missions.
+ * through the live 5-stage workflow: Brief → Discover → Challenge → Feedback → Summary.
  */
 export default function QuestMissionPlayer({
 	missionId,
@@ -70,17 +88,19 @@ export default function QuestMissionPlayer({
 }) {
 	const router = useRouter();
 	const searchParams = useSearchParams();
-	const sprintTaskId = searchParams.get("sprintTaskId");
 	const reviewQueueItemId = searchParams.get("reviewId");
 	const initialModeParam = searchParams.get("mode");
 
 	const journey = useLearnerJourney();
 	const enrollment = journey.data?.enrollment ?? null;
-	const sessionQuery = useMissionSession(missionId, Boolean(enrollment), {
-		enrollment,
-		stage: journey.data?.stage ?? null,
-		careerTrackTitle: journey.data?.careerTrack?.title ?? null,
-	});
+	const enrollmentId = enrollment?.id ?? journey.data?.enrollmentId ?? null;
+	const isFreeTier = enrollment?.accessTier === "free";
+
+	const sessionQuery = useMissionSession(
+		enrollmentId,
+		missionId,
+		Boolean(enrollmentId) && !isFreeTier,
+	);
 	const startAttempt = useStartOrResumeMissionAttempt();
 	const saveDraft = useSaveMissionDraft();
 	const recordAssistance = useRecordMissionAssistance();
@@ -88,45 +108,71 @@ export default function QuestMissionPlayer({
 	const submitAttempt = useSubmitMissionAttempt();
 
 	const [stage, setStage] = useState<MissionStage>("brief");
+	const [missionState, setMissionState] = useState<LearnerSafeMission | null>(
+		null,
+	);
 	const [attempt, setAttempt] = useState<MissionAttempt | null>(null);
 	const [responses, setResponses] = useState<Record<string, MissionResponse>>(
 		{},
 	);
 	const [challengeIndex, setChallengeIndex] = useState(0);
+	const [completionSummary, setCompletionSummary] =
+		useState<MissionCompletionSummaryResponse | null>(null);
+	const [activeFeedbackMeta, setActiveFeedbackMeta] = useState<{
+		challengeId: string;
+		eligibilityReason: string;
+		recommendedNextAction: string;
+	} | null>(null);
 	const [submitError, setSubmitError] = useState<string | null>(null);
 	const [saveState, setSaveState] = useState<"saved" | "saving">("saved");
-	const initializedMissionRef = useRef<string | null>(null);
-	const submitKeyRef = useRef<string | null>(null);
 
-	const session = sessionQuery.data;
+	const initializedSessionKeyRef = useRef<string | null>(null);
+	const attemptVersionRef = useRef<number>(1);
+	const submitKeyRef = useRef<string | null>(null);
+	const sessionStartedMsRef = useRef<number>(Date.now());
+
+	const session = sessionQuery.data ?? null;
 
 	useEffect(() => {
 		if (!session) return;
-		const key = `${session.mission.id}:${session.activeAttempt?.id ?? "none"}`;
-		if (initializedMissionRef.current === key) return;
-		initializedMissionRef.current = key;
+		const key = `${session.mission.id}:${session.activeAttempt?.id ?? session.latestCompletedAttempt?.id ?? "none"}`;
+		if (initializedSessionKeyRef.current === key) return;
+		initializedSessionKeyRef.current = key;
 
-		const existing = session.activeAttempt;
-		if (existing) {
-			setAttempt(existing);
-			setResponses(existing.responses);
-			const total = session.mission.content.challenges.length;
+		setMissionState(session.mission);
+		setCompletionSummary(null);
+		setActiveFeedbackMeta(null);
+		setSubmitError(null);
+		submitKeyRef.current = null;
+		sessionStartedMsRef.current = Date.now();
+
+		const total = session.mission.challenges.length;
+
+		if (session.activeAttempt) {
+			const active = session.activeAttempt;
+			setAttempt(active);
+			attemptVersionRef.current = active.version;
+			setResponses(active.responses);
 			const safeIdx = Math.min(
-				Math.max(0, existing.savedState.challengeIndex ?? 0),
+				Math.max(0, active.currentQuestionIndex),
 				Math.max(0, total - 1),
 			);
 			setChallengeIndex(safeIdx);
-			if (existing.status === "evaluated") {
-				setStage(
-					initialModeParam === "review" && session.mission.content.discoverStage
-						? "discover"
-						: "summary",
-				);
+			setStage(active.currentStage);
+		} else if (session.latestCompletedAttempt) {
+			const completed = session.latestCompletedAttempt;
+			setAttempt(completed);
+			attemptVersionRef.current = completed.version;
+			setResponses(completed.responses);
+			setChallengeIndex(0);
+			if (initialModeParam === "review" && session.mission.discoverStage) {
+				setStage("discover");
 			} else {
-				setStage(existing.currentStage);
+				setStage("summary");
 			}
 		} else {
 			setAttempt(null);
+			attemptVersionRef.current = 1;
 			setResponses({});
 			setChallengeIndex(0);
 			setStage("brief");
@@ -134,28 +180,94 @@ export default function QuestMissionPlayer({
 		setSaveState("saved");
 	}, [session, initialModeParam]);
 
-	const mission = session?.mission ?? null;
-	const hasDiscover = Boolean(mission?.content.discoverStage);
-	const challenges = mission?.content.challenges ?? [];
+	const mission = missionState ?? session?.mission ?? null;
+	const hasDiscover = Boolean(mission?.discoverStage);
+	const challenges = mission?.challenges ?? [];
 	const currentChallenge = challenges[challengeIndex] ?? challenges[0] ?? null;
+
+	const reconcileAttemptFromServer = useCallback(
+		async (targetAttemptId: string, showToast = true) => {
+			if (!enrollmentId) return;
+			try {
+				const latest = await careerQuestClient.getAttemptDetail(
+					enrollmentId,
+					targetAttemptId,
+				);
+				setMissionState(latest.mission);
+				setAttempt(latest.attempt);
+				attemptVersionRef.current = latest.attempt.version;
+				setResponses(latest.attempt.responses);
+				setSaveState("saved");
+				if (showToast) {
+					toast.info("Synced latest saved progress from server.");
+				}
+			} catch {
+				void sessionQuery.refetch();
+			}
+		},
+		[enrollmentId, sessionQuery],
+	);
 
 	const debouncedSaveDraft = useDebouncedCallback(
 		(payload: {
+			enrollmentId: string;
 			attemptId: string;
 			missionId: string;
-			currentStage: MissionStage;
+			currentStage?: DraftSaveableStage;
 			responses: Record<string, MissionResponse>;
+			evaluatedChallengeIds: string[];
 			challengeIndex: number;
+			activeChallengeId?: string;
 		}) => {
-			saveDraft.mutate(payload, {
-				onSuccess: (saved) => {
-					setAttempt(saved);
-					setSaveState("saved");
+			const elapsedSeconds = Math.max(
+				0,
+				Math.round((Date.now() - sessionStartedMsRef.current) / 1000),
+			);
+			saveDraft.mutate(
+				{
+					enrollmentId: payload.enrollmentId,
+					attemptId: payload.attemptId,
+					missionId: payload.missionId,
+					input: {
+						expectedVersion: attemptVersionRef.current,
+						currentStage: payload.currentStage,
+						currentQuestionIndex: payload.challengeIndex,
+						responses: payload.responses,
+						evaluatedChallengeIds: payload.evaluatedChallengeIds,
+						savedState: {
+							elapsedSeconds,
+							activeChallengeId: payload.activeChallengeId,
+						},
+					},
 				},
-				onError: () => {
-					setSaveState("saved");
+				{
+					onSuccess: (saved) => {
+						attemptVersionRef.current = saved.version;
+						setAttempt((prev) =>
+							prev
+								? {
+										...prev,
+										...saved,
+										responses: { ...prev.responses, ...saved.responses },
+									}
+								: saved,
+						);
+						setSaveState("saved");
+					},
+					onError: (err) => {
+						setSaveState("saved");
+						const code = getErrorCode(err);
+						if (
+							code === "ATTEMPT_VERSION_CONFLICT" ||
+							code === "CHALLENGE_ALREADY_EVALUATED"
+						) {
+							void reconcileAttemptFromServer(payload.attemptId, true);
+						} else if (code === "ATTEMPT_ALREADY_FINALIZED") {
+							void reconcileAttemptFromServer(payload.attemptId, false);
+						}
+					},
 				},
-			});
+			);
 		},
 		450,
 	);
@@ -167,33 +279,59 @@ export default function QuestMissionPlayer({
 		[challenges, responses],
 	);
 
-	// Resolve immediate feedback detail for the active challenge (either mid-attempt or finalized)
+	// Resolve evaluation detail for the active challenge
 	const activeFeedbackDetail: ChallengeEvaluationDetail | null = useMemo(() => {
-		if (!attempt || !currentChallenge) return null;
-		const fromFinal = attempt.aiEvaluation?.perChallenge.find(
+		if (!currentChallenge) return null;
+		if (currentChallenge.evaluation) return currentChallenge.evaluation;
+		const fromFinal = attempt?.evaluation?.perChallenge?.find(
 			(item) => item.challengeId === currentChallenge.id,
 		);
 		if (fromFinal) return fromFinal;
-		const fromDraft =
-			attempt.savedState.evaluatedChallenges?.[currentChallenge.id];
-		if (fromDraft) return fromDraft;
-		return attempt.aiEvaluation?.perChallenge[challengeIndex] ?? null;
+		return attempt?.evaluation?.perChallenge?.[challengeIndex] ?? null;
 	}, [attempt, currentChallenge, challengeIndex]);
 
-	if (journey.isPending || (Boolean(enrollment) && sessionQuery.isPending)) {
+	if (
+		journey.isPending ||
+		(Boolean(enrollmentId) && !isFreeTier && sessionQuery.isPending)
+	) {
 		return <LoadingState label="Loading Quest Mission" className="min-h-svh" />;
 	}
-	if (journey.isError || sessionQuery.isError) {
+	if (journey.isError) {
+		return (
+			<ErrorState className="min-h-svh" onRetry={() => journey.refetch()} />
+		);
+	}
+
+	const trackName = journey.data?.careerTrack?.title ?? "Career Quest";
+	const isPaidPassRequired =
+		sessionQuery.isError &&
+		getErrorCode(sessionQuery.error) === "PAID_PASS_REQUIRED";
+
+	if (isFreeTier || isPaidPassRequired) {
+		const pending = journey.data?.subscription?.pendingPayment ?? null;
+		return (
+			<div className="mx-auto max-w-4xl px-4 py-10 sm:px-6">
+				<FreeQuestGate
+					trackName={trackName}
+					moduleTitle="Quest Mission"
+					pendingPaymentId={pending?.id}
+					pendingPaymentRef={pending?.providerRef}
+				/>
+			</div>
+		);
+	}
+
+	if (sessionQuery.isError) {
 		return (
 			<ErrorState
 				className="min-h-svh"
-				onRetry={() =>
-					journey.isError ? journey.refetch() : sessionQuery.refetch()
-				}
+				description={getErrorMessage(sessionQuery.error)}
+				onRetry={() => sessionQuery.refetch()}
 			/>
 		);
 	}
-	if (!enrollment || !session || !mission) {
+
+	if (!enrollmentId || !session || !mission) {
 		return (
 			<div className="mx-auto flex min-h-svh max-w-2xl flex-col items-start justify-center gap-4 px-6">
 				<h1 className="text-xl font-bold text-foreground">
@@ -216,7 +354,7 @@ export default function QuestMissionPlayer({
 		return (
 			<div className="mx-auto max-w-4xl px-4 py-10 sm:px-6">
 				<FreeQuestGate
-					trackName={session.careerTrackName}
+					trackName={trackName}
 					moduleTitle={mission.title}
 					pendingPaymentId={pending?.id}
 					pendingPaymentRef={pending?.providerRef}
@@ -225,28 +363,67 @@ export default function QuestMissionPlayer({
 		);
 	}
 
+	const isReadOnlyEvaluated =
+		attempt?.status === "evaluated" || attempt?.status === "submitted";
+
 	const persistImmediate = (
 		activeAttempt: MissionAttempt,
 		nextStage: MissionStage,
 		nextIdx = challengeIndex,
 		nextResponses = responses,
 	) => {
-		if (!session.canStartOrEdit || activeAttempt.status === "evaluated") return;
+		if (!session.canStartOrEdit || activeAttempt.status !== "in_progress") {
+			return;
+		}
+		const saveableStage = toDraftSaveableStage(nextStage);
+		if (!saveableStage) return;
+
 		setSaveState("saving");
+		const elapsedSeconds = Math.max(
+			0,
+			Math.round((Date.now() - sessionStartedMsRef.current) / 1000),
+		);
 		saveDraft.mutate(
 			{
+				enrollmentId,
 				attemptId: activeAttempt.id,
 				missionId: mission.id,
-				currentStage: nextStage,
-				responses: nextResponses,
-				challengeIndex: nextIdx,
+				input: {
+					expectedVersion: attemptVersionRef.current,
+					currentStage: saveableStage,
+					currentQuestionIndex: nextIdx,
+					responses: nextResponses,
+					evaluatedChallengeIds: activeAttempt.evaluatedChallengeIds,
+					savedState: {
+						elapsedSeconds,
+						activeChallengeId: challenges[nextIdx]?.id,
+					},
+				},
 			},
 			{
 				onSuccess: (saved) => {
-					setAttempt(saved);
+					attemptVersionRef.current = saved.version;
+					setAttempt((prev) =>
+						prev
+							? {
+									...prev,
+									...saved,
+									responses: { ...prev.responses, ...saved.responses },
+								}
+							: saved,
+					);
 					setSaveState("saved");
 				},
-				onError: () => setSaveState("saved"),
+				onError: (err) => {
+					setSaveState("saved");
+					const code = getErrorCode(err);
+					if (
+						code === "ATTEMPT_VERSION_CONFLICT" ||
+						code === "CHALLENGE_ALREADY_EVALUATED"
+					) {
+						void reconcileAttemptFromServer(activeAttempt.id, true);
+					}
+				},
 			},
 		);
 	};
@@ -263,22 +440,31 @@ export default function QuestMissionPlayer({
 		}
 		startAttempt.mutate(
 			{
+				enrollmentId,
 				missionId: mission.id,
-				mode: attempt?.status === "evaluated" ? "new_attempt" : "default",
-				sprintTaskId,
-				reviewQueueItemId,
+				input: { mode: "start_or_resume" },
 			},
 			{
-				onSuccess: (created) => {
-					setAttempt(created);
-					setResponses(created.responses);
-					setChallengeIndex(created.savedState.challengeIndex ?? 0);
+				onSuccess: (res) => {
+					setMissionState(res.mission);
+					setAttempt(res.attempt);
+					attemptVersionRef.current = res.attempt.version;
+					setResponses(res.attempt.responses);
+					setCompletionSummary(null);
+					setActiveFeedbackMeta(null);
+					submitKeyRef.current = null;
+					sessionStartedMsRef.current = Date.now();
+					const nextIdx = Math.min(
+						Math.max(0, res.attempt.currentQuestionIndex),
+						Math.max(0, res.mission.challenges.length - 1),
+					);
+					setChallengeIndex(nextIdx);
 					setStage(targetStage);
 					persistImmediate(
-						created,
+						res.attempt,
 						targetStage,
-						created.savedState.challengeIndex ?? 0,
-						created.responses,
+						nextIdx,
+						res.attempt.responses,
 					);
 				},
 				onError: (err) => toast.error(getErrorMessage(err)),
@@ -293,49 +479,93 @@ export default function QuestMissionPlayer({
 		if (attempt && attempt.status === "in_progress" && session.canStartOrEdit) {
 			setSaveState("saving");
 			debouncedSaveDraft.debounced({
+				enrollmentId,
 				attemptId: attempt.id,
 				missionId: mission.id,
 				currentStage: "challenge",
 				responses: merged,
+				evaluatedChallengeIds: attempt.evaluatedChallengeIds,
 				challengeIndex,
+				activeChallengeId: next.challengeId,
 			});
 		}
 	};
 
 	const handleAssistance = (
 		type: AssistanceActionType,
-		challengeId?: string | null,
+		targetChallengeId?: string | null,
 	) => {
-		if (type === "back_to_discover") {
-			if (hasDiscover) {
-				debouncedSaveDraft.flush();
+		const resolvedChallengeId =
+			targetChallengeId ?? currentChallenge?.id ?? undefined;
+
+		if (attempt?.status !== "in_progress" || !session.canStartOrEdit) {
+			if ((type === "back_to_discover" || type === "review") && hasDiscover) {
 				setStage("discover");
-				if (attempt && attempt.status === "in_progress") {
-					persistImmediate(attempt, "discover");
-				}
 			}
 			return;
 		}
 
-		if (!attempt || attempt.status === "evaluated" || !session.canStartOrEdit) {
-			if (type === "review" && hasDiscover) setStage("discover");
-			return;
-		}
-
+		debouncedSaveDraft.cancel();
 		recordAssistance.mutate(
 			{
+				enrollmentId,
 				attemptId: attempt.id,
 				missionId: mission.id,
-				type,
-				challengeId: challengeId ?? currentChallenge?.id ?? null,
+				input: {
+					type,
+					challengeId: resolvedChallengeId,
+				},
 			},
 			{
-				onSuccess: (updated) => {
-					setAttempt(updated);
-					if (type === "review" && hasDiscover) {
+				onSuccess: (res) => {
+					attemptVersionRef.current = res.attempt.version;
+					setAttempt((prev) =>
+						prev
+							? {
+									...prev,
+									...res.attempt,
+									responses: { ...prev.responses, ...res.attempt.responses },
+								}
+							: res.attempt,
+					);
+
+					// Merge server-revealed hint / worked example / simpler practice into active challenge state
+					if (resolvedChallengeId) {
+						setMissionState((prev) => {
+							if (!prev) return prev;
+							return {
+								...prev,
+								challenges: prev.challenges.map((ch) => {
+									if (ch.id !== resolvedChallengeId) return ch;
+									return {
+										...ch,
+										revealedHint:
+											res.revealedContent.hint !== undefined
+												? res.revealedContent.hint
+												: ch.revealedHint,
+										revealedWorkedExample:
+											res.revealedContent.workedExample !== undefined
+												? res.revealedContent.workedExample
+												: ch.revealedWorkedExample,
+										revealedSimplerPractice:
+											res.revealedContent.simplerPractice !== undefined
+												? res.revealedContent.simplerPractice
+												: ch.revealedSimplerPractice,
+									};
+								}),
+							};
+						});
+					}
+
+					if (
+						(type === "back_to_discover" || type === "review") &&
+						hasDiscover
+					) {
 						setStage("discover");
 						toast.info(
-							"Opened concept review. Your saved challenge responses are preserved.",
+							res.event.affectsIndependence
+								? "Opened concept review (marked as assisted). Your saved challenge responses are preserved."
+								: "Returned to Discover. Your saved responses are preserved.",
 						);
 					} else if (type === "hint") {
 						toast.info(
@@ -357,18 +587,26 @@ export default function QuestMissionPlayer({
 		debouncedSaveDraft.cancel();
 		submitKeyRef.current = null;
 		setSubmitError(null);
+		setCompletionSummary(null);
+		setActiveFeedbackMeta(null);
+
 		startAttempt.mutate(
 			{
+				enrollmentId,
 				missionId: mission.id,
-				mode: "retry_equivalent",
-				sprintTaskId,
-				reviewQueueItemId,
+				input: {
+					mode: "equivalent_retry",
+					...(attempt?.id ? { parentAttemptId: attempt.id } : {}),
+				},
 			},
 			{
-				onSuccess: (created) => {
-					setAttempt(created);
+				onSuccess: (res) => {
+					setMissionState(res.mission);
+					setAttempt(res.attempt);
+					attemptVersionRef.current = res.attempt.version;
 					setResponses({});
 					setChallengeIndex(0);
+					sessionStartedMsRef.current = Date.now();
 					setStage("challenge");
 					toast.success(
 						"Started a fresh independent equivalent retry. Prior progress stays preserved.",
@@ -380,7 +618,9 @@ export default function QuestMissionPlayer({
 	};
 
 	const handleSubmitChallenge = () => {
-		if (!attempt || attempt.status === "evaluated" || !currentChallenge) return;
+		if (attempt?.status !== "in_progress" || !currentChallenge) {
+			return;
+		}
 		const currentResponse = responses[currentChallenge.id];
 		if (!isChallengeAnswered(currentChallenge, currentResponse)) {
 			setSubmitError("Please answer this challenge before submitting.");
@@ -394,42 +634,120 @@ export default function QuestMissionPlayer({
 		if (!isLastChallenge && currentResponse) {
 			evaluateChallenge.mutate(
 				{
+					enrollmentId,
 					attemptId: attempt.id,
 					missionId: mission.id,
 					challengeId: currentChallenge.id,
-					response: currentResponse,
-					challengeIndex,
+					input: { response: currentResponse },
 				},
 				{
-					onSuccess: (updated) => {
-						setAttempt(updated);
+					onSuccess: (res) => {
+						attemptVersionRef.current = res.version;
+						setAttempt((prev) =>
+							prev
+								? {
+										...prev,
+										version: res.version,
+										currentStage: res.currentStage,
+										evaluatedChallengeIds: Array.from(
+											new Set([...prev.evaluatedChallengeIds, res.challengeId]),
+										),
+									}
+								: prev,
+						);
+						setMissionState((prev) => {
+							if (!prev) return prev;
+							return {
+								...prev,
+								challenges: prev.challenges.map((ch) =>
+									ch.id === res.challengeId
+										? { ...ch, isEvaluated: true, evaluation: res.evaluation }
+										: ch,
+								),
+							};
+						});
+						setActiveFeedbackMeta({
+							challengeId: res.challengeId,
+							eligibilityReason: res.assessmentEligibility.reason,
+							recommendedNextAction: res.recommendedNextAction,
+						});
 						setSaveState("saved");
 						setStage("feedback");
 					},
-					onError: (err) => setSubmitError(getErrorMessage(err)),
+					onError: (err) => {
+						const code = getErrorCode(err);
+						if (code === "ATTEMPT_ALREADY_FINALIZED") {
+							void reconcileAttemptFromServer(attempt.id, false);
+						}
+						setSubmitError(getErrorMessage(err));
+					},
 				},
 			);
 			return;
 		}
 
-		// Final challenge: submit full attempt to record Mastery, Score Ledger, XP, Streak & Sprint sync
-		if (!submitKeyRef.current) {
-			submitKeyRef.current = `sub_${attempt.id}_${Date.now().toString(36)}`;
+		// Before finalizing, verify every challenge is either evaluated or answered
+		const unansweredIdx = challenges.findIndex(
+			(ch) => !isChallengeAnswered(ch, responses[ch.id]),
+		);
+		if (unansweredIdx !== -1) {
+			const missing = challenges[unansweredIdx];
+			setChallengeIndex(unansweredIdx);
+			setSubmitError(
+				`Please answer Challenge ${unansweredIdx + 1}${missing?.shortTitle ? ` (${missing.shortTitle})` : ""} before final submission.`,
+			);
+			return;
 		}
+
+		// Final challenge: submit attempt via transactional idempotent server endpoint
+		if (!submitKeyRef.current) {
+			submitKeyRef.current = `submit_${attempt.id}_${attempt.attemptNumber}`;
+		}
+		const elapsedSeconds = Math.max(
+			1,
+			Math.round((Date.now() - sessionStartedMsRef.current) / 1000),
+		);
+
 		submitAttempt.mutate(
 			{
+				enrollmentId,
 				attemptId: attempt.id,
-				responses,
-				idempotencyKey: submitKeyRef.current,
+				input: {
+					responses,
+					evaluatedChallengeIds: attempt.evaluatedChallengeIds,
+					elapsedSeconds,
+					idempotencyKey: submitKeyRef.current,
+				},
 			},
 			{
-				onSuccess: (evaluated) => {
-					setAttempt(evaluated);
+				onSuccess: (summary) => {
+					setCompletionSummary(summary);
+					attemptVersionRef.current = summary.attempt.version;
+					setAttempt(summary.attempt);
+					const evalByChallenge = new Map(
+						(summary.attempt.evaluation?.perChallenge ?? []).map((item) => [
+							item.challengeId,
+							item,
+						]),
+					);
+					setMissionState((prev) => {
+						if (!prev) return prev;
+						return {
+							...prev,
+							challenges: prev.challenges.map((ch) => {
+								const detail = evalByChallenge.get(ch.id);
+								return detail
+									? { ...ch, isEvaluated: true, evaluation: detail }
+									: ch;
+							}),
+						};
+					});
+					setActiveFeedbackMeta(null);
 					setSaveState("saved");
 					setStage("feedback");
 					toast.success(
-						evaluated.passed
-							? "Mission evaluated. Progress, XP, and Skill Map updated."
+						summary.attempt.passed
+							? "Mission evaluated. Progress, XP, Sprint, and Skill Map updated."
 							: "Feedback ready. Review missed concepts or try an equivalent retry.",
 					);
 				},
@@ -459,31 +777,34 @@ export default function QuestMissionPlayer({
 			persistImmediate(attempt, stage, challengeIndex, responses);
 			toast.success("Progress saved. Resume anytime from Career Quest.");
 		}
-		router.push(LEARNER_ROUTES.careerQuestSkill(mission.skillId));
+		const exitHref = mission.skillNodeId
+			? LEARNER_ROUTES.careerQuestSkill(mission.skillNodeId)
+			: LEARNER_ROUTES.careerQuest;
+		router.push(exitHref);
 	};
 
 	const handleStageJump = (nextStage: MissionStage) => {
 		debouncedSaveDraft.flush();
+		if (
+			nextStage === "discover" &&
+			(stage === "challenge" || stage === "feedback") &&
+			attempt?.status === "in_progress" &&
+			session.canStartOrEdit &&
+			!mission.restrictsAssistanceDuringAttempt
+		) {
+			handleAssistance("back_to_discover", currentChallenge?.id ?? null);
+			return;
+		}
 		setStage(nextStage);
 		if (
 			attempt &&
 			attempt.status === "in_progress" &&
-			(nextStage === "brief" ||
-				nextStage === "discover" ||
-				nextStage === "challenge" ||
-				nextStage === "feedback")
+			nextStage !== "summary"
 		) {
 			persistImmediate(attempt, nextStage, challengeIndex, responses);
 		}
 	};
 
-	const revealedHints = new Set(
-		attempt?.savedState.revealedHintChallengeIds ?? [],
-	);
-	const revealedExamples = new Set(
-		attempt?.savedState.revealedWorkedExampleChallengeIds ?? [],
-	);
-	const isReadOnlyEvaluated = attempt?.status === "evaluated";
 	const isEvaluating = evaluateChallenge.isPending || submitAttempt.isPending;
 
 	const missionEyebrow = reviewQueueItemId
@@ -492,13 +813,18 @@ export default function QuestMissionPlayer({
 
 	const canRetry =
 		session.canStartOrEdit &&
-		(!session.checkpointMeta || session.checkpointMeta.canStartNewAttempt);
+		(!session.checkpointQuota || session.checkpointQuota.canAttemptNow);
 
 	const hasNextChallenge = challengeIndex < challenges.length - 1;
+	const currentChallengeLocked = Boolean(
+		currentChallenge &&
+			(currentChallenge.isEvaluated ||
+				attempt?.evaluatedChallengeIds.includes(currentChallenge.id)),
+	);
 
 	return (
 		<div className="flex min-h-svh flex-col bg-background">
-			{/* Distraction-free sticky top bar matching Reference Images */}
+			{/* Distraction-free sticky top bar */}
 			<header className="sticky top-0 z-30 border-b border-border bg-background">
 				<div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
 					<AppLink
@@ -510,15 +836,19 @@ export default function QuestMissionPlayer({
 					</AppLink>
 
 					<p className="hidden min-w-0 truncate text-sm font-medium text-foreground md:block">
-						<span>{mission.skillName}</span>
-						<span className="mx-2 text-muted-foreground" aria-hidden="true">
-							/
-						</span>
-						<span className="font-semibold">{mission.chapterTitle}</span>
+						<span>{mission.skillName ?? trackName}</span>
+						{mission.chapterName ? (
+							<>
+								<span className="mx-2 text-muted-foreground" aria-hidden="true">
+									/
+								</span>
+								<span className="font-semibold">{mission.chapterName}</span>
+							</>
+						) : null}
 					</p>
 
 					<div className="flex shrink-0 items-center gap-3">
-						{session.canStartOrEdit ? (
+						{session.canStartOrEdit && attempt?.status === "in_progress" ? (
 							<span
 								role="status"
 								aria-live="polite"
@@ -567,9 +897,7 @@ export default function QuestMissionPlayer({
 					hasDiscover={hasDiscover}
 					hasAttempt={Boolean(attempt)}
 					hasFeedback={Boolean(activeFeedbackDetail)}
-					hasSummary={Boolean(
-						attempt?.status === "evaluated" && attempt?.aiEvaluation,
-					)}
+					hasSummary={Boolean(isReadOnlyEvaluated && attempt?.evaluation)}
 					onSelectStage={handleStageJump}
 				/>
 
@@ -603,6 +931,7 @@ export default function QuestMissionPlayer({
 					</div>
 
 					<NeedHelpSheet
+						enrollmentId={enrollmentId}
 						mission={mission}
 						attempt={attempt}
 						currentChallenge={currentChallenge}
@@ -620,6 +949,7 @@ export default function QuestMissionPlayer({
 				{stage === "brief" ? (
 					<MissionBriefStage
 						session={session}
+						mission={mission}
 						attempt={attempt}
 						hasDiscover={hasDiscover}
 						isReviewMode={Boolean(reviewQueueItemId)}
@@ -660,11 +990,9 @@ export default function QuestMissionPlayer({
 						totalChallenges={challenges.length}
 						attempt={attempt}
 						response={responses[currentChallenge.id]}
-						useRetryVariant={Boolean(attempt?.isEquivalentRetry)}
-						hintRevealed={revealedHints.has(currentChallenge.id)}
-						workedExampleRevealed={revealedExamples.has(currentChallenge.id)}
 						hasDiscover={hasDiscover}
 						disabled={!session.canStartOrEdit || isReadOnlyEvaluated}
+						isEvaluatedLocked={currentChallengeLocked}
 						isSubmitting={isEvaluating}
 						submitError={submitError}
 						onChangeResponse={handleResponseChange}
@@ -676,6 +1004,9 @@ export default function QuestMissionPlayer({
 								handleStageJump(hasDiscover ? "discover" : "brief");
 							}
 						}}
+						onViewFeedback={
+							activeFeedbackDetail ? () => setStage("feedback") : undefined
+						}
 						onNextOrSubmit={handleSubmitChallenge}
 					/>
 				) : null}
@@ -685,6 +1016,16 @@ export default function QuestMissionPlayer({
 					<MissionFeedbackStage
 						attempt={attempt}
 						detail={activeFeedbackDetail}
+						eligibilityReason={
+							activeFeedbackMeta?.challengeId === currentChallenge?.id
+								? activeFeedbackMeta.eligibilityReason
+								: attempt.evaluation?.evidenceStatusLabel
+						}
+						recommendedNextAction={
+							activeFeedbackMeta?.challengeId === currentChallenge?.id
+								? activeFeedbackMeta.recommendedNextAction
+								: attempt.evaluation?.recommendedAction
+						}
 						challengeIndex={challengeIndex}
 						totalChallenges={challenges.length}
 						hasNextChallenge={hasNextChallenge}
@@ -700,8 +1041,11 @@ export default function QuestMissionPlayer({
 				{/* STAGE 5: SUMMARY */}
 				{stage === "summary" && attempt ? (
 					<MissionSummaryStage
+						enrollmentId={enrollmentId}
 						session={session}
+						mission={mission}
 						attempt={attempt}
+						completionSummary={completionSummary}
 						onRetryChallenge={handleEquivalentRetry}
 						isRetrying={startAttempt.isPending}
 					/>

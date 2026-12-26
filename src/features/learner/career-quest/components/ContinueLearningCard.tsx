@@ -5,53 +5,40 @@ import {
 	CheckCircle2Icon,
 	FlagIcon,
 	PlayIcon,
+	SparklesIcon,
 } from "lucide-react";
 import type {
 	CareerQuestOverviewResponse,
-	MissionStage,
+	MissionCatalogItem,
 } from "@/api/contracts/learner/career-quest";
 import AppLink from "@/components/shared/AppLink";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { LEARNER_ROUTES } from "@/config/routes";
-import {
-	difficultyLabels,
-	missionStageLabels,
-} from "@/features/learner/career-quest/lib/quest-labels";
-
-function stageProgressPercent(stage: MissionStage | null): number {
-	switch (stage) {
-		case "brief":
-			return 20;
-		case "discover":
-			return 40;
-		case "challenge":
-			return 60;
-		case "feedback":
-			return 85;
-		case "summary":
-			return 100;
-		default:
-			return 0;
-	}
-}
+import { difficultyLabels } from "@/features/learner/career-quest/lib/quest-labels";
 
 interface ContinueLearningCardProps {
 	learnerState: CareerQuestOverviewResponse["learnerState"];
 	careerTrackName: string;
-	recommendedMission: CareerQuestOverviewResponse["recommendedMission"];
-	summary: CareerQuestOverviewResponse["summary"];
+	continueMission: MissionCatalogItem | null;
+	recommendedMission: MissionCatalogItem | null;
+	overallProgress: CareerQuestOverviewResponse["overallProgress"];
 	isPassExpired: boolean;
+	isGenerating?: boolean;
+	onGenerateStarterMission?: () => void;
 }
 
 export default function ContinueLearningCard({
 	learnerState,
 	careerTrackName,
+	continueMission,
 	recommendedMission,
-	summary,
+	overallProgress,
 	isPassExpired,
+	isGenerating = false,
+	onGenerateStarterMission,
 }: ContinueLearningCardProps) {
-	if (learnerState === "all_completed" || !recommendedMission) {
+	if (learnerState === "all_completed") {
 		return (
 			<section
 				aria-labelledby="continue-learning-heading"
@@ -77,9 +64,10 @@ export default function ContinueLearningCard({
 						All available missions completed
 					</h2>
 					<p className="mt-1 text-sm/relaxed text-muted-foreground">
-						You completed {summary.completedMissions} of {summary.totalMissions}{" "}
-						missions and passed {summary.passedCheckpoints} of{" "}
-						{summary.requiredCheckpoints} required checkpoints in{" "}
+						You completed {overallProgress.completedMissions} of{" "}
+						{overallProgress.totalMissions} missions and passed{" "}
+						{overallProgress.requiredCheckpointsPassed} of{" "}
+						{overallProgress.requiredCheckpointsTotal} required checkpoints in{" "}
 						{careerTrackName}.
 					</p>
 				</div>
@@ -107,10 +95,60 @@ export default function ContinueLearningCard({
 		);
 	}
 
-	const { mission, progress, activeStage, remainingMinutes, chapterProgress } =
-		recommendedMission;
-	const isCheckpoint = mission.missionType === "chapter_checkpoint";
-	const isResuming = progress.hasDraft;
+	const featuredMission = continueMission ?? recommendedMission;
+
+	if (!featuredMission) {
+		return (
+			<section
+				aria-labelledby="continue-learning-heading"
+				className="flex flex-col gap-4 border border-border bg-surface p-6 sm:p-7"
+			>
+				<div className="flex items-center gap-2.5">
+					<SparklesIcon
+						className="size-4 shrink-0 text-primary"
+						aria-hidden="true"
+					/>
+					<span className="font-mono text-xs font-semibold tracking-[0.12em] text-primary uppercase">
+						Start learning
+					</span>
+				</div>
+
+				<div className="flex flex-col gap-1">
+					<h2
+						id="continue-learning-heading"
+						className="text-2xl font-bold tracking-tight text-foreground"
+					>
+						Generate your first {careerTrackName} mission
+					</h2>
+					<p className="text-sm/relaxed text-muted-foreground">
+						No active mission is ready for this track yet. Generate a
+						Role-Knowledge-Pack-grounded mission or open a skill below to get
+						started.
+					</p>
+				</div>
+
+				{!isPassExpired && onGenerateStarterMission ? (
+					<div className="pt-1">
+						<Button
+							type="button"
+							size="xl"
+							disabled={isGenerating}
+							onClick={onGenerateStarterMission}
+							className="w-full sm:w-auto"
+						>
+							<SparklesIcon data-icon="inline-start" aria-hidden="true" />
+							{isGenerating ? "Starting generation…" : "Generate first mission"}
+						</Button>
+					</div>
+				) : null}
+			</section>
+		);
+	}
+
+	const isCheckpoint = featuredMission.missionType === "chapter_checkpoint";
+	const isResuming =
+		Boolean(continueMission && continueMission.id === featuredMission.id) ||
+		featuredMission.status === "in_progress";
 	const isNewLearner = learnerState === "new_learner";
 
 	const eyebrowText = isResuming
@@ -122,12 +160,16 @@ export default function ContinueLearningCard({
 				: "Up next";
 
 	const statusLine = isResuming
-		? `${activeStage ? missionStageLabels[activeStage] : "In progress"} · ${remainingMinutes} min left`
-		: `${difficultyLabels[mission.difficulty]} · ${mission.estimatedMinutes} min`;
+		? `In progress · ${featuredMission.estimatedMinutes} min · ${featuredMission.challengeCount} challenge${featuredMission.challengeCount === 1 ? "" : "s"}`
+		: `${difficultyLabels[featuredMission.difficulty]} · ${featuredMission.estimatedMinutes} min · Up to ${featuredMission.maxXp} XP`;
 
-	const progressPercent = isResuming
-		? stageProgressPercent(activeStage)
-		: chapterProgress.percent;
+	const progressPercent =
+		overallProgress.totalMissions > 0
+			? Math.round(
+					(overallProgress.completedMissions / overallProgress.totalMissions) *
+						100,
+				)
+			: 0;
 
 	const ctaLabel = isPassExpired
 		? "Inspect mission"
@@ -138,6 +180,11 @@ export default function ContinueLearningCard({
 				: isCheckpoint
 					? "Start checkpoint"
 					: "Start mission";
+
+	const subtitleParts = [
+		featuredMission.skillName,
+		featuredMission.chapterName,
+	].filter(Boolean);
 
 	return (
 		<section
@@ -165,29 +212,35 @@ export default function ContinueLearningCard({
 					id="continue-learning-heading"
 					className="text-2xl font-bold tracking-tight text-foreground sm:text-[1.75rem]"
 				>
-					{mission.title}
+					{featuredMission.title}
 				</h2>
-				<p className="text-sm text-muted-foreground">
-					{mission.skillName}
-					<span className="mx-1.5 text-border" aria-hidden="true">
-						/
-					</span>
-					{mission.chapterTitle}
-				</p>
+				{subtitleParts.length > 0 ? (
+					<p className="text-sm text-muted-foreground">
+						{subtitleParts.join(" / ")}
+					</p>
+				) : null}
 			</div>
 
 			<div className="flex flex-col gap-2.5 pt-1">
-				<p className="text-sm text-foreground">{statusLine}</p>
+				<div className="flex flex-wrap items-center justify-between gap-2 text-sm text-foreground">
+					<span>{statusLine}</span>
+					{overallProgress.totalMissions > 0 ? (
+						<span className="font-mono text-xs text-muted-foreground tabular-nums">
+							{overallProgress.completedMissions}/
+							{overallProgress.totalMissions} missions
+						</span>
+					) : null}
+				</div>
 				<Progress
 					value={progressPercent}
-					aria-label={`Mission progress ${progressPercent}%`}
+					aria-label={`Pathway progress ${progressPercent}%`}
 					className="h-2 bg-primary/15"
 				/>
 			</div>
 
 			<div className="pt-1">
 				<Button asChild size="xl" className="w-full sm:w-auto">
-					<AppLink href={LEARNER_ROUTES.careerQuestMission(mission.id)}>
+					<AppLink href={LEARNER_ROUTES.careerQuestMission(featuredMission.id)}>
 						{ctaLabel}
 						<ArrowRightIcon data-icon="inline-end" aria-hidden="true" />
 					</AppLink>
