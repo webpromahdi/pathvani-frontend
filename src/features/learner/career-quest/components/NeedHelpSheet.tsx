@@ -19,6 +19,7 @@ import type {
 	QuestMission,
 } from "@/api/contracts/learner/career-quest";
 import { Button } from "@/components/ui/button";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
 	Sheet,
 	SheetContent,
@@ -27,9 +28,9 @@ import {
 	SheetTitle,
 	SheetTrigger,
 } from "@/components/ui/sheet";
-import ChoiceResponse from "@/features/assessment/components/ChoiceResponse";
+import { cn } from "@/lib/utils";
 
-type NeedHelpSheetProps = {
+interface NeedHelpSheetProps {
 	mission: QuestMission;
 	attempt: MissionAttempt | null;
 	currentChallenge: Challenge | null;
@@ -41,12 +42,12 @@ type NeedHelpSheetProps = {
 	) => void;
 	onEquivalentRetry: () => void;
 	onSaveAndExit: () => void;
-};
+}
 
 /**
- * Persistent contextual "Need Help?" panel throughout the unified Quest Mission player (Doc §4.7).
- * Uses the same learning engine for all recovery actions and clearly distinguishes
- * assisted practice from independent Mastery-eligible attempts.
+ * Persistent contextual "Need help?" drawer available throughout the Mission Player (Doc §4.7).
+ * Supports Back to Discover, Hint, Guided Review, Worked Example, Simpler Practice,
+ * Equivalent Independent Retry, and Save & Exit while enforcing checkpoint rules.
  */
 export default function NeedHelpSheet({
 	mission,
@@ -84,23 +85,21 @@ export default function NeedHelpSheet({
 	return (
 		<Sheet open={open} onOpenChange={setOpen}>
 			<SheetTrigger asChild>
-				<Button
+				<button
 					type="button"
-					variant="outline"
-					size="xl"
-					className="gap-2 px-3.5 text-sm"
+					className="inline-flex shrink-0 items-center gap-1.5 text-sm font-medium text-foreground transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
 				>
-					<HelpCircleIcon className="size-4" aria-hidden="true" />
-					<span>Need Help?</span>
-				</Button>
+					<HelpCircleIcon className="size-4 text-primary" aria-hidden="true" />
+					<span>Need help?</span>
+				</button>
 			</SheetTrigger>
 			<SheetContent
 				side="right"
 				className="flex w-full flex-col gap-0 overflow-y-auto p-0 sm:max-w-md"
 			>
-				<SheetHeader className="border-b px-6 py-5">
-					<SheetTitle className="text-base font-semibold">
-						Need Help &amp; Recovery
+				<SheetHeader className="border-b border-border px-6 py-5">
+					<SheetTitle className="text-base font-bold">
+						Need help &amp; recovery
 					</SheetTitle>
 					<SheetDescription className="text-sm/relaxed">
 						Get unstuck without losing saved responses, completed missions, or
@@ -108,41 +107,39 @@ export default function NeedHelpSheet({
 					</SheetDescription>
 				</SheetHeader>
 
-				<div className="flex flex-1 flex-col gap-6 px-6 py-5">
-					{/* Independence transparency banner */}
+				<div className="flex flex-1 flex-col gap-5 px-6 py-5">
 					<div className="border-l-2 border-primary bg-surface px-4 py-3 text-xs/relaxed text-muted-foreground">
 						{isCheckpointRestricted ? (
 							<p>
-								<strong className="font-medium text-foreground">
+								<strong className="font-semibold text-foreground">
 									Independent Chapter Checkpoint:
 								</strong>{" "}
 								Hints, worked examples, and simpler practice are restricted
-								during scoring-critical checkpoint attempts so passing evidence
-								remains independent. You can Save and Exit to review chapter
-								missions anytime.
+								during checkpoint attempts so Mastery evidence stays
+								independent. You can Save &amp; exit to review chapter missions
+								anytime.
 							</p>
 						) : isAssisted ? (
 							<p>
-								<strong className="font-medium text-foreground">
+								<strong className="font-semibold text-foreground">
 									Assisted attempt active:
 								</strong>{" "}
-								You used learning assistance in this attempt. Constructive
-								feedback stays available, and you can launch an equivalent
-								independent retry afterward to earn Mastery evidence.
+								Constructive feedback remains available, and you can start an
+								equivalent independent retry afterward to earn Mastery evidence.
 							</p>
 						) : (
 							<p>
-								<strong className="font-medium text-foreground">
-									Independence rule:
+								<strong className="font-semibold text-foreground">
+									Mastery independence rule:
 								</strong>{" "}
-								Using Hint, Worked Example, Review, or Simpler Practice during a
-								challenge marks this attempt as assisted and excludes it from
-								Mastery. An equivalent independent retry is available afterward.
+								Using Hint, Guided Review, Worked Example, or Simpler Practice
+								marks this attempt as assisted (excluded from Mastery). You can
+								always run an equivalent independent retry afterward.
 							</p>
 						)}
 					</div>
 
-					<div className="flex flex-col divide-y border-y">
+					<div className="flex flex-col divide-y divide-border border-y border-border">
 						{hasDiscover ? (
 							<div className="flex items-start justify-between gap-4 py-4">
 								<div className="flex items-start gap-3">
@@ -155,8 +152,8 @@ export default function NeedHelpSheet({
 											Back to Discover
 										</p>
 										<p className="text-xs/relaxed text-muted-foreground">
-											Re-read the concept explanation and code example. Saved
-											draft answers remain intact.
+											Re-read the concept lesson without losing saved draft
+											answers.
 										</p>
 									</div>
 								</div>
@@ -172,7 +169,6 @@ export default function NeedHelpSheet({
 							</div>
 						) : null}
 
-						{/* Hint */}
 						<div className="flex items-start justify-between gap-4 py-4">
 							<div className="flex items-start gap-3">
 								{isCheckpointRestricted ? (
@@ -192,8 +188,8 @@ export default function NeedHelpSheet({
 										{isCheckpointRestricted
 											? "Disabled during independent Chapter Checkpoints."
 											: hintAvailable
-												? "Reveal a focused clue without showing the full answer. Marks attempt as assisted."
-												: "No separate hint is configured for this step."}
+												? "Reveal a focused clue without showing the full answer."
+												: "No separate hint is configured for this challenge."}
 									</p>
 								</div>
 							</div>
@@ -212,11 +208,10 @@ export default function NeedHelpSheet({
 									triggerAndClose("hint", currentChallenge?.id ?? null)
 								}
 							>
-								Show Hint
+								Show hint
 							</Button>
 						</div>
 
-						{/* Review Concept */}
 						{hasDiscover ? (
 							<div className="flex items-start justify-between gap-4 py-4">
 								<div className="flex items-start gap-3">
@@ -226,11 +221,11 @@ export default function NeedHelpSheet({
 									/>
 									<div>
 										<p className="text-sm font-medium text-foreground">
-											Guided Review
+											Review concept
 										</p>
 										<p className="text-xs/relaxed text-muted-foreground">
-											Reopen Discover as an assisted review checkpoint while
-											keeping draft answers saved.
+											Reopen the concept guide as an assisted review with saved
+											answers intact.
 										</p>
 									</div>
 								</div>
@@ -253,7 +248,6 @@ export default function NeedHelpSheet({
 							</div>
 						) : null}
 
-						{/* Worked Example */}
 						<div className="flex items-start justify-between gap-4 py-4">
 							<div className="flex items-start gap-3">
 								{isCheckpointRestricted ? (
@@ -269,14 +263,14 @@ export default function NeedHelpSheet({
 								)}
 								<div>
 									<p className="text-sm font-medium text-foreground">
-										Worked Example
+										Worked example
 									</p>
 									<p className="text-xs/relaxed text-muted-foreground">
 										{isCheckpointRestricted
 											? "Disabled during independent Chapter Checkpoints."
 											: workedExampleAvailable
-												? "Inspect a parallel worked reasoning example. Marks attempt as assisted."
-												: "No worked example configured for this step."}
+												? "View a parallel solved example with reasoning."
+												: "No worked example configured for this challenge."}
 									</p>
 								</div>
 							</div>
@@ -302,7 +296,6 @@ export default function NeedHelpSheet({
 							</Button>
 						</div>
 
-						{/* Simpler Practice */}
 						{simplerPractice ? (
 							<div className="flex flex-col gap-3 py-4">
 								<div className="flex items-start justify-between gap-4">
@@ -313,11 +306,11 @@ export default function NeedHelpSheet({
 										/>
 										<div>
 											<p className="text-sm font-medium text-foreground">
-												Simpler Practice
+												Simpler practice
 											</p>
 											<p className="text-xs/relaxed text-muted-foreground">
-												Warm up with a prerequisite micro-check inside the same
-												engine.
+												Warm up with a prerequisite check before returning to
+												the main challenge.
 											</p>
 										</div>
 									</div>
@@ -346,20 +339,42 @@ export default function NeedHelpSheet({
 								</div>
 
 								{simplerOpen ? (
-									<div className="flex flex-col gap-3 border bg-surface p-4">
+									<div className="flex flex-col gap-3 border border-border bg-surface p-4">
 										<p className="text-sm font-medium text-foreground">
 											{simplerPractice.prompt}
 										</p>
-										<ChoiceResponse
-											questionId={`simpler-${currentChallenge?.id ?? "q"}`}
-											options={simplerPractice.options}
-											value={simplerChoice}
-											onChange={(opt) => {
-												setSimplerChoice(opt);
+										<RadioGroup
+											value={simplerChoice ?? ""}
+											onValueChange={(val) => {
+												setSimplerChoice(val);
 												setSimplerChecked(false);
 											}}
-											labelledBy={`simpler-${currentChallenge?.id ?? "q"}-lbl`}
-										/>
+											className="flex flex-col gap-2"
+										>
+											{simplerPractice.options.map((opt) => {
+												const active = simplerChoice === opt.id;
+												const optId = `simpler-${currentChallenge?.id ?? "q"}-${opt.id}`;
+												return (
+													<label
+														key={opt.id}
+														htmlFor={optId}
+														className={cn(
+															"flex cursor-pointer items-center gap-2.5 border px-3 py-2 text-left text-xs transition-colors",
+															active
+																? "border-primary bg-secondary font-medium text-foreground"
+																: "border-border bg-background text-foreground hover:border-primary/40",
+														)}
+													>
+														<RadioGroupItem
+															id={optId}
+															value={opt.id}
+															className="shrink-0"
+														/>
+														<span>{opt.label}</span>
+													</label>
+												);
+											})}
+										</RadioGroup>
 										<Button
 											type="button"
 											size="sm"
@@ -367,14 +382,14 @@ export default function NeedHelpSheet({
 											disabled={!simplerChoice}
 											onClick={() => setSimplerChecked(true)}
 										>
-											Check Practice Answer
+											Check answer
 										</Button>
 										{simplerChecked ? (
-											<p className="border-t pt-2 text-xs/relaxed text-foreground">
-												<strong>
+											<p className="border-t border-border pt-2.5 text-xs/relaxed text-foreground">
+												<strong className="font-semibold">
 													{simplerChoice === simplerPractice.correctOptionId
-														? "Accurate:"
-														: "Review:"}
+														? "Correct:"
+														: "Note:"}
 												</strong>{" "}
 												{simplerPractice.explanation}
 											</p>
@@ -384,7 +399,6 @@ export default function NeedHelpSheet({
 							</div>
 						) : null}
 
-						{/* Equivalent Independent Retry */}
 						<div className="flex items-start justify-between gap-4 py-4">
 							<div className="flex items-start gap-3">
 								<RefreshCwIcon
@@ -393,11 +407,11 @@ export default function NeedHelpSheet({
 								/>
 								<div>
 									<p className="text-sm font-medium text-foreground">
-										Retry with Equivalent Question
+										Retry with equivalent question
 									</p>
 									<p className="text-xs/relaxed text-muted-foreground">
 										Start a fresh independent attempt with an equivalent
-										variation so your mastery evidence counts.
+										variation so Mastery evidence counts.
 									</p>
 								</div>
 							</div>
@@ -415,7 +429,6 @@ export default function NeedHelpSheet({
 							</Button>
 						</div>
 
-						{/* Save and Exit */}
 						<div className="flex items-start justify-between gap-4 py-4">
 							<div className="flex items-start gap-3">
 								<SaveIcon
@@ -424,10 +437,10 @@ export default function NeedHelpSheet({
 								/>
 								<div>
 									<p className="text-sm font-medium text-foreground">
-										Save and Exit
+										Save &amp; exit
 									</p>
 									<p className="text-xs/relaxed text-muted-foreground">
-										Keep your draft saved and resume later without losing work.
+										Save your current stage and responses to resume later.
 									</p>
 								</div>
 							</div>
@@ -440,7 +453,7 @@ export default function NeedHelpSheet({
 									onSaveAndExit();
 								}}
 							>
-								Save &amp; Exit
+								Save &amp; exit
 							</Button>
 						</div>
 					</div>

@@ -1,3 +1,4 @@
+import type { CareerQuestOverviewContext } from "@/api/clients/learner/career-quest.client";
 import type {
 	AchievementsAndRoadResponse,
 	ReadinessSummary,
@@ -18,9 +19,11 @@ export const scoringClient = {
 					query: { historyLimit },
 				}),
 
-	getSkillMap: (): Promise<SkillMapResponse> =>
+	getSkillMap: (
+		context?: CareerQuestOverviewContext,
+	): Promise<SkillMapResponse> =>
 		isMockMode
-			? unwrapEnvelope(scoringService.getSkillMap())
+			? unwrapEnvelope(scoringService.getSkillMap(context))
 			: httpRequest<SkillMapResponse>("/api/v1/scoring/skill-map"),
 
 	listScoreLedger: (

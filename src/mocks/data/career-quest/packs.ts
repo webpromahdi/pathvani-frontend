@@ -483,4 +483,340 @@ export const ROLE_KNOWLEDGE_PACKS: Record<string, RoleKnowledgePackMetadata> = {
 			},
 		],
 	},
+	"machine-learning-engineer": {
+		packId: "rkp_ml_engineer_v1",
+		careerTrackSlug: "machine-learning-engineer",
+		careerTrackName: "Machine Learning Engineer",
+		version: "1.0.0",
+		scoringGuideRef: "sg_ml_engineer_v1",
+		ragIndexRef: "rkp:machine-learning-engineer:v1.0.0",
+		skills: [
+			{
+				id: "ml-python-data",
+				slug: "python-fundamentals",
+				name: "Python Fundamentals",
+				summary:
+					"Vectorized NumPy/pandas pipelines, reproducible preprocessing, and preventing data leakage.",
+				weight: 25,
+				isMustHave: true,
+				order: 1,
+				chapters: [
+					{
+						id: "ml-ch-python-data-prep",
+						slug: "python-numpy-foundations",
+						skillId: "ml-python-data",
+						title: "NumPy & Vectorization",
+						description:
+							"Vectorized array math, broadcasting rules, and avoiding Python row-loop bottlenecks.",
+						objectives: [
+							"Replace row-by-row Python loops with vectorized NumPy and pandas operations.",
+							"Diagnose unintended array broadcasting bugs before training.",
+						],
+						order: 1,
+						isCheckpointRequired: true,
+						prerequisiteChapterId: null,
+						concepts: [
+							{
+								id: "ml-c-vectorization",
+								slug: "vectorized-numpy",
+								name: "Vectorized NumPy Operations",
+								description:
+									"Contiguous typed memory buffers, broadcasting, and avoiding Python row loops.",
+							},
+							{
+								id: "ml-c-broadcasting",
+								slug: "array-broadcasting",
+								name: "Broadcasting & Shape Alignment",
+								description:
+									"Aligning trailing array dimensions safely with explicit shape checks.",
+							},
+						],
+					},
+					{
+						id: "ml-ch-data-pipelines",
+						slug: "data-pipelines-hygiene",
+						skillId: "ml-python-data",
+						title: "Data Pipelines & Hygiene",
+						description:
+							"scikit-learn Pipelines, leak-free imputation, and reproducible transformations.",
+						objectives: [
+							"Wrap preprocessing steps inside Pipelines so validation folds never leak into training.",
+						],
+						order: 2,
+						isCheckpointRequired: false,
+						prerequisiteChapterId: null,
+						concepts: [
+							{
+								id: "ml-c-leakage",
+								slug: "data-leakage-prevention",
+								name: "Preventing Train-Test Data Leakage",
+								description:
+									"Splitting before fitting scalers/imputers and honoring chronological splits.",
+							},
+						],
+					},
+				],
+			},
+			{
+				id: "ml-statistics",
+				slug: "statistics",
+				name: "Statistics",
+				summary:
+					"Distributions, sampling strategies, cross-validation variance, and hypothesis testing for ML experiments.",
+				weight: 25,
+				isMustHave: true,
+				order: 2,
+				chapters: [
+					{
+						id: "ml-ch-distributions",
+						slug: "distributions-and-sampling",
+						skillId: "ml-statistics",
+						title: "Distributions & Sampling",
+						description:
+							"Summary statistics under heavy skew, stratified sampling, and class-ratio preservation.",
+						objectives: [
+							"Choose outlier-resistant summary metrics and stratified splits for imbalanced labels.",
+						],
+						order: 1,
+						isCheckpointRequired: true,
+						prerequisiteChapterId: null,
+						concepts: [
+							{
+								id: "ml-c-skew-metrics",
+								slug: "skewed-distributions",
+								name: "Mean vs Median Under Skew",
+								description:
+									"Understanding when extreme outliers distort sample averages.",
+							},
+							{
+								id: "ml-c-stratified-sampling",
+								slug: "stratified-sampling",
+								name: "Stratified Sampling",
+								description:
+									"Preserving minority class proportions across train and test splits.",
+							},
+						],
+					},
+					{
+						id: "ml-ch-validation",
+						slug: "cross-validation-variance",
+						skillId: "ml-statistics",
+						title: "Validation & Variance",
+						description:
+							"K-fold vs grouped and time-series cross-validation, bias-variance trade-offs, and confidence intervals.",
+						objectives: [
+							"Select leakage-free cross-validation strategies for grouped or time-ordered data.",
+						],
+						order: 2,
+						isCheckpointRequired: false,
+						prerequisiteChapterId: null,
+						concepts: [
+							{
+								id: "ml-c-cross-validation",
+								slug: "cross-validation",
+								name: "Cross-validation",
+								description:
+									"Estimating generalization error reliably across stratified, grouped, or temporal folds.",
+							},
+						],
+					},
+				],
+			},
+			{
+				id: "ml-evaluation",
+				slug: "model-evaluation",
+				name: "Model Evaluation",
+				summary: "Learn how to measure and compare model performance.",
+				weight: 30,
+				isMustHave: true,
+				order: 3,
+				chapters: [
+					{
+						id: "ml-ch-eval-basics",
+						slug: "evaluation-basics",
+						skillId: "ml-evaluation",
+						title: "Evaluation basics",
+						description:
+							"Train/validation/test separation, simple baselines, and slice-level error analysis.",
+						objectives: [
+							"Keep test sets untouched until final model selection and benchmark against naive baselines.",
+						],
+						order: 1,
+						isCheckpointRequired: true,
+						prerequisiteChapterId: null,
+						concepts: [
+							{
+								id: "ml-c-splits",
+								slug: "train-val-test-splits",
+								name: "Train, validation & test splits",
+								description:
+									"Preventing hyperparameter overfitting by isolating final evaluation data.",
+							},
+							{
+								id: "ml-c-baselines",
+								slug: "baseline-models",
+								name: "Baseline benchmarks",
+								description:
+									"Establishing dummy and linear baselines before iterating on complex models.",
+							},
+							{
+								id: "ml-c-error-slices",
+								slug: "error-analysis-slices",
+								name: "Slice-level error analysis",
+								description:
+									"Inspecting worst-performing cohorts rather than relying only on global averages.",
+							},
+						],
+					},
+					{
+						id: "ml-ch-classification-metrics",
+						slug: "classification-metrics",
+						skillId: "ml-evaluation",
+						title: "Classification metrics",
+						description:
+							"Confusion matrices, accuracy traps, precision-recall trade-offs, and F1 score selection.",
+						objectives: [
+							"Compute and interpret confusion matrix metrics accurately under class imbalance.",
+							"Balance false-positive and false-negative costs using precision, recall, and F1.",
+						],
+						order: 2,
+						isCheckpointRequired: true,
+						prerequisiteChapterId: null,
+						concepts: [
+							{
+								id: "ml-c-confusion-matrix",
+								slug: "confusion-matrix",
+								name: "Confusion matrix",
+								description:
+									"Mapping true/false positives and true/false negatives for binary classifiers.",
+							},
+							{
+								id: "ml-c-accuracy",
+								slug: "accuracy",
+								name: "Accuracy",
+								description:
+									"Understanding when overall accuracy is helpful and when it hides rare-class failure.",
+							},
+							{
+								id: "ml-c-precision-recall",
+								slug: "precision-and-recall",
+								name: "Precision and recall",
+								description:
+									"Measuring prediction purity versus true-positive coverage across decision thresholds.",
+							},
+							{
+								id: "ml-c-f1-score",
+								slug: "f1-score",
+								name: "F1 score",
+								description:
+									"Using the harmonic mean of precision and recall to penalize extreme imbalances.",
+							},
+						],
+					},
+					{
+						id: "ml-ch-regression-metrics",
+						slug: "regression-metrics",
+						skillId: "ml-evaluation",
+						title: "Regression metrics",
+						description:
+							"MAE vs RMSE outlier sensitivity, R-squared caveats, and residual diagnostics.",
+						objectives: [
+							"Select MAE, RMSE, or Huber metrics based on real-world outlier cost.",
+						],
+						order: 3,
+						isCheckpointRequired: true,
+						prerequisiteChapterId: null,
+						concepts: [
+							{
+								id: "ml-c-mae-rmse",
+								slug: "mae-vs-rmse",
+								name: "MAE vs RMSE",
+								description:
+									"Comparing linear L1 error penalties against squared L2 sensitivity to large errors.",
+							},
+							{
+								id: "ml-c-r2-residuals",
+								slug: "r-squared-and-residuals",
+								name: "R-squared & residuals",
+								description:
+									"Diagnosing systematic bias and heteroscedasticity in prediction residuals.",
+							},
+						],
+					},
+					{
+						id: "ml-ch-model-selection",
+						slug: "model-selection",
+						skillId: "ml-evaluation",
+						title: "Model selection",
+						description:
+							"Handling class imbalance with PR-AUC, threshold calibration, and production trade-offs.",
+						objectives: [
+							"Evaluate imbalanced classifiers with PR-AUC and tune thresholds on validation data.",
+						],
+						order: 4,
+						isCheckpointRequired: true,
+						prerequisiteChapterId: "ml-ch-classification-metrics",
+						concepts: [
+							{
+								id: "ml-c-class-imbalance",
+								slug: "class-imbalance",
+								name: "Class imbalance",
+								description:
+									"Choosing PR-AUC, class weighting, and validation threshold tuning for skewed labels.",
+							},
+							{
+								id: "ml-c-threshold-tuning",
+								slug: "threshold-tuning",
+								name: "Decision threshold tuning",
+								description:
+									"Selecting operating points to satisfy domain precision or recall SLAs.",
+							},
+						],
+					},
+				],
+			},
+			{
+				id: "ml-feature-engineering",
+				slug: "feature-engineering",
+				name: "Feature Engineering",
+				summary:
+					"Encoding categorical signals, scaling numeric inputs, and eliminating training-serving skew.",
+				weight: 20,
+				isMustHave: false,
+				order: 4,
+				chapters: [
+					{
+						id: "ml-ch-encoding-scaling",
+						slug: "encoding-and-scaling",
+						skillId: "ml-feature-engineering",
+						title: "Encoding & Scaling",
+						description:
+							"One-hot vs target encoding, tree vs linear scaling requirements, and handling unseen categories.",
+						objectives: [
+							"Match encoding and scaling transformations to model families without leaking targets.",
+						],
+						order: 1,
+						isCheckpointRequired: false,
+						prerequisiteChapterId: null,
+						concepts: [
+							{
+								id: "ml-c-categorical-encoding",
+								slug: "categorical-encoding",
+								name: "Categorical encoding",
+								description:
+									"Handling high-cardinality categories and unseen inference values safely.",
+							},
+							{
+								id: "ml-c-feature-scaling",
+								slug: "feature-scaling",
+								name: "Feature scaling & serving skew",
+								description:
+									"Why distance/gradient models need scaling and how versioned pipelines prevent drift.",
+							},
+						],
+					},
+				],
+			},
+		],
+	},
 };

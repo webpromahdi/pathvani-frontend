@@ -42,7 +42,11 @@ export type ChallengeType =
 	| "practical"
 	| "mcq";
 
-export type ChallengeResponseMode = "single_choice" | "text" | "code_response";
+export type ChallengeResponseMode =
+	| "single_choice"
+	| "multiple_choice"
+	| "text"
+	| "code_response";
 
 export interface ChallengeOption {
 	id: string;
@@ -68,6 +72,7 @@ export interface EquivalentRetryVariant {
 	code?: CodeSnippet;
 	options?: ChallengeOption[];
 	correctOptionId?: string;
+	correctOptionIds?: string[];
 	referenceAnswer: string;
 	requiredConcepts: string[];
 	conceptCriteria: ChallengeConceptCriterion[];
@@ -79,6 +84,7 @@ export interface EquivalentRetryVariant {
  */
 export interface Challenge {
 	id: string;
+	shortTitle?: string;
 	challengeType: ChallengeType;
 	responseMode: ChallengeResponseMode;
 	prompt: string;
@@ -88,10 +94,13 @@ export interface Challenge {
 	codeLanguage?: string;
 	options?: ChallengeOption[];
 	correctOptionId?: string;
+	correctOptionIds?: string[];
 	placeholder?: string;
 	minWords?: number;
 	maxLength?: number;
 	referenceAnswer: string;
+	keyFormula?: string;
+	takeawayTip?: string;
 	requiredConcepts: string[];
 	conceptCriteria: ChallengeConceptCriterion[];
 	commonMisconceptions: string[];
@@ -103,21 +112,26 @@ export interface Challenge {
 	maxPoints: number;
 }
 
-export interface LearningDiagramStep {
-	label: string;
-	detail: string;
+export interface DiscoverConceptCard {
+	title: string;
+	summary: string;
+	formulaOrSyntax?: string;
+}
+
+export interface DiscoverWorkedExample {
+	scenario: string;
+	highlights?: string[];
+	note?: string;
 }
 
 export interface DiscoverStageContent {
 	definition: string;
+	conceptCards?: DiscoverConceptCard[];
+	workedExample?: DiscoverWorkedExample;
 	keyPrinciples: string[];
 	terminology: Array<{ term: string; meaning: string }>;
 	example?: string;
 	codeExample?: CodeSnippet;
-	diagram?: {
-		title: string;
-		steps: LearningDiagramStep[];
-	};
 	commonMisconceptions: string[];
 	whenUsed?: string;
 	interviewAngle?: string;
@@ -126,9 +140,11 @@ export interface DiscoverStageContent {
 
 /** Aligned with backend `questMissionContentJsonSchema`. */
 export interface QuestMissionContent {
+	briefHeadline?: string;
 	missionBrief: string;
 	workplaceContext: string;
 	expectedOutcome: string;
+	learningOutcomes?: string[];
 	discoverStage?: DiscoverStageContent;
 	challenges: Challenge[];
 	scoringGuideRef: string;
@@ -186,17 +202,24 @@ export interface MissionResponse {
 	challengeId: string;
 	responseType: ChallengeResponseMode;
 	optionId?: string;
+	optionIds?: string[];
 	text?: string;
 	updatedAt: string;
 }
 
 export interface ChallengeEvaluationDetail {
 	challengeId: string;
+	shortTitle?: string;
 	prompt: string;
+	scenario?: string;
 	challengeType: ChallengeType;
 	score: number;
 	maxPoints: number;
 	passed: boolean;
+	resultStatus: "correct" | "partial" | "incorrect";
+	userAnswerDisplay?: string;
+	keyFormula?: string;
+	takeawayTip?: string;
 	correctlyExplained: string[];
 	missingOrIncorrect: string[];
 	referenceExplanation: string;
@@ -240,6 +263,7 @@ export interface MissionAttempt {
 		simplerPracticeCompletedIds?: string[];
 		revealedHintChallengeIds?: string[];
 		revealedWorkedExampleChallengeIds?: string[];
+		evaluatedChallenges?: Record<string, ChallengeEvaluationDetail>;
 		sprintTaskId?: string | null;
 		reviewQueueItemId?: string | null;
 	};
@@ -381,6 +405,7 @@ export interface RoleKnowledgePackMetadata {
 
 export interface DailyQuestSummary {
 	dateDhaka: string;
+	dateLabel?: string;
 	batchCode: string | null;
 	batchName: string | null;
 	mission: QuestMission;
@@ -412,17 +437,82 @@ export interface SkillOverviewRow {
 	freshnessFactor: number;
 	totalMissions: number;
 	completedMissions: number;
+	completedChapters: number;
+	totalChapters: number;
 	requiredCheckpointsTotal: number;
 	requiredCheckpointsPassed: number;
 	isCurrentFocus: boolean;
 	chapters: ChapterOverviewRow[];
 }
 
+export type TodayPracticeItemStatus =
+	| "completed"
+	| "in_progress"
+	| "not_started";
+
+export interface TodayPracticeItem {
+	id: string;
+	missionId: string | null;
+	sprintTaskId: string | null;
+	title: string;
+	skillName: string;
+	chapterTitle: string | null;
+	missionType: MissionType;
+	estimatedMinutes: number;
+	status: TodayPracticeItemStatus;
+}
+
+export interface TodayPracticeSummary {
+	dateDhaka: string;
+	dayStatus: "planned" | "rest" | "paused";
+	dayStatusLabel: string | null;
+	completedCount: number;
+	totalCount: number;
+	items: TodayPracticeItem[];
+}
+
+export interface CareerQuestRoadMilestoneSummary {
+	level: number;
+	title: string;
+	xpRequired: number;
+	rewardLabel: string;
+	xpRemaining: number;
+}
+
+export interface CareerQuestRoadSummary {
+	currentLevel: number;
+	currentTitle: string;
+	xpTotal: number;
+	currentLevelMinXp: number;
+	nextMilestone: CareerQuestRoadMilestoneSummary | null;
+	progressToNextPercent: number;
+}
+
+export interface CareerQuestStreakSummary {
+	currentStreak: number;
+	longestStreak: number;
+	activeToday: boolean;
+}
+
+export interface RecommendedMissionChapterProgress {
+	completedMissions: number;
+	totalMissions: number;
+	percent: number;
+}
+
+export type CareerQuestLearnerState =
+	| "new_learner"
+	| "in_progress"
+	| "all_completed"
+	| "pack_unavailable";
+
 export interface CareerQuestOverviewResponse {
 	careerTrackSlug: string;
 	careerTrackName: string;
 	packId: string;
 	packVersion: string;
+	learnerState: CareerQuestLearnerState;
+	isFirstTimeLearner: boolean;
 	accessState: {
 		accessTier: "free" | "paid_pass";
 		hasActivePaidPass: boolean;
@@ -434,6 +524,9 @@ export interface CareerQuestOverviewResponse {
 		mission: QuestMission;
 		progress: MissionProgress;
 		reason: string;
+		activeStage: MissionStage | null;
+		remainingMinutes: number;
+		chapterProgress: RecommendedMissionChapterProgress;
 	} | null;
 	summary: {
 		completedMissions: number;
@@ -443,9 +536,20 @@ export interface CareerQuestOverviewResponse {
 		dueReviewsCount: number;
 		xpTotal: number;
 	};
-	dailyQuest: DailyQuestSummary;
+	todaysPractice: TodayPracticeSummary;
+	careerRoad: CareerQuestRoadSummary;
+	streak: CareerQuestStreakSummary;
+	dailyQuest: DailyQuestSummary | null;
 	dueReviews: ReviewQueueItem[];
 	skills: SkillOverviewRow[];
+}
+
+export interface SkillSwitchOption {
+	id: string;
+	name: string;
+	completedMissions: number;
+	totalMissions: number;
+	proficiencyStatus: SkillOverviewRow["proficiencyStatus"];
 }
 
 export interface SkillDetailResponse {
@@ -455,13 +559,23 @@ export interface SkillDetailResponse {
 	packVersion: string;
 	accessState: CareerQuestOverviewResponse["accessState"];
 	skill: TrackSkillDefinition;
+	availableSkills: SkillSwitchOption[];
 	proficiencyStatus: SkillOverviewRow["proficiencyStatus"];
 	masteryScore: number;
 	freshnessFactor: number;
 	assessmentsCount: number;
+	completedMissions: number;
+	totalMissions: number;
+	passedCheckpoints: number;
+	totalCheckpoints: number;
 	chapters: Array<
 		ChapterOverviewRow & {
-			missions: Array<{ mission: QuestMission; progress: MissionProgress }>;
+			missions: Array<{
+				mission: QuestMission;
+				progress: MissionProgress;
+				activeStage: MissionStage | null;
+				remainingMinutes: number;
+			}>;
 		}
 	>;
 	dueReviews: ReviewQueueItem[];
@@ -508,7 +622,9 @@ export interface MissionSessionResponse {
 		title: string;
 		missionType: MissionType;
 		chapterTitle: string;
+		estimatedMinutes: number;
 	} | null;
+	currentStreak: number;
 	canStartOrEdit: boolean;
 	readOnlyReason: string | null;
 }

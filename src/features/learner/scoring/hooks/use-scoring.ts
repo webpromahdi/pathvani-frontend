@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { CareerQuestOverviewContext } from "@/api/clients/learner/career-quest.client";
 import { scoringClient } from "@/api/clients/learner/scoring.client";
 import type {
 	ScoreLedgerListFilters,
@@ -21,11 +22,14 @@ export function useReadinessSummary(historyLimit = 30, enabled = true) {
 	});
 }
 
-export function useSkillMap(enabled = true) {
+export function useSkillMap(
+	enabled = true,
+	context?: CareerQuestOverviewContext,
+) {
 	const learnerId = useLearnerId();
 	return useQuery({
 		queryKey: learnerKeys.skillMap(learnerId),
-		queryFn: () => scoringClient.getSkillMap(),
+		queryFn: () => scoringClient.getSkillMap(context),
 		enabled,
 		retry: false,
 	});

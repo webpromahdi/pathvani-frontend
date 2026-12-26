@@ -26,7 +26,7 @@ import { mockPersistence } from "@/mocks/stores/persistence";
  * Subscription/Payments, Batches, Sprint) never read or write this store.
  */
 
-export const LEARNER_MOCK_SCHEMA_VERSION = 3;
+export const LEARNER_MOCK_SCHEMA_VERSION = 4;
 
 export interface LearnerRecord {
 	mockSchemaVersion?: number;

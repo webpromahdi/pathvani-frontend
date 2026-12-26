@@ -1,4 +1,7 @@
-import type { ReviewQueueItem } from "@/api/contracts/learner/career-quest";
+import type {
+	MissionProgressStatus,
+	ReviewQueueItem,
+} from "@/api/contracts/learner/career-quest";
 import type {
 	AccessTier,
 	EnrollmentStatus,
@@ -191,7 +194,12 @@ export interface SkillProgress {
 	totalMissionsCount: number;
 	weakConcepts: string[];
 	recommendedMissionIds: string[];
-	recommendedMissions: { id: string; title: string }[];
+	recommendedMissions: {
+		id: string;
+		title: string;
+		hasDraft?: boolean;
+		status?: MissionProgressStatus;
+	}[];
 	dueReviews: ReviewQueueItem[];
 	topics: SkillMapTopicProgress[];
 }

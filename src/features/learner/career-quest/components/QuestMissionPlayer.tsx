@@ -1,78 +1,67 @@
 "use client";
 
-import {
-	ArrowLeftIcon,
-	ArrowRightIcon,
-	BookOpenIcon,
-	CheckCircle2Icon,
-	ClockIcon,
-	ExternalLinkIcon,
-	Loader2Icon,
-	LockIcon,
-	SaveIcon,
-	ShieldCheckIcon,
-} from "lucide-react";
+import { CheckIcon, Loader2Icon, LockIcon } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import type {
 	AssistanceActionType,
+	Challenge,
+	ChallengeEvaluationDetail,
 	MissionAttempt,
 	MissionResponse,
 	MissionStage,
 } from "@/api/contracts/learner/career-quest";
 import { getErrorMessage } from "@/api/errors";
 import AppLink from "@/components/shared/AppLink";
-import CodeBlock from "@/components/shared/CodeBlock";
-import FormErrorAlert from "@/components/shared/FormErrorAlert";
+import BrandLogo from "@/components/shared/BrandLogo";
+import Eyebrow from "@/components/shared/Eyebrow";
+import ModeToggle from "@/components/shared/ModeToggle";
 import { ErrorState, LoadingState } from "@/components/shared/QueryState";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Progress } from "@/components/ui/progress";
 import { LEARNER_ROUTES } from "@/config/routes";
-import ChallengeRunner from "@/features/learner/career-quest/components/ChallengeRunner";
-import MissionFeedbackView from "@/features/learner/career-quest/components/MissionFeedbackView";
-import MissionSummaryView from "@/features/learner/career-quest/components/MissionSummaryView";
+import MissionBriefStage from "@/features/learner/career-quest/components/MissionBriefStage";
+import MissionChallengeStage from "@/features/learner/career-quest/components/MissionChallengeStage";
+import MissionDiscoverStage from "@/features/learner/career-quest/components/MissionDiscoverStage";
+import MissionFeedbackStage from "@/features/learner/career-quest/components/MissionFeedbackStage";
+import MissionStepper from "@/features/learner/career-quest/components/MissionStepper";
+import MissionSummaryStage from "@/features/learner/career-quest/components/MissionSummaryStage";
 import NeedHelpSheet from "@/features/learner/career-quest/components/NeedHelpSheet";
 import {
 	ExpiredPassBanner,
 	FreeQuestGate,
 } from "@/features/learner/career-quest/components/QuestAccessGate";
 import {
+	useEvaluateMissionChallenge,
 	useMissionSession,
 	useRecordMissionAssistance,
 	useSaveMissionDraft,
 	useStartOrResumeMissionAttempt,
 	useSubmitMissionAttempt,
 } from "@/features/learner/career-quest/hooks/use-career-quest";
-import {
-	difficultyLabels,
-	missionStageLabels,
-	missionTypeLabels,
-} from "@/features/learner/career-quest/lib/quest-labels";
+import { missionTypeLabels } from "@/features/learner/career-quest/lib/quest-labels";
 import { useLearnerJourney } from "@/features/learner/shared/hooks/use-learner-queries";
-import { cn } from "@/lib/utils";
+import { useDebouncedCallback } from "@/hooks/use-debounced-callback";
 
-const ORDERED_STAGES: MissionStage[] = [
-	"brief",
-	"discover",
-	"challenge",
-	"feedback",
-	"summary",
-];
-
-function getStageProgress(stage: MissionStage, hasDiscover: boolean): number {
-	const stages = hasDiscover
-		? ORDERED_STAGES
-		: ORDERED_STAGES.filter((s) => s !== "discover");
-	const idx = stages.indexOf(stage);
-	if (idx === -1) return 20;
-	return Math.round(((idx + 1) / stages.length) * 100);
+function isChallengeAnswered(
+	_challenge: Challenge,
+	response: MissionResponse | undefined,
+): boolean {
+	if (!response) return false;
+	if (response.responseType === "single_choice") {
+		return Boolean(response.optionId);
+	}
+	if (response.responseType === "multiple_choice") {
+		return Boolean(response.optionIds && response.optionIds.length > 0);
+	}
+	return Boolean(response.text?.trim());
 }
 
 /**
- * Unified distraction-free Quest Mission player (Doc §4.4–§4.8 & §4.11).
- * Serves Regular Quest Missions, Chapter Checkpoints, Daily Quests, and Targeted Review.
+ * Unified distraction-free Quest Mission Player (Doc §4.4–§4.11).
+ * Serves Regular Quest Missions, Daily Quests, Targeted Reviews, and Chapter Checkpoints
+ * through the 5-stage workflow: Brief → Discover → Challenge → Feedback → Summary,
+ * with per-challenge immediate feedback for multi-challenge missions.
  */
 export default function QuestMissionPlayer({
 	missionId,
@@ -86,13 +75,16 @@ export default function QuestMissionPlayer({
 	const initialModeParam = searchParams.get("mode");
 
 	const journey = useLearnerJourney();
-	const sessionQuery = useMissionSession(
-		missionId,
-		Boolean(journey.data?.enrollment),
-	);
+	const enrollment = journey.data?.enrollment ?? null;
+	const sessionQuery = useMissionSession(missionId, Boolean(enrollment), {
+		enrollment,
+		stage: journey.data?.stage ?? null,
+		careerTrackTitle: journey.data?.careerTrack?.title ?? null,
+	});
 	const startAttempt = useStartOrResumeMissionAttempt();
 	const saveDraft = useSaveMissionDraft();
 	const recordAssistance = useRecordMissionAssistance();
+	const evaluateChallenge = useEvaluateMissionChallenge();
 	const submitAttempt = useSubmitMissionAttempt();
 
 	const [stage, setStage] = useState<MissionStage>("brief");
@@ -102,32 +94,33 @@ export default function QuestMissionPlayer({
 	);
 	const [challengeIndex, setChallengeIndex] = useState(0);
 	const [submitError, setSubmitError] = useState<string | null>(null);
+	const [saveState, setSaveState] = useState<"saved" | "saving">("saved");
 	const initializedMissionRef = useRef<string | null>(null);
 	const submitKeyRef = useRef<string | null>(null);
 
 	const session = sessionQuery.data;
 
-	// Sync initial attempt and stage when mission session loads
 	useEffect(() => {
 		if (!session) return;
-		if (
-			initializedMissionRef.current ===
-			`${session.mission.id}:${session.activeAttempt?.id ?? "none"}`
-		) {
-			return;
-		}
-		initializedMissionRef.current = `${session.mission.id}:${session.activeAttempt?.id ?? "none"}`;
+		const key = `${session.mission.id}:${session.activeAttempt?.id ?? "none"}`;
+		if (initializedMissionRef.current === key) return;
+		initializedMissionRef.current = key;
 
 		const existing = session.activeAttempt;
 		if (existing) {
 			setAttempt(existing);
 			setResponses(existing.responses);
-			setChallengeIndex(existing.savedState.challengeIndex ?? 0);
+			const total = session.mission.content.challenges.length;
+			const safeIdx = Math.min(
+				Math.max(0, existing.savedState.challengeIndex ?? 0),
+				Math.max(0, total - 1),
+			);
+			setChallengeIndex(safeIdx);
 			if (existing.status === "evaluated") {
 				setStage(
 					initialModeParam === "review" && session.mission.content.discoverStage
 						? "discover"
-						: "feedback",
+						: "summary",
 				);
 			} else {
 				setStage(existing.currentStage);
@@ -138,6 +131,7 @@ export default function QuestMissionPlayer({
 			setChallengeIndex(0);
 			setStage("brief");
 		}
+		setSaveState("saved");
 	}, [session, initialModeParam]);
 
 	const mission = session?.mission ?? null;
@@ -145,17 +139,48 @@ export default function QuestMissionPlayer({
 	const challenges = mission?.content.challenges ?? [];
 	const currentChallenge = challenges[challengeIndex] ?? challenges[0] ?? null;
 
-	const answeredCount = useMemo(() => {
-		return challenges.filter((ch) => {
-			const resp = responses[ch.id];
-			if (!resp) return false;
-			return resp.responseType === "single_choice"
-				? Boolean(resp.optionId)
-				: Boolean(resp.text?.trim());
-		}).length;
-	}, [challenges, responses]);
+	const debouncedSaveDraft = useDebouncedCallback(
+		(payload: {
+			attemptId: string;
+			missionId: string;
+			currentStage: MissionStage;
+			responses: Record<string, MissionResponse>;
+			challengeIndex: number;
+		}) => {
+			saveDraft.mutate(payload, {
+				onSuccess: (saved) => {
+					setAttempt(saved);
+					setSaveState("saved");
+				},
+				onError: () => {
+					setSaveState("saved");
+				},
+			});
+		},
+		450,
+	);
 
-	if (journey.isPending || sessionQuery.isPending) {
+	const answeredCount = useMemo(
+		() =>
+			challenges.filter((ch) => isChallengeAnswered(ch, responses[ch.id]))
+				.length,
+		[challenges, responses],
+	);
+
+	// Resolve immediate feedback detail for the active challenge (either mid-attempt or finalized)
+	const activeFeedbackDetail: ChallengeEvaluationDetail | null = useMemo(() => {
+		if (!attempt || !currentChallenge) return null;
+		const fromFinal = attempt.aiEvaluation?.perChallenge.find(
+			(item) => item.challengeId === currentChallenge.id,
+		);
+		if (fromFinal) return fromFinal;
+		const fromDraft =
+			attempt.savedState.evaluatedChallenges?.[currentChallenge.id];
+		if (fromDraft) return fromDraft;
+		return attempt.aiEvaluation?.perChallenge[challengeIndex] ?? null;
+	}, [attempt, currentChallenge, challengeIndex]);
+
+	if (journey.isPending || (Boolean(enrollment) && sessionQuery.isPending)) {
 		return <LoadingState label="Loading Quest Mission" className="min-h-svh" />;
 	}
 	if (journey.isError || sessionQuery.isError) {
@@ -168,12 +193,14 @@ export default function QuestMissionPlayer({
 			/>
 		);
 	}
-	if (!journey.data?.enrollment || !session || !mission) {
+	if (!enrollment || !session || !mission) {
 		return (
 			<div className="mx-auto flex min-h-svh max-w-2xl flex-col items-start justify-center gap-4 px-6">
-				<h1 className="text-xl font-semibold">Mission unavailable</h1>
+				<h1 className="text-xl font-bold text-foreground">
+					Mission unavailable
+				</h1>
 				<p className="text-sm text-muted-foreground">
-					This mission could not be found in your current Career Track.
+					This mission could not be found in your active Career Track.
 				</p>
 				<Button asChild size="lg">
 					<AppLink href={LEARNER_ROUTES.careerQuest}>
@@ -184,9 +211,8 @@ export default function QuestMissionPlayer({
 		);
 	}
 
-	// Free learner access control at route boundary
 	if (session.accessState.accessTier === "free") {
-		const pending = journey.data.subscription?.pendingPayment ?? null;
+		const pending = journey.data?.subscription?.pendingPayment ?? null;
 		return (
 			<div className="mx-auto max-w-4xl px-4 py-10 sm:px-6">
 				<FreeQuestGate
@@ -199,13 +225,14 @@ export default function QuestMissionPlayer({
 		);
 	}
 
-	const persistStage = (
+	const persistImmediate = (
 		activeAttempt: MissionAttempt,
 		nextStage: MissionStage,
 		nextIdx = challengeIndex,
 		nextResponses = responses,
 	) => {
 		if (!session.canStartOrEdit || activeAttempt.status === "evaluated") return;
+		setSaveState("saving");
 		saveDraft.mutate(
 			{
 				attemptId: activeAttempt.id,
@@ -215,20 +242,23 @@ export default function QuestMissionPlayer({
 				challengeIndex: nextIdx,
 			},
 			{
-				onSuccess: (saved) => setAttempt(saved),
+				onSuccess: (saved) => {
+					setAttempt(saved);
+					setSaveState("saved");
+				},
+				onError: () => setSaveState("saved"),
 			},
 		);
 	};
 
-	const handleBeginMission = () => {
+	const ensureAttemptAndEnter = (targetStage: MissionStage) => {
 		if (!session.canStartOrEdit) {
-			if (hasDiscover) setStage("discover");
+			setStage(targetStage);
 			return;
 		}
-		const targetStage: MissionStage = hasDiscover ? "discover" : "challenge";
 		if (attempt && attempt.status === "in_progress") {
 			setStage(targetStage);
-			persistStage(attempt, targetStage);
+			persistImmediate(attempt, targetStage);
 			return;
 		}
 		startAttempt.mutate(
@@ -244,7 +274,12 @@ export default function QuestMissionPlayer({
 					setResponses(created.responses);
 					setChallengeIndex(created.savedState.challengeIndex ?? 0);
 					setStage(targetStage);
-					persistStage(created, targetStage, 0, created.responses);
+					persistImmediate(
+						created,
+						targetStage,
+						created.savedState.challengeIndex ?? 0,
+						created.responses,
+					);
 				},
 				onError: (err) => toast.error(getErrorMessage(err)),
 			},
@@ -256,7 +291,8 @@ export default function QuestMissionPlayer({
 		setResponses(merged);
 		setSubmitError(null);
 		if (attempt && attempt.status === "in_progress" && session.canStartOrEdit) {
-			saveDraft.mutate({
+			setSaveState("saving");
+			debouncedSaveDraft.debounced({
 				attemptId: attempt.id,
 				missionId: mission.id,
 				currentStage: "challenge",
@@ -272,9 +308,10 @@ export default function QuestMissionPlayer({
 	) => {
 		if (type === "back_to_discover") {
 			if (hasDiscover) {
+				debouncedSaveDraft.flush();
 				setStage("discover");
 				if (attempt && attempt.status === "in_progress") {
-					persistStage(attempt, "discover");
+					persistImmediate(attempt, "discover");
 				}
 			}
 			return;
@@ -298,7 +335,7 @@ export default function QuestMissionPlayer({
 					if (type === "review" && hasDiscover) {
 						setStage("discover");
 						toast.info(
-							"Opened Guided Review. Your saved challenge responses are preserved.",
+							"Opened concept review. Your saved challenge responses are preserved.",
 						);
 					} else if (type === "hint") {
 						toast.info(
@@ -306,7 +343,7 @@ export default function QuestMissionPlayer({
 						);
 					} else if (type === "worked_example") {
 						toast.info(
-							"Worked example revealed. Start an equivalent independent retry afterward for Mastery evidence.",
+							"Worked example revealed. Start an equivalent independent retry afterward for Mastery.",
 						);
 					}
 				},
@@ -317,6 +354,7 @@ export default function QuestMissionPlayer({
 
 	const handleEquivalentRetry = () => {
 		if (!session.canStartOrEdit) return;
+		debouncedSaveDraft.cancel();
 		submitKeyRef.current = null;
 		setSubmitError(null);
 		startAttempt.mutate(
@@ -333,7 +371,7 @@ export default function QuestMissionPlayer({
 					setChallengeIndex(0);
 					setStage("challenge");
 					toast.success(
-						"Started a fresh independent equivalent retry. Prior completed work stays preserved.",
+						"Started a fresh independent equivalent retry. Prior progress stays preserved.",
 					);
 				},
 				onError: (err) => toast.error(getErrorMessage(err)),
@@ -341,15 +379,40 @@ export default function QuestMissionPlayer({
 		);
 	};
 
-	const handleSubmit = () => {
-		if (!attempt || attempt.status === "evaluated") return;
-		if (answeredCount === 0) {
-			setSubmitError(
-				"Please answer the challenge before submitting for evaluation.",
-			);
+	const handleSubmitChallenge = () => {
+		if (!attempt || attempt.status === "evaluated" || !currentChallenge) return;
+		const currentResponse = responses[currentChallenge.id];
+		if (!isChallengeAnswered(currentChallenge, currentResponse)) {
+			setSubmitError("Please answer this challenge before submitting.");
 			return;
 		}
 		setSubmitError(null);
+		debouncedSaveDraft.cancel();
+
+		const isLastChallenge = challengeIndex >= challenges.length - 1;
+
+		if (!isLastChallenge && currentResponse) {
+			evaluateChallenge.mutate(
+				{
+					attemptId: attempt.id,
+					missionId: mission.id,
+					challengeId: currentChallenge.id,
+					response: currentResponse,
+					challengeIndex,
+				},
+				{
+					onSuccess: (updated) => {
+						setAttempt(updated);
+						setSaveState("saved");
+						setStage("feedback");
+					},
+					onError: (err) => setSubmitError(getErrorMessage(err)),
+				},
+			);
+			return;
+		}
+
+		// Final challenge: submit full attempt to record Mastery, Score Ledger, XP, Streak & Sprint sync
 		if (!submitKeyRef.current) {
 			submitKeyRef.current = `sub_${attempt.id}_${Date.now().toString(36)}`;
 		}
@@ -362,11 +425,12 @@ export default function QuestMissionPlayer({
 			{
 				onSuccess: (evaluated) => {
 					setAttempt(evaluated);
+					setSaveState("saved");
 					setStage("feedback");
 					toast.success(
 						evaluated.passed
-							? "Response evaluated. Progress and ledger updated."
-							: "Feedback ready. Review missed concepts and try an equivalent retry.",
+							? "Mission evaluated. Progress, XP, and Skill Map updated."
+							: "Feedback ready. Review missed concepts or try an equivalent retry.",
 					);
 				},
 				onError: (err) => setSubmitError(getErrorMessage(err)),
@@ -374,41 +438,42 @@ export default function QuestMissionPlayer({
 		);
 	};
 
-	const handleSaveAndExit = () => {
-		if (attempt && attempt.status === "in_progress" && session.canStartOrEdit) {
-			saveDraft.mutate({
-				attemptId: attempt.id,
-				missionId: mission.id,
-				currentStage: stage,
-				responses,
-				challengeIndex,
-			});
-			toast.success(
-				"Mission progress saved. Resume anytime from Career Quest.",
-			);
+	const handleAdvanceFromFeedback = () => {
+		const hasNext = challengeIndex < challenges.length - 1;
+		if (hasNext) {
+			const nextIdx = challengeIndex + 1;
+			setChallengeIndex(nextIdx);
+			setSubmitError(null);
+			setStage("challenge");
+			if (attempt && attempt.status === "in_progress") {
+				persistImmediate(attempt, "challenge", nextIdx, responses);
+			}
+			return;
 		}
-		router.push(LEARNER_ROUTES.careerQuest);
+		setStage("summary");
 	};
 
-	const handleBack = () => {
-		if (stage === "discover") {
-			setStage("brief");
-			return;
+	const handleSaveAndExit = () => {
+		debouncedSaveDraft.flush();
+		if (attempt && attempt.status === "in_progress" && session.canStartOrEdit) {
+			persistImmediate(attempt, stage, challengeIndex, responses);
+			toast.success("Progress saved. Resume anytime from Career Quest.");
 		}
-		if (stage === "challenge") {
-			if (challengeIndex > 0) {
-				setChallengeIndex((i) => i - 1);
-				return;
-			}
-			setStage(hasDiscover ? "discover" : "brief");
-			return;
-		}
-		if (stage === "feedback") {
-			if (hasDiscover) setStage("discover");
-			return;
-		}
-		if (stage === "summary") {
-			setStage("feedback");
+		router.push(LEARNER_ROUTES.careerQuestSkill(mission.skillId));
+	};
+
+	const handleStageJump = (nextStage: MissionStage) => {
+		debouncedSaveDraft.flush();
+		setStage(nextStage);
+		if (
+			attempt &&
+			attempt.status === "in_progress" &&
+			(nextStage === "brief" ||
+				nextStage === "discover" ||
+				nextStage === "challenge" ||
+				nextStage === "feedback")
+		) {
+			persistImmediate(attempt, nextStage, challengeIndex, responses);
 		}
 	};
 
@@ -419,55 +484,104 @@ export default function QuestMissionPlayer({
 		attempt?.savedState.revealedWorkedExampleChallengeIds ?? [],
 	);
 	const isReadOnlyEvaluated = attempt?.status === "evaluated";
+	const isEvaluating = evaluateChallenge.isPending || submitAttempt.isPending;
+
+	const missionEyebrow = reviewQueueItemId
+		? "Targeted review"
+		: missionTypeLabels[mission.missionType];
+
+	const canRetry =
+		session.canStartOrEdit &&
+		(!session.checkpointMeta || session.checkpointMeta.canStartNewAttempt);
+
+	const hasNextChallenge = challengeIndex < challenges.length - 1;
 
 	return (
 		<div className="flex min-h-svh flex-col bg-background">
-			{/* Distraction-free sticky header */}
-			<header className="sticky top-0 z-30 border-b bg-background">
-				<div className="mx-auto flex h-16 w-full max-w-5xl items-center justify-between gap-4 px-4 sm:px-6">
-					<Button
-						type="button"
-						variant="outline"
-						size="lg"
-						className="h-9 shrink-0 px-3 text-[13px]"
-						onClick={handleSaveAndExit}
+			{/* Distraction-free sticky top bar matching Reference Images */}
+			<header className="sticky top-0 z-30 border-b border-border bg-background">
+				<div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
+					<AppLink
+						href={LEARNER_ROUTES.careerQuest}
+						aria-label="Back to Career Quest"
+						className="inline-flex shrink-0 items-center"
 					>
-						<SaveIcon data-icon="inline-start" />
-						<span className="hidden sm:inline">Save and Exit</span>
-						<span className="sm:hidden">Exit</span>
-					</Button>
+						<BrandLogo decorative className="h-7" />
+					</AppLink>
 
-					<div className="flex min-w-0 flex-col items-end text-right">
-						<p className="max-w-full truncate text-[13px] font-semibold text-foreground">
-							{mission.title}
-						</p>
-						<p className="max-w-full truncate font-mono text-[11px] text-muted-foreground">
-							{session.careerTrackName} · {mission.chapterTitle} ·{" "}
-							<span className="text-primary">{missionStageLabels[stage]}</span>
-						</p>
+					<p className="hidden min-w-0 truncate text-sm font-medium text-foreground md:block">
+						<span>{mission.skillName}</span>
+						<span className="mx-2 text-muted-foreground" aria-hidden="true">
+							/
+						</span>
+						<span className="font-semibold">{mission.chapterTitle}</span>
+					</p>
+
+					<div className="flex shrink-0 items-center gap-3">
+						{session.canStartOrEdit ? (
+							<span
+								role="status"
+								aria-live="polite"
+								className="hidden items-center gap-1 text-xs font-medium text-primary sm:inline-flex"
+							>
+								{saveState === "saving" || saveDraft.isPending ? (
+									<>
+										<Loader2Icon
+											className="size-3.5 animate-spin"
+											aria-hidden="true"
+										/>
+										Saving…
+									</>
+								) : (
+									<>
+										<CheckIcon className="size-3.5" aria-hidden="true" />
+										Saved
+									</>
+								)}
+							</span>
+						) : null}
+
+						<ModeToggle className="size-9" />
+
+						<Button
+							type="button"
+							variant="outline"
+							size="lg"
+							onClick={handleSaveAndExit}
+							className="h-9 border-input bg-card px-3.5 text-xs font-medium text-foreground sm:text-sm"
+						>
+							Save &amp; exit
+						</Button>
 					</div>
 				</div>
-				<Progress
-					value={getStageProgress(stage, hasDiscover)}
-					aria-label={`Mission stage: ${missionStageLabels[stage]}`}
-					className="h-1"
-				/>
 			</header>
 
-			{/* Main comfortably constrained content column */}
+			{/* Main Focused Content */}
 			<main
 				id="main"
-				className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-8 px-4 py-8 sm:px-6 sm:py-12"
+				className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-7 px-4 py-7 sm:px-6 sm:py-10"
 			>
+				{/* 5-Stage Horizontal Stepper */}
+				<MissionStepper
+					currentStage={stage}
+					hasDiscover={hasDiscover}
+					hasAttempt={Boolean(attempt)}
+					hasFeedback={Boolean(activeFeedbackDetail)}
+					hasSummary={Boolean(
+						attempt?.status === "evaluated" && attempt?.aiEvaluation,
+					)}
+					onSelectStage={handleStageJump}
+				/>
+
 				{session.accessState.isPassExpired ? (
 					<ExpiredPassBanner
 						passExpiresAt={session.accessState.passExpiresAt}
-						contextNote="Read-only mode: you can review this concept and past attempt feedback, while starting new paid attempts requires pass renewal."
+						contextNote="Read-only mode: you can review this concept and past feedback, while starting new paid attempts requires pass renewal."
 					/>
 				) : session.readOnlyReason ? (
 					<div
 						role="status"
-						className="flex items-start gap-3 border bg-surface px-4 py-3 text-sm text-muted-foreground"
+						className="flex items-start gap-3 border border-border bg-surface px-4 py-3 text-sm text-muted-foreground"
 					>
 						<LockIcon
 							className="mt-0.5 size-4 shrink-0 text-primary"
@@ -477,525 +591,122 @@ export default function QuestMissionPlayer({
 					</div>
 				) : null}
 
-				{/* Stage indicators */}
-				<nav
-					aria-label="Mission stages"
-					className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b pb-4 font-mono text-[11px]"
-				>
-					{ORDERED_STAGES.filter((s) => hasDiscover || s !== "discover").map(
-						(item, idx) => {
-							const active = stage === item;
-							const clickable =
-								item === "brief" ||
-								(item === "discover" && hasDiscover) ||
-								(item === "challenge" && Boolean(attempt)) ||
-								((item === "feedback" || item === "summary") &&
-									Boolean(attempt?.aiEvaluation));
-							return (
-								<button
-									key={item}
-									type="button"
-									disabled={!clickable}
-									onClick={() => clickable && setStage(item)}
-									className={cn(
-										"inline-flex items-center gap-1.5 transition-colors",
-										active
-											? "font-semibold text-primary"
-											: clickable
-												? "text-muted-foreground hover:text-foreground"
-												: "cursor-not-allowed text-muted-foreground/50",
-									)}
-								>
-									<span>{idx + 1}.</span>
-									<span>{missionStageLabels[item]}</span>
-								</button>
-							);
-						},
-					)}
-				</nav>
-
-				{/* STAGE A: MISSION BRIEF */}
-				{stage === "brief" ? (
-					<section
-						aria-labelledby="brief-heading"
-						className="flex flex-col gap-6"
-					>
-						<div className="flex flex-wrap items-center gap-2 font-mono text-xs text-muted-foreground">
-							<Badge variant="secondary" className="font-mono text-[11px]">
-								{missionTypeLabels[mission.missionType]}
-							</Badge>
-							<Badge
-								variant="outline"
-								className="font-mono text-[11px] font-normal"
-							>
-								{difficultyLabels[mission.difficulty]}
-							</Badge>
-							<span className="inline-flex items-center gap-1">
-								<ClockIcon className="size-3.5" aria-hidden="true" />
-								{mission.estimatedMinutes} min
-							</span>
-							<span>· Pack v{mission.packVersion}</span>
-						</div>
-
-						<h1
-							id="brief-heading"
-							className="text-page font-semibold text-balance text-foreground"
-						>
+				{/* Mission Title + Persistent Need help? trigger */}
+				<div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+					<div className="min-w-0">
+						<Eyebrow className="font-semibold text-primary">
+							{missionEyebrow}
+						</Eyebrow>
+						<h1 className="mt-1 text-3xl font-bold tracking-tight text-foreground sm:text-[2.125rem]">
 							{mission.title}
 						</h1>
-
-						<p className="text-base/relaxed text-foreground">
-							{mission.content.missionBrief}
-						</p>
-
-						<div className="border-l-2 border-primary bg-surface px-5 py-4 text-sm/relaxed">
-							<p className="mb-1 font-mono text-[11px] tracking-[0.12em] text-muted-foreground uppercase">
-								Workplace Context
-							</p>
-							<p className="text-foreground">
-								{mission.content.workplaceContext}
-							</p>
-						</div>
-
-						<dl className="divide-y border-y text-sm/relaxed">
-							<div className="grid gap-2 py-3.5 sm:grid-cols-[11rem_minmax(0,1fr)]">
-								<dt className="text-muted-foreground">Learning outcome</dt>
-								<dd className="text-foreground">
-									{mission.content.expectedOutcome}
-								</dd>
-							</div>
-							<div className="grid gap-2 py-3.5 sm:grid-cols-[11rem_minmax(0,1fr)]">
-								<dt className="text-muted-foreground">Concept</dt>
-								<dd className="font-medium text-foreground">
-									{mission.conceptName}
-								</dd>
-							</div>
-							<div className="grid gap-2 py-3.5 sm:grid-cols-[11rem_minmax(0,1fr)]">
-								<dt className="text-muted-foreground">Passing standard</dt>
-								<dd className="font-mono text-foreground">
-									{mission.passThreshold}% · Independent attempt required for
-									Mastery
-								</dd>
-							</div>
-							{session.checkpointMeta ? (
-								<div className="grid gap-2 py-3.5 sm:grid-cols-[11rem_minmax(0,1fr)]">
-									<dt className="text-muted-foreground">Checkpoint policy</dt>
-									<dd className="text-foreground">
-										Independent assessment (hints disabled during attempt) ·{" "}
-										<span className="font-mono">
-											{session.checkpointMeta.attemptsUsedThisWeek}/
-											{session.checkpointMeta.maxAttemptsPerWeek}
-										</span>{" "}
-										weekly attempts used
-									</dd>
-								</div>
-							) : null}
-						</dl>
-
-						{session.attemptHistory.length > 0 ? (
-							<div className="flex flex-col gap-2 text-xs text-muted-foreground">
-								<p className="font-mono tracking-wider uppercase">
-									Previous attempt history preserved (
-									{session.attemptHistory.length})
-								</p>
-								<ul className="divide-y border-y">
-									{session.attemptHistory.slice(0, 3).map((hist) => (
-										<li
-											key={hist.id}
-											className="flex flex-wrap items-center justify-between gap-2 py-2.5"
-										>
-											<span className="font-mono text-foreground">
-												Attempt #{hist.attemptNumber}
-												{hist.isEquivalentRetry ? " · Equivalent retry" : ""}
-											</span>
-											<span className="font-mono">
-												{hist.status === "evaluated"
-													? `${hist.score}% · ${hist.isIndependent ? "Independent" : "Assisted"}`
-													: "Saved draft"}
-											</span>
-										</li>
-									))}
-								</ul>
-							</div>
-						) : null}
-					</section>
-				) : null}
-
-				{/* STAGE B: DISCOVER THE CONCEPT */}
-				{stage === "discover" && mission.content.discoverStage ? (
-					<section
-						aria-labelledby="discover-heading"
-						className="flex flex-col gap-7"
-					>
-						<div className="flex flex-col gap-2">
-							<span className="font-mono text-xs tracking-[0.14em] text-primary uppercase">
-								Discover · {mission.conceptName}
-							</span>
-							<h1
-								id="discover-heading"
-								className="text-2xl font-semibold text-foreground"
-							>
-								{mission.title}
-							</h1>
-						</div>
-
-						<p className="text-base/relaxed text-foreground">
-							{mission.content.discoverStage.definition}
-						</p>
-
-						<div className="flex flex-col gap-3">
-							<h2 className="font-mono text-xs font-medium tracking-[0.12em] text-muted-foreground uppercase">
-								Key principles
-							</h2>
-							<ul className="flex flex-col gap-2.5 text-[15px]/relaxed text-foreground">
-								{mission.content.discoverStage.keyPrinciples.map(
-									(principle) => (
-										<li key={principle} className="flex items-start gap-2.5">
-											<CheckCircle2Icon
-												className="mt-1 size-4 shrink-0 text-primary"
-												aria-hidden="true"
-											/>
-											<span>{principle}</span>
-										</li>
-									),
-								)}
-							</ul>
-						</div>
-
-						{mission.content.discoverStage.codeExample ? (
-							<div className="flex flex-col gap-2">
-								<h2 className="font-mono text-xs font-medium tracking-[0.12em] text-muted-foreground uppercase">
-									Technical example
-								</h2>
-								<CodeBlock
-									snippet={mission.content.discoverStage.codeExample}
-								/>
-							</div>
-						) : null}
-
-						{mission.content.discoverStage.diagram ? (
-							<div className="flex flex-col gap-3 border bg-surface p-5">
-								<p className="font-mono text-xs font-medium tracking-[0.12em] text-primary uppercase">
-									{mission.content.discoverStage.diagram.title}
-								</p>
-								<ol className="grid gap-3 sm:grid-cols-3">
-									{mission.content.discoverStage.diagram.steps.map(
-										(step, i) => (
-											<li
-												key={step.label}
-												className="flex flex-col gap-1 border bg-background p-3.5"
-											>
-												<span className="font-mono text-[11px] font-semibold text-primary">
-													0{i + 1} · {step.label}
-												</span>
-												<span className="text-xs/relaxed text-muted-foreground">
-													{step.detail}
-												</span>
-											</li>
-										),
-									)}
-								</ol>
-							</div>
-						) : null}
-
-						{mission.content.discoverStage.terminology.length > 0 ? (
-							<div className="flex flex-col gap-2">
-								<h2 className="font-mono text-xs font-medium tracking-[0.12em] text-muted-foreground uppercase">
-									Important terminology
-								</h2>
-								<dl className="divide-y border-y text-sm/relaxed">
-									{mission.content.discoverStage.terminology.map((item) => (
-										<div
-											key={item.term}
-											className="grid gap-1.5 py-3 sm:grid-cols-[12rem_minmax(0,1fr)]"
-										>
-											<dt className="font-mono font-medium text-foreground">
-												{item.term}
-											</dt>
-											<dd className="text-muted-foreground">{item.meaning}</dd>
-										</div>
-									))}
-								</dl>
-							</div>
-						) : null}
-
-						{mission.content.discoverStage.commonMisconceptions.length > 0 ? (
-							<div className="border-l-2 border-highlight-strong bg-surface px-5 py-4">
-								<h2 className="font-mono text-xs font-medium tracking-[0.12em] text-highlight-strong uppercase">
-									Common misconceptions
-								</h2>
-								<ul className="mt-2 flex flex-col gap-1.5 text-sm/relaxed text-foreground">
-									{mission.content.discoverStage.commonMisconceptions.map(
-										(item) => (
-											<li key={item}>· {item}</li>
-										),
-									)}
-								</ul>
-							</div>
-						) : null}
-
-						{mission.content.discoverStage.interviewAngle ? (
-							<div className="flex flex-col gap-1.5 border-t pt-5">
-								<h2 className="font-mono text-xs font-medium tracking-[0.12em] text-muted-foreground uppercase">
-									Interview perspective
-								</h2>
-								<p className="text-sm/relaxed text-foreground">
-									{mission.content.discoverStage.interviewAngle}
-								</p>
-							</div>
-						) : null}
-
-						{mission.content.discoverStage.recommendedResources.length > 0 ? (
-							<div className="flex flex-col gap-2 border-t pt-5">
-								<h2 className="font-mono text-xs font-medium tracking-[0.12em] text-muted-foreground uppercase">
-									Reference documentation
-								</h2>
-								<ul className="flex flex-col gap-1.5 text-sm">
-									{mission.content.discoverStage.recommendedResources.map(
-										(res) => (
-											<li key={res.url}>
-												<a
-													href={res.url}
-													target="_blank"
-													rel="noreferrer"
-													className="inline-flex items-center gap-1.5 font-medium text-primary underline-offset-4 hover:underline"
-												>
-													<BookOpenIcon
-														className="size-3.5"
-														aria-hidden="true"
-													/>
-													<span>{res.title}</span>
-													<ExternalLinkIcon
-														className="size-3"
-														aria-hidden="true"
-													/>
-												</a>
-											</li>
-										),
-									)}
-								</ul>
-							</div>
-						) : null}
-					</section>
-				) : null}
-
-				{/* STAGE C: INTERACTIVE CHALLENGE */}
-				{stage === "challenge" && currentChallenge ? (
-					<div className="flex flex-col gap-6">
-						{attempt && !attempt.isIndependent ? (
-							<div
-								role="status"
-								className="flex items-center justify-between gap-3 border border-warning/40 bg-surface px-4 py-2.5 text-xs text-foreground"
-							>
-								<span>
-									Assisted attempt active — feedback will be saved, excluded
-									from Mastery until an independent retry.
-								</span>
-							</div>
-						) : (
-							<div className="flex items-center justify-between gap-3 border-b pb-3 text-xs text-muted-foreground">
-								<span className="inline-flex items-center gap-1.5 font-medium text-foreground">
-									<ShieldCheckIcon
-										className="size-3.5 text-success"
-										aria-hidden="true"
-									/>
-									Independent attempt (eligible for Mastery evidence)
-								</span>
-								<span className="font-mono">
-									{answeredCount}/{challenges.length} answered
-									{saveDraft.isPending ? " · Saving…" : ""}
-								</span>
-							</div>
-						)}
-
-						{challenges.length > 1 ? (
-							<div
-								role="tablist"
-								aria-label="Mission challenges"
-								className="flex flex-wrap gap-2"
-							>
-								{challenges.map((ch, idx) => {
-									const hasAns = Boolean(
-										responses[ch.id]?.optionId ||
-											responses[ch.id]?.text?.trim(),
-									);
-									return (
-										<button
-											key={ch.id}
-											type="button"
-											role="tab"
-											aria-selected={idx === challengeIndex}
-											onClick={() => setChallengeIndex(idx)}
-											className={cn(
-												"border px-3 py-1.5 font-mono text-xs transition-colors",
-												idx === challengeIndex
-													? "border-primary bg-primary text-primary-foreground"
-													: hasAns
-														? "border-primary/40 bg-secondary text-primary"
-														: "border-border text-muted-foreground hover:text-foreground",
-											)}
-										>
-											Challenge {idx + 1}
-											{hasAns ? " ✓" : ""}
-										</button>
-									);
-								})}
-							</div>
-						) : null}
-
-						<ChallengeRunner
-							key={`${attempt?.id ?? "draft"}-${currentChallenge.id}`}
-							challenge={currentChallenge}
-							index={challengeIndex}
-							total={challenges.length}
-							skillName={mission.skillName}
-							chapterTitle={mission.chapterTitle}
-							response={responses[currentChallenge.id]}
-							onChange={handleResponseChange}
-							useRetryVariant={Boolean(attempt?.isEquivalentRetry)}
-							hintRevealed={revealedHints.has(currentChallenge.id)}
-							workedExampleRevealed={revealedExamples.has(currentChallenge.id)}
-							disabled={isReadOnlyEvaluated || !session.canStartOrEdit}
-						/>
-
-						<FormErrorAlert title="Unable to submit" message={submitError} />
 					</div>
-				) : null}
-
-				{/* STAGE D: IMMEDIATE FEEDBACK */}
-				{stage === "feedback" && attempt?.aiEvaluation ? (
-					<MissionFeedbackView
-						attempt={attempt}
-						feedback={attempt.aiEvaluation}
-					/>
-				) : null}
-
-				{/* STAGE E: PROGRESS & CONTINUATION */}
-				{stage === "summary" && attempt ? (
-					<MissionSummaryView
-						session={session}
-						attempt={attempt}
-						onReviewConcept={() => setStage("discover")}
-						onRetryChallenge={handleEquivalentRetry}
-						isRetrying={startAttempt.isPending}
-					/>
-				) : null}
-			</main>
-
-			{/* Shared sticky footer with Back, persistent Need Help?, and Primary action */}
-			<footer className="sticky bottom-0 z-20 border-t bg-background">
-				<div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
-					<Button
-						type="button"
-						variant="ghost"
-						size="xl"
-						className="px-3 font-medium"
-						disabled={stage === "brief"}
-						onClick={handleBack}
-					>
-						<ArrowLeftIcon data-icon="inline-start" />
-						<span className="hidden sm:inline">Back</span>
-					</Button>
 
 					<NeedHelpSheet
 						mission={mission}
 						attempt={attempt}
 						currentChallenge={currentChallenge}
-						canUseActions={session.canStartOrEdit}
+						canUseActions={
+							session.canStartOrEdit && Boolean(attempt) && !isReadOnlyEvaluated
+						}
 						isRecording={recordAssistance.isPending || startAttempt.isPending}
 						onAssistance={handleAssistance}
 						onEquivalentRetry={handleEquivalentRetry}
 						onSaveAndExit={handleSaveAndExit}
 					/>
-
-					<div>
-						{stage === "brief" ? (
-							<Button
-								type="button"
-								size="xl"
-								disabled={startAttempt.isPending}
-								onClick={handleBeginMission}
-							>
-								{startAttempt.isPending ? (
-									<Loader2Icon className="animate-spin" aria-hidden="true" />
-								) : null}
-								{attempt?.status === "in_progress"
-									? "Resume Mission"
-									: mission.missionType === "chapter_checkpoint"
-										? "Begin Checkpoint"
-										: "Begin Mission"}
-								<ArrowRightIcon data-icon="inline-end" />
-							</Button>
-						) : stage === "discover" ? (
-							<Button
-								type="button"
-								size="xl"
-								disabled={!session.canStartOrEdit && !attempt?.aiEvaluation}
-								onClick={() => {
-									if (attempt?.status === "evaluated") {
-										setStage("feedback");
-										return;
-									}
-									if (attempt) {
-										setStage("challenge");
-										persistStage(attempt, "challenge");
-									} else {
-										handleBeginMission();
-									}
-								}}
-							>
-								{attempt?.status === "evaluated"
-									? "Back to Feedback"
-									: "Continue to Challenge"}
-								<ArrowRightIcon data-icon="inline-end" />
-							</Button>
-						) : stage === "challenge" ? (
-							challengeIndex < challenges.length - 1 ? (
-								<Button
-									type="button"
-									size="xl"
-									onClick={() => setChallengeIndex((i) => i + 1)}
-								>
-									Next Challenge
-									<ArrowRightIcon data-icon="inline-end" />
-								</Button>
-							) : (
-								<Button
-									type="button"
-									size="xl"
-									disabled={
-										submitAttempt.isPending ||
-										isReadOnlyEvaluated ||
-										!session.canStartOrEdit
-									}
-									onClick={handleSubmit}
-								>
-									{submitAttempt.isPending ? (
-										<Loader2Icon className="animate-spin" aria-hidden="true" />
-									) : null}
-									{submitAttempt.isPending ? "Evaluating…" : "Submit Response"}
-								</Button>
-							)
-						) : stage === "feedback" ? (
-							<Button
-								type="button"
-								size="xl"
-								onClick={() => setStage("summary")}
-							>
-								Save Progress &amp; Continue
-								<ArrowRightIcon data-icon="inline-end" />
-							</Button>
-						) : (
-							<Button asChild size="xl">
-								<AppLink href={LEARNER_ROUTES.careerQuest}>
-									Career Quest
-									<ArrowRightIcon data-icon="inline-end" />
-								</AppLink>
-							</Button>
-						)}
-					</div>
 				</div>
-			</footer>
+
+				{/* STAGE 1: BRIEF */}
+				{stage === "brief" ? (
+					<MissionBriefStage
+						session={session}
+						attempt={attempt}
+						hasDiscover={hasDiscover}
+						isReviewMode={Boolean(reviewQueueItemId)}
+						isStarting={startAttempt.isPending}
+						onContinue={() => {
+							if (
+								attempt?.status === "in_progress" &&
+								(attempt.currentStage === "challenge" ||
+									attempt.currentStage === "feedback")
+							) {
+								setStage(attempt.currentStage);
+							} else {
+								ensureAttemptAndEnter(hasDiscover ? "discover" : "challenge");
+							}
+						}}
+					/>
+				) : null}
+
+				{/* STAGE 2: DISCOVER */}
+				{stage === "discover" && hasDiscover ? (
+					<MissionDiscoverStage
+						mission={mission}
+						hasSavedDraft={
+							attempt?.status === "in_progress" && answeredCount > 0
+						}
+						isStarting={startAttempt.isPending}
+						canStartChallenge={session.canStartOrEdit || Boolean(attempt)}
+						onBackToBrief={() => handleStageJump("brief")}
+						onContinueToChallenge={() => ensureAttemptAndEnter("challenge")}
+					/>
+				) : null}
+
+				{/* STAGE 3: CHALLENGE */}
+				{stage === "challenge" && currentChallenge ? (
+					<MissionChallengeStage
+						challenge={currentChallenge}
+						challengeIndex={challengeIndex}
+						totalChallenges={challenges.length}
+						attempt={attempt}
+						response={responses[currentChallenge.id]}
+						useRetryVariant={Boolean(attempt?.isEquivalentRetry)}
+						hintRevealed={revealedHints.has(currentChallenge.id)}
+						workedExampleRevealed={revealedExamples.has(currentChallenge.id)}
+						hasDiscover={hasDiscover}
+						disabled={!session.canStartOrEdit || isReadOnlyEvaluated}
+						isSubmitting={isEvaluating}
+						submitError={submitError}
+						onChangeResponse={handleResponseChange}
+						onBack={() => {
+							if (challengeIndex > 0) {
+								setChallengeIndex((i) => i - 1);
+								setSubmitError(null);
+							} else {
+								handleStageJump(hasDiscover ? "discover" : "brief");
+							}
+						}}
+						onNextOrSubmit={handleSubmitChallenge}
+					/>
+				) : null}
+
+				{/* STAGE 4: FEEDBACK */}
+				{stage === "feedback" && attempt && activeFeedbackDetail ? (
+					<MissionFeedbackStage
+						attempt={attempt}
+						detail={activeFeedbackDetail}
+						challengeIndex={challengeIndex}
+						totalChallenges={challenges.length}
+						hasNextChallenge={hasNextChallenge}
+						hasDiscover={hasDiscover}
+						canRetry={canRetry}
+						isRetrying={startAttempt.isPending}
+						onReviewConcept={() => handleStageJump("discover")}
+						onRetryChallenge={handleEquivalentRetry}
+						onNextOrSummary={handleAdvanceFromFeedback}
+					/>
+				) : null}
+
+				{/* STAGE 5: SUMMARY */}
+				{stage === "summary" && attempt ? (
+					<MissionSummaryStage
+						session={session}
+						attempt={attempt}
+						onRetryChallenge={handleEquivalentRetry}
+						isRetrying={startAttempt.isPending}
+					/>
+				) : null}
+			</main>
 		</div>
 	);
 }

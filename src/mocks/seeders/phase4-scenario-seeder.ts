@@ -12,9 +12,9 @@ import type {
 } from "@/api/contracts/learner/scoring";
 import { addCalendarDays, toDhakaDateString } from "@/lib/dhaka-date";
 import {
-	getDailyQuestForBatchAndDate,
+	findDailyQuestForBatchAndDate,
+	findTrackPack,
 	getTrackMissions,
-	getTrackPack,
 } from "@/mocks/data/career-quest";
 import { evaluateMissionResponses } from "@/mocks/engines/mission-evaluator";
 import {
@@ -37,7 +37,18 @@ function makePassingResponses(
 ): Record<string, MissionResponse> {
 	const map: Record<string, MissionResponse> = {};
 	for (const ch of mission.content.challenges) {
-		if (ch.responseMode === "single_choice" && ch.correctOptionId) {
+		if (
+			ch.responseMode === "multiple_choice" &&
+			ch.correctOptionIds &&
+			ch.correctOptionIds.length > 0
+		) {
+			map[ch.id] = {
+				challengeId: ch.id,
+				responseType: "multiple_choice",
+				optionIds: [...ch.correctOptionIds],
+				updatedAt: atIso,
+			};
+		} else if (ch.responseMode === "single_choice" && ch.correctOptionId) {
 			map[ch.id] = {
 				challengeId: ch.id,
 				responseType: "single_choice",
@@ -62,7 +73,17 @@ function makeWeakResponses(
 ): Record<string, MissionResponse> {
 	const map: Record<string, MissionResponse> = {};
 	for (const ch of mission.content.challenges) {
-		if (ch.responseMode === "single_choice" && ch.options) {
+		if (ch.responseMode === "multiple_choice" && ch.options) {
+			const wrong =
+				ch.options.find((opt) => !ch.correctOptionIds?.includes(opt.id)) ??
+				ch.options[0];
+			map[ch.id] = {
+				challengeId: ch.id,
+				responseType: "multiple_choice",
+				optionIds: wrong ? [wrong.id] : [],
+				updatedAt: atIso,
+			};
+		} else if (ch.responseMode === "single_choice" && ch.options) {
 			const wrong =
 				ch.options.find((opt) => opt.id !== ch.correctOptionId) ??
 				ch.options[0];
@@ -315,7 +336,10 @@ export function hydratePhase4ScenarioState(
 	if (!enrollment) return record;
 
 	const todayDhaka = toDhakaDateString(asOfDate);
-	const pack = getTrackPack(enrollment.careerTrackSlug);
+	const pack = findTrackPack(enrollment.careerTrackSlug);
+	if (!pack) {
+		return record;
+	}
 	const trackMissions = getTrackMissions(enrollment.careerTrackSlug);
 	const standardMissions = trackMissions.filter(
 		(m) => m.missionType === "standard",
@@ -323,7 +347,7 @@ export function hydratePhase4ScenarioState(
 	const checkpoints = trackMissions.filter(
 		(m) => m.missionType === "chapter_checkpoint",
 	);
-	const dailyMission = getDailyQuestForBatchAndDate(
+	const dailyMission = findDailyQuestForBatchAndDate(
 		enrollment.careerTrackSlug,
 		enrollment.batchId,
 		todayDhaka,
@@ -427,12 +451,13 @@ export function hydratePhase4ScenarioState(
 		scenario === "payment_cancelled" ||
 		scenario === "paid_new"
 	) {
+		const freshReviewQueue = scenario === "paid_new" ? [] : reviewQueue;
 		const evaluated = computeFullScoringEvaluation({
 			enrollment,
 			sprintDays: record.sprintDays,
 			missionAttempts,
 			scoreLedger,
-			reviewQueue,
+			reviewQueue: freshReviewQueue,
 			xpEvents,
 			persistedAchievements: [],
 			dailyHistory: [],
@@ -444,13 +469,15 @@ export function hydratePhase4ScenarioState(
 			enrollment: {
 				...enrollment,
 				xpTotal: 0,
+				currentStreak: 0,
+				longestStreak: 0,
 				preMentorScore: evaluated.readiness.scores.preMentorScore,
 				readinessScore: 0,
 				achievementsCount: evaluated.nextPersistedAchievements.length,
 			},
 			missionAttempts,
 			scoreLedger,
-			reviewQueue,
+			reviewQueue: freshReviewQueue,
 			xpEvents,
 			persistedAchievements: evaluated.nextPersistedAchievements,
 			dailyScoreHistory: [],
@@ -468,18 +495,193 @@ export function hydratePhase4ScenarioState(
 	const cp1 = checkpoints[1];
 
 	if (scenario === "paid" || scenario === "paid_pauses") {
-		addEvaluated(m0, { pass: true, daysAgo: 7, xp: 45, scoreOverride: 88 });
-		addEvaluated(m1, { pass: true, daysAgo: 5, xp: 45, scoreOverride: 82 });
-		addEvaluated(cp0, { pass: true, daysAgo: 4, xp: 100, scoreOverride: 86 });
-		addEvaluated(m2, { pass: true, daysAgo: 2, xp: 55, scoreOverride: 78 });
-		// One assisted mission so Score Ledger visibly shows independent vs assisted distinction
-		addEvaluated(m3, {
-			pass: true,
-			assisted: true,
-			daysAgo: 1,
-			xp: 30,
-			scoreOverride: 80,
-		});
+		if (enrollment.careerTrackSlug === "machine-learning-engineer") {
+			// Seed realistic ML Engineer progress: Python Fundamentals mastered, Statistics proficient,
+			// Model Evaluation developing with "Precision and recall" active in Challenge stage,
+			// Feature Engineering not yet assessed, and Class imbalance + Cross-validation due for review.
+			const byId = new Map(trackMissions.map((m) => [m.id, m]));
+			// Remove Feature Engineering baseline diagnostic entry so it stays cleanly Not assessed
+			for (let i = scoreLedger.length - 1; i >= 0; i -= 1) {
+				if (scoreLedger[i]?.skillNodeId === "ml-feature-engineering") {
+					scoreLedger.splice(i, 1);
+				}
+			}
+			// Skill 1 (Python Fundamentals): completed + mastered
+			addEvaluated(byId.get("ml-m-vectorization"), {
+				pass: true,
+				daysAgo: 9,
+				xp: 45,
+				scoreOverride: 92,
+			});
+			addEvaluated(byId.get("ml-m-broadcasting"), {
+				pass: true,
+				daysAgo: 8,
+				xp: 45,
+				scoreOverride: 88,
+			});
+			addEvaluated(byId.get("ml-cp-python-data-prep"), {
+				pass: true,
+				daysAgo: 7,
+				xp: 100,
+				scoreOverride: 90,
+			});
+			addEvaluated(byId.get("ml-m-data-leakage"), {
+				pass: true,
+				daysAgo: 6,
+				xp: 45,
+				scoreOverride: 86,
+			});
+			// Skill 2 (Statistics): proficient
+			addEvaluated(byId.get("ml-m-skew-metrics"), {
+				pass: true,
+				daysAgo: 5,
+				xp: 45,
+				scoreOverride: 78,
+			});
+			addEvaluated(byId.get("ml-m-stratified-sampling"), {
+				pass: true,
+				daysAgo: 4,
+				xp: 45,
+				scoreOverride: 76,
+			});
+			addEvaluated(byId.get("ml-cp-distributions"), {
+				pass: true,
+				daysAgo: 3,
+				xp: 100,
+				scoreOverride: 74,
+			});
+			// Skill 3 (Model Evaluation): Ch 01 completed + Ch 02 Confusion matrix & Accuracy completed + Precision & recall in progress
+			addEvaluated(byId.get("ml-m-splits"), {
+				pass: true,
+				daysAgo: 3,
+				xp: 40,
+				scoreOverride: 74,
+			});
+			addEvaluated(byId.get("ml-m-baselines"), {
+				pass: true,
+				daysAgo: 2,
+				xp: 40,
+				scoreOverride: 72,
+			});
+			addEvaluated(byId.get("ml-m-error-slices"), {
+				pass: true,
+				daysAgo: 2,
+				xp: 45,
+				scoreOverride: 76,
+			});
+			addEvaluated(byId.get("ml-cp-eval-basics"), {
+				pass: true,
+				daysAgo: 1,
+				xp: 100,
+				scoreOverride: 78,
+			});
+			addEvaluated(byId.get("ml-m-confusion-matrix"), {
+				pass: true,
+				daysAgo: 1,
+				xp: 45,
+				scoreOverride: 74,
+			});
+			addEvaluated(byId.get("ml-m-accuracy"), {
+				pass: true,
+				daysAgo: 0,
+				xp: 45,
+				scoreOverride: 72,
+			});
+
+			const prMission = byId.get("ml-m-precision-recall");
+			if (prMission) {
+				const draftIso = new Date(Date.now() - 8 * 60 * 1000).toISOString();
+				missionAttempts.push({
+					id: `matt_draft_pr_${prMission.id}`,
+					enrollmentId: enrollment.id,
+					userId: enrollment.learnerId,
+					missionId: prMission.id,
+					packId: prMission.packId,
+					packVersion: prMission.packVersion,
+					attemptNumber: 1,
+					status: "in_progress",
+					currentStage: "challenge",
+					savedState: { challengeIndex: 0 },
+					responses: {},
+					usedHint: false,
+					usedWorkedExample: false,
+					usedReview: false,
+					usedSimplerPractice: false,
+					isEquivalentRetry: false,
+					assistanceEvents: [],
+					isIndependent: true,
+					isScoringEligible: true,
+					score: null,
+					passed: false,
+					xpAwarded: 0,
+					xpCapNote: null,
+					aiEvaluation: null,
+					startedAt: draftIso,
+					lastSavedAt: draftIso,
+					submittedAt: null,
+				});
+			}
+
+			// Ensure Class imbalance & Cross-validation are due in Targeted Review
+			reviewQueue.length = 0;
+			const imbMission = byId.get("ml-m-class-imbalance");
+			const cvMission = byId.get("ml-m-cross-validation");
+			if (imbMission) {
+				reviewQueue.push({
+					id: `revq_${imbMission.conceptId}`,
+					conceptId: imbMission.conceptId,
+					conceptName: imbMission.conceptName,
+					skillId: imbMission.skillId,
+					skillName: imbMission.skillName,
+					chapterId: imbMission.chapterId,
+					chapterTitle: imbMission.chapterTitle,
+					missionId: imbMission.id,
+					reason:
+						"From your Skill Test — review PR-AUC and class weighting on skewed labels.",
+					source: "diagnostic",
+					scheduledFor: todayDhaka,
+					status: "due",
+					intervalDays: 1,
+					consecutivePasses: 0,
+					lastReviewedAt: null,
+					history: [],
+				});
+			}
+			if (cvMission) {
+				reviewQueue.push({
+					id: `revq_${cvMission.conceptId}`,
+					conceptId: cvMission.conceptId,
+					conceptName: cvMission.conceptName,
+					skillId: cvMission.skillId,
+					skillName: cvMission.skillName,
+					chapterId: cvMission.chapterId,
+					chapterTitle: cvMission.chapterTitle,
+					missionId: cvMission.id,
+					reason:
+						"From your Skill Test — distinguish GroupKFold and TimeSeriesSplit from random K-Fold.",
+					source: "diagnostic",
+					scheduledFor: todayDhaka,
+					status: "due",
+					intervalDays: 1,
+					consecutivePasses: 0,
+					lastReviewedAt: null,
+					history: [],
+				});
+			}
+		} else {
+			addEvaluated(m0, { pass: true, daysAgo: 7, xp: 45, scoreOverride: 88 });
+			addEvaluated(m1, { pass: true, daysAgo: 5, xp: 45, scoreOverride: 82 });
+			addEvaluated(cp0, { pass: true, daysAgo: 4, xp: 100, scoreOverride: 86 });
+			addEvaluated(m2, { pass: true, daysAgo: 2, xp: 55, scoreOverride: 78 });
+			// One assisted mission so Score Ledger visibly shows independent vs assisted distinction
+			addEvaluated(m3, {
+				pass: true,
+				assisted: true,
+				daysAgo: 1,
+				xp: 30,
+				scoreOverride: 80,
+			});
+		}
 
 		dailyScoreHistory = buildDailyHistory({
 			todayDhaka,
@@ -712,14 +914,65 @@ export function hydratePhase4ScenarioState(
 		});
 	} else if (scenario === "daily_quest_done") {
 		addEvaluated(m0, { pass: true, daysAgo: 3, xp: 45, scoreOverride: 88 });
-		addEvaluated(dailyMission, {
-			attemptNumber: 1,
-			pass: true,
-			assisted: false,
-			daysAgo: 0,
-			xp: 50,
-			scoreOverride: 100,
-		});
+		if (dailyMission) {
+			addEvaluated(dailyMission, {
+				attemptNumber: 1,
+				pass: true,
+				assisted: false,
+				daysAgo: 0,
+				xp: 50,
+				scoreOverride: 100,
+			});
+		}
+	} else if (scenario === "sprint_all_done_today") {
+		addEvaluated(m0, { pass: true, daysAgo: 5, xp: 45, scoreOverride: 90 });
+		addEvaluated(m1, { pass: true, daysAgo: 3, xp: 45, scoreOverride: 86 });
+		addEvaluated(cp0, { pass: true, daysAgo: 2, xp: 100, scoreOverride: 91 });
+		addEvaluated(m2, { pass: true, daysAgo: 1, xp: 55, scoreOverride: 84 });
+
+		const todayDay = record.sprintDays.find(
+			(d) => d.calendarDate === todayDhaka,
+		);
+		const seededMissionIds = new Set(missionAttempts.map((a) => a.missionId));
+		if (todayDay) {
+			for (const task of todayDay.plannedTasks) {
+				task.completed = true;
+				task.status = "completed";
+				if (task.referenceId && !seededMissionIds.has(task.referenceId)) {
+					const matchedMission = trackMissions.find(
+						(m) => m.id === task.referenceId,
+					);
+					if (matchedMission) {
+						addEvaluated(matchedMission, {
+							pass: true,
+							assisted: false,
+							daysAgo: 0,
+							xp: matchedMission.maxXp,
+							scoreOverride: 92,
+						});
+						seededMissionIds.add(matchedMission.id);
+					}
+				}
+			}
+			todayDay.focusedMinutes = 40;
+			todayDay.isActiveDay = true;
+		}
+		if (dailyMission && !seededMissionIds.has(dailyMission.id)) {
+			addEvaluated(dailyMission, {
+				pass: true,
+				assisted: false,
+				daysAgo: 0,
+				xp: 50,
+				scoreOverride: 100,
+			});
+		}
+		// Mark review queue completed so empty review queue state is cleanly testable
+		for (const item of reviewQueue) {
+			item.status = "completed";
+			item.consecutivePasses = 3;
+			item.scheduledFor = addCalendarDays(todayDhaka, 14);
+			item.lastReviewedAt = daysAgoIso(0);
+		}
 	} else if (scenario === "review_due") {
 		addEvaluated(m0, { pass: true, daysAgo: 6, xp: 45, scoreOverride: 90 });
 		addEvaluated(m3 ?? m2, {
@@ -814,6 +1067,12 @@ export function hydratePhase4ScenarioState(
 				},
 				createdAt: daysAgoIso(1),
 			});
+		}
+		for (const item of reviewQueue) {
+			item.status = "completed";
+			item.consecutivePasses = 3;
+			item.scheduledFor = addCalendarDays(todayDhaka, 14);
+			item.lastReviewedAt = daysAgoIso(1);
 		}
 		dailyScoreHistory = buildDailyHistory({
 			todayDhaka,

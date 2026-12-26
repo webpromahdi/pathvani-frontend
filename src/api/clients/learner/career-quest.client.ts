@@ -10,6 +10,8 @@ import type {
 	MissionStage,
 	SkillDetailResponse,
 } from "@/api/contracts/learner/career-quest";
+import type { Enrollment } from "@/api/contracts/learner/enrollment";
+import type { LearnerStage } from "@/api/contracts/learner/learner";
 import { httpRequest, unwrapEnvelope } from "@/api/http-client";
 import { isMockMode } from "@/config/env";
 import {
@@ -22,34 +24,51 @@ import {
 } from "@/mocks/data/career-quest";
 import { careerQuestService } from "@/mocks/handlers/learner/career-quest.handler";
 
+export interface CareerQuestOverviewContext {
+	enrollment?: Enrollment | null;
+	stage?: LearnerStage | null;
+	careerTrackTitle?: string | null;
+}
+
 type Unwrapped<T> = T extends Promise<ApiResponse<infer D>> ? D : never;
 export type ReviewQueuePayload = Unwrapped<
 	ReturnType<typeof careerQuestService.getReviewQueue>
 >;
 
 export const careerQuestClient = {
-	getOverview: (): Promise<CareerQuestOverviewResponse> =>
+	getOverview: (
+		context?: CareerQuestOverviewContext,
+	): Promise<CareerQuestOverviewResponse> =>
 		isMockMode
-			? unwrapEnvelope(careerQuestService.getOverview())
+			? unwrapEnvelope(careerQuestService.getOverview(context))
 			: httpRequest<CareerQuestOverviewResponse>("/api/v1/career-quest"),
 
-	getSkillDetail: (skillId: string): Promise<SkillDetailResponse> =>
+	getSkillDetail: (
+		skillId: string,
+		context?: CareerQuestOverviewContext,
+	): Promise<SkillDetailResponse> =>
 		isMockMode
-			? unwrapEnvelope(careerQuestService.getSkillDetail(skillId))
+			? unwrapEnvelope(careerQuestService.getSkillDetail(skillId, context))
 			: httpRequest<SkillDetailResponse>(
 					`/api/v1/career-quest/skills/${encodeURIComponent(skillId)}`,
 				),
 
-	getChapterDetail: (chapterId: string): Promise<ChapterDetailResponse> =>
+	getChapterDetail: (
+		chapterId: string,
+		context?: CareerQuestOverviewContext,
+	): Promise<ChapterDetailResponse> =>
 		isMockMode
-			? unwrapEnvelope(careerQuestService.getChapterDetail(chapterId))
+			? unwrapEnvelope(careerQuestService.getChapterDetail(chapterId, context))
 			: httpRequest<ChapterDetailResponse>(
 					`/api/v1/career-quest/chapters/${encodeURIComponent(chapterId)}`,
 				),
 
-	getMissionSession: (missionId: string): Promise<MissionSessionResponse> =>
+	getMissionSession: (
+		missionId: string,
+		context?: CareerQuestOverviewContext,
+	): Promise<MissionSessionResponse> =>
 		isMockMode
-			? unwrapEnvelope(careerQuestService.getMissionSession(missionId))
+			? unwrapEnvelope(careerQuestService.getMissionSession(missionId, context))
 			: httpRequest<MissionSessionResponse>(
 					`/api/v1/career-quest/missions/${encodeURIComponent(missionId)}`,
 				),
@@ -92,6 +111,19 @@ export const careerQuestClient = {
 					{ method: "POST", body: input },
 				),
 
+	evaluateChallenge: (input: {
+		attemptId: string;
+		challengeId: string;
+		response: MissionResponse;
+		challengeIndex?: number;
+	}): Promise<MissionAttempt> =>
+		isMockMode
+			? unwrapEnvelope(careerQuestService.evaluateChallenge(input))
+			: httpRequest<MissionAttempt>(
+					`/api/v1/career-quest/attempts/${encodeURIComponent(input.attemptId)}/challenges/${encodeURIComponent(input.challengeId)}/evaluate`,
+					{ method: "POST", body: input },
+				),
+
 	submitAttempt: (input: {
 		attemptId: string;
 		responses: Record<string, MissionResponse>;
@@ -109,9 +141,11 @@ export const careerQuestClient = {
 			? unwrapEnvelope(careerQuestService.getDailyQuest())
 			: httpRequest<DailyQuestSummary>("/api/v1/career-quest/daily"),
 
-	getReviewQueue: (): Promise<ReviewQueuePayload> =>
+	getReviewQueue: (
+		context?: CareerQuestOverviewContext,
+	): Promise<ReviewQueuePayload> =>
 		isMockMode
-			? unwrapEnvelope(careerQuestService.getReviewQueue())
+			? unwrapEnvelope(careerQuestService.getReviewQueue(context))
 			: httpRequest<ReviewQueuePayload>("/api/v1/career-quest/review-queue"),
 
 	getStaticSkillIds: (): string[] => (isMockMode ? getAllStaticSkillIds() : []),
