@@ -2,7 +2,6 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { httpSessionStore } from "@/api/auth-session-store";
-import { devScenarioClient } from "@/api/clients/dev-scenario.client";
 import {
 	type DiagnosticSession,
 	diagnosticClient,
@@ -24,10 +23,7 @@ import type {
 	Enrollment,
 	IntakeProfile,
 } from "@/api/contracts/learner/enrollment";
-import type {
-	LearnerJourney,
-	LearnerScenario,
-} from "@/api/contracts/learner/learner";
+import type { LearnerJourney } from "@/api/contracts/learner/learner";
 import { setAuthenticatedSessionCache } from "@/features/auth/lib/session-cache";
 import { learnerKeys, useLearnerId } from "./use-learner-queries";
 
@@ -338,32 +334,5 @@ export function useUpdatePreferences() {
 				queryKey: learnerKeys.all(learnerId),
 			});
 		},
-	});
-}
-
-export function useApplyScenario() {
-	const queryClient = useQueryClient();
-	const learnerId = useLearnerId();
-	return useMutation({
-		mutationFn: ({
-			scenario,
-			careerTrackSlug,
-		}: {
-			scenario: LearnerScenario;
-			careerTrackSlug: string;
-		}) => devScenarioClient.applyScenario(scenario, careerTrackSlug),
-		onSuccess: () =>
-			queryClient.removeQueries({ queryKey: learnerKeys.all(learnerId) }),
-	});
-}
-
-export function useResetScenario() {
-	const queryClient = useQueryClient();
-	const learnerId = useLearnerId();
-	return useMutation({
-		mutationFn: (careerTrackSlug?: string) =>
-			devScenarioClient.resetScenario(careerTrackSlug),
-		onSuccess: () =>
-			queryClient.removeQueries({ queryKey: learnerKeys.all(learnerId) }),
 	});
 }

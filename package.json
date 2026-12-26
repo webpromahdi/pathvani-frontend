@@ -15,7 +15,7 @@
     "check": "npx @biomejs/biome check ./src",
     "check:fix": "npx @biomejs/biome check --write ./src",
     "typecheck": "tsc --noEmit",
-    "test": "node --import ./scripts/ts-alias-loader.mjs --test src/mocks/__tests__/phase4-regression.test.ts src/api/__tests__/auth-integration.test.ts src/api/__tests__/tracks-pricing-enrollment.test.ts src/api/__tests__/learner-profile-cv-diagnostic-subscription.test.ts src/api/__tests__/payments-batch-sprint-integration.test.ts src/api/__tests__/diagnostic-results-unified.test.ts"
+    "test": "node --import ./scripts/ts-alias-loader.mjs --test src/api/__tests__/auth-integration.test.ts src/api/__tests__/tracks-pricing-enrollment.test.ts src/api/__tests__/learner-profile-cv-diagnostic-subscription.test.ts src/api/__tests__/payments-batch-sprint-integration.test.ts src/api/__tests__/diagnostic-results-unified.test.ts src/api/__tests__/career-quest-skill-map-integration.test.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.16",

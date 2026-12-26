@@ -7,27 +7,75 @@ import {
 	ZapIcon,
 } from "lucide-react";
 import { toast } from "sonner";
-import type { DailyQuestSummary } from "@/api/contracts/learner/career-quest";
+import {
+	type DailyQuestSummary,
+	formatDailyQuestShareCardText,
+} from "@/api/contracts/learner/career-quest";
 import AppLink from "@/components/shared/AppLink";
 import { Button } from "@/components/ui/button";
 import { LEARNER_ROUTES } from "@/config/routes";
+import { useDailyQuestShareCard } from "@/features/learner/career-quest/hooks/use-career-quest";
 
 interface DailyQuestCardProps {
+	enrollmentId: string;
 	dailyQuest: DailyQuestSummary | null;
 	isPassExpired: boolean;
 }
 
 export default function DailyQuestCard({
+	enrollmentId,
 	dailyQuest,
 	isPassExpired,
 }: DailyQuestCardProps) {
+	const shareCardQuery = useDailyQuestShareCard(
+		enrollmentId,
+		Boolean(dailyQuest?.shareCardAvailable),
+	);
+
 	if (!dailyQuest) {
 		return null;
 	}
 
-	const { mission, completedToday, latestAttempt, shareSummaryText } =
-		dailyQuest;
-	const hasDraft = latestAttempt?.status === "in_progress";
+	const {
+		mission,
+		completedToday,
+		xpAwardedToday,
+		dailyQuestXpPotential,
+		activeAttemptId,
+		shareCardAvailable,
+	} = dailyQuest;
+
+	if (!mission) {
+		return (
+			<section
+				aria-labelledby="daily-quest-card-heading"
+				className="flex flex-col gap-3 border border-border bg-card p-5"
+			>
+				<div className="flex items-center gap-2">
+					<ZapIcon
+						className="size-4 shrink-0 text-primary"
+						aria-hidden="true"
+					/>
+					<h2
+						id="daily-quest-card-heading"
+						className="text-base font-bold text-foreground"
+					>
+						Daily Quest
+					</h2>
+				</div>
+				<p className="text-xs/relaxed text-muted-foreground">
+					{isPassExpired
+						? "Daily Quests pause when your 3-Month Pass expires."
+						: "Today's Batch Daily Quest is not available yet."}
+				</p>
+			</section>
+		);
+	}
+
+	const hasDraft = Boolean(activeAttemptId);
+	const shareSummaryText = shareCardQuery.data
+		? formatDailyQuestShareCardText(shareCardQuery.data)
+		: null;
 
 	const handleCopyShare = async () => {
 		if (!shareSummaryText) return;
@@ -63,15 +111,15 @@ export default function DailyQuestCard({
 						<CheckCircle2Icon className="size-3.5" aria-hidden="true" />
 						<span>
 							Completed today
-							{latestAttempt?.score !== null &&
-							latestAttempt?.score !== undefined
-								? ` · ${latestAttempt.score}%`
+							{mission.latestScore !== null
+								? ` · ${Math.round(mission.latestScore)}%`
 								: ""}
+							{xpAwardedToday > 0 ? ` · +${xpAwardedToday} XP` : ""}
 						</span>
 					</p>
 				) : (
 					<p className="text-xs text-muted-foreground tabular-nums">
-						{mission.estimatedMinutes} min · +{mission.maxXp} XP
+						{mission.estimatedMinutes} min · +{dailyQuestXpPotential} XP
 					</p>
 				)}
 			</div>
@@ -89,7 +137,7 @@ export default function DailyQuestCard({
 							<ArrowRightIcon data-icon="inline-end" aria-hidden="true" />
 						</AppLink>
 					</Button>
-					{shareSummaryText ? (
+					{shareCardAvailable && shareSummaryText ? (
 						<Button
 							type="button"
 							variant="ghost"

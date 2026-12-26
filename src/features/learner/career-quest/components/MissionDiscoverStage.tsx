@@ -9,7 +9,7 @@ import {
 	ExternalLinkIcon,
 } from "lucide-react";
 import { useState } from "react";
-import type { QuestMission } from "@/api/contracts/learner/career-quest";
+import type { LearnerSafeMission } from "@/api/contracts/learner/career-quest";
 import CodeBlock from "@/components/shared/CodeBlock";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,7 +20,7 @@ import {
 import { cn } from "@/lib/utils";
 
 interface MissionDiscoverStageProps {
-	mission: QuestMission;
+	mission: LearnerSafeMission;
 	hasSavedDraft: boolean;
 	isStarting: boolean;
 	canStartChallenge: boolean;
@@ -39,11 +39,10 @@ export default function MissionDiscoverStage({
 	const [mistakeOpen, setMistakeOpen] = useState(false);
 	const [detailsOpen, setDetailsOpen] = useState(false);
 
-	const discover = mission.content.discoverStage;
+	const discover = mission.discoverStage;
 	if (!discover) return null;
 
-	const hasConceptCards =
-		Boolean(discover.conceptCards) && (discover.conceptCards?.length ?? 0) >= 2;
+	const hasConceptCards = discover.conceptCards.length >= 2;
 	const hasWorkedSection = Boolean(
 		discover.workedExample || discover.codeExample || discover.example,
 	);
@@ -64,8 +63,8 @@ export default function MissionDiscoverStage({
 				Discover the concept
 			</span>
 
-			{/* Top Concept Block: 2-Column Side-by-Side Cards OR Focused Single-Concept View */}
-			{hasConceptCards && discover.conceptCards ? (
+			{/* Top Concept Block */}
+			{hasConceptCards ? (
 				<div className="grid gap-6 sm:grid-cols-2 sm:gap-0 sm:divide-x sm:divide-border">
 					{discover.conceptCards.map((card, idx) => (
 						<div
@@ -91,7 +90,7 @@ export default function MissionDiscoverStage({
 				<div className="flex flex-col gap-4">
 					<div className="flex flex-col gap-2">
 						<h2 className="text-xl font-bold tracking-tight text-foreground">
-							{mission.conceptName}
+							{mission.conceptName ?? mission.title}
 						</h2>
 						<p className="text-[15px]/relaxed text-foreground">
 							{discover.definition}
@@ -114,7 +113,7 @@ export default function MissionDiscoverStage({
 				</div>
 			)}
 
-			{/* Worked Example Section matching Reference Image 1 */}
+			{/* Worked Example Section */}
 			{hasWorkedSection ? (
 				<div className="flex flex-col gap-3 border-t border-border pt-5">
 					<div className="flex items-center gap-2">
@@ -156,7 +155,7 @@ export default function MissionDiscoverStage({
 				</div>
 			) : null}
 
-			{/* Collapsible Accordions (Common mistake + optional Terminology / Interview notes) */}
+			{/* Collapsible Accordions */}
 			<div className="divide-y divide-border border-y border-border">
 				{discover.commonMisconceptions.length > 0 ? (
 					<Collapsible open={mistakeOpen} onOpenChange={setMistakeOpen}>

@@ -5,31 +5,66 @@ import {
 	ArrowUpRightIcon,
 	BarChart2Icon,
 	BookOpenIcon,
+	Loader2Icon,
 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import type { SkillDetailResponse } from "@/api/contracts/learner/career-quest";
+import { getErrorMessage } from "@/api/errors";
 import AppLink from "@/components/shared/AppLink";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { LEARNER_ROUTES } from "@/config/routes";
+import { useStartReviewMission } from "@/features/learner/career-quest/hooks/use-career-quest";
 import {
 	reviewSourceLabels,
 	skillStatusLabels,
 } from "@/features/learner/career-quest/lib/quest-labels";
 
 interface SkillProgressSidebarProps {
+	enrollmentId: string;
 	data: SkillDetailResponse;
 	isPassExpired: boolean;
 }
 
 export default function SkillProgressSidebar({
+	enrollmentId,
 	data,
 	isPassExpired,
 }: SkillProgressSidebarProps) {
+	const router = useRouter();
+	const startReview = useStartReviewMission();
+
 	const percent =
 		data.totalMissions > 0
 			? Math.round((data.completedMissions / data.totalMissions) * 100)
 			: 0;
 	const primaryReview = data.dueReviews[0] ?? null;
+
+	const handleReviewConcept = () => {
+		if (!primaryReview) return;
+		if (isPassExpired) {
+			if (primaryReview.missionId) {
+				router.push(
+					`${LEARNER_ROUTES.careerQuestMission(primaryReview.missionId)}?reviewId=${encodeURIComponent(primaryReview.id)}`,
+				);
+			} else {
+				router.push(LEARNER_ROUTES.careerQuestReview);
+			}
+			return;
+		}
+		startReview.mutate(
+			{ enrollmentId, reviewItemId: primaryReview.id },
+			{
+				onSuccess: (res) => {
+					router.push(
+						`${LEARNER_ROUTES.careerQuestMission(res.missionId)}?reviewId=${encodeURIComponent(primaryReview.id)}`,
+					);
+				},
+				onError: (err) => toast.error(getErrorMessage(err)),
+			},
+		);
+	};
 
 	return (
 		<aside
@@ -84,21 +119,21 @@ export default function SkillProgressSidebar({
 					<div className="flex items-center justify-between gap-4 py-3">
 						<dt className="text-muted-foreground">Mastery</dt>
 						<dd className="font-semibold text-foreground">
-							{skillStatusLabels[data.proficiencyStatus]}
+							{skillStatusLabels[data.skill.status]}
 						</dd>
 					</div>
-					{data.assessmentsCount > 0 && data.freshnessFactor < 1 ? (
+					{data.skill.assessmentsCount > 0 && data.skill.freshnessFactor < 1 ? (
 						<div className="flex items-center justify-between gap-4 py-3">
 							<dt className="text-muted-foreground">Freshness</dt>
 							<dd className="font-mono text-xs font-semibold text-foreground tabular-nums">
-								{Math.round(data.freshnessFactor * 100)}%
+								{Math.round(data.skill.freshnessFactor * 100)}%
 							</dd>
 						</div>
 					) : null}
 				</dl>
 
 				<AppLink
-					href={`${LEARNER_ROUTES.skillMap}?skill=${encodeURIComponent(data.skill.id)}`}
+					href={`${LEARNER_ROUTES.skillMap}?skill=${encodeURIComponent(data.skill.skillNodeId)}`}
 					className="inline-flex w-fit items-center gap-1 text-sm font-medium text-primary underline-offset-4 hover:underline"
 				>
 					<span>View Skill Map</span>
@@ -136,17 +171,28 @@ export default function SkillProgressSidebar({
 						</div>
 
 						<Button
-							asChild
+							type="button"
 							variant="outline"
 							size="lg"
+							disabled={startReview.isPending}
+							onClick={handleReviewConcept}
 							className="w-full border-primary text-primary hover:bg-secondary"
 						>
-							<AppLink
-								href={`${LEARNER_ROUTES.careerQuestMission(primaryReview.missionId)}?reviewId=${encodeURIComponent(primaryReview.id)}`}
-							>
-								{isPassExpired ? "Inspect concept" : "Review concept"}
-								<ArrowRightIcon data-icon="inline-end" aria-hidden="true" />
-							</AppLink>
+							{startReview.isPending ? (
+								<>
+									<Loader2Icon
+										className="size-4 animate-spin"
+										data-icon="inline-start"
+										aria-hidden="true"
+									/>
+									Preparing review…
+								</>
+							) : (
+								<>
+									{isPassExpired ? "Inspect concept" : "Review concept"}
+									<ArrowRightIcon data-icon="inline-end" aria-hidden="true" />
+								</>
+							)}
 						</Button>
 
 						{data.dueReviews.length > 1 ? (

@@ -35,7 +35,10 @@ import {
 	SheetTitle,
 } from "@/components/ui/sheet";
 import { LEARNER_ROUTES } from "@/config/routes";
-import { useScoreLedger } from "@/features/learner/scoring/hooks/use-scoring";
+import {
+	useScoreLedger,
+	useSkillMap,
+} from "@/features/learner/scoring/hooks/use-scoring";
 import { useLearnerJourney } from "@/features/learner/shared/hooks/use-learner-queries";
 import { formatIsoTimestampInDhaka } from "@/lib/dhaka-date";
 import { cn } from "@/lib/utils";
@@ -69,9 +72,12 @@ function getEligibilityPresentation(entry: ScoreLedgerEntry) {
 			eligible: true,
 		};
 	}
-	if (entry.evidence.isScoringEligible === false) {
+	if (entry.evidence.isScoringEligible === false || !entry.isMasteryEligible) {
 		return {
-			label: "Assisted (excluded)",
+			label:
+				entry.evidence.isScoringEligible === false
+					? "Assisted (excluded)"
+					: "Activity / Info",
 			eligible: false,
 		};
 	}
@@ -94,11 +100,19 @@ export default function ScoreLedgerView() {
 		null,
 	);
 
-	const hasEnrollment = Boolean(journey.data?.enrollment);
+	const enrollmentId =
+		journey.data?.enrollment?.id ?? journey.data?.enrollmentId ?? null;
+	const hasEnrollment = Boolean(enrollmentId);
 	const ledgerQuery = useScoreLedger(
+		enrollmentId,
 		{ page, limit: 12, eventType, skillNodeId, eligibility },
 		hasEnrollment,
 	);
+	const skillMapQuery = useSkillMap(enrollmentId, {}, hasEnrollment);
+	const availableSkills = (skillMapQuery.data?.skills ?? []).map((skill) => ({
+		id: skill.skillNodeId,
+		name: skill.name,
+	}));
 
 	if (journey.isPending || (hasEnrollment && ledgerQuery.isPending)) {
 		return <LoadingState label="Loading Score Ledger" />;
@@ -177,7 +191,7 @@ export default function ScoreLedgerView() {
 						</SelectTrigger>
 						<SelectContent>
 							<SelectItem value="all">All skills</SelectItem>
-							{data.availableSkills.map((skill) => (
+							{availableSkills.map((skill) => (
 								<SelectItem key={skill.id} value={skill.id}>
 									{skill.name}
 								</SelectItem>

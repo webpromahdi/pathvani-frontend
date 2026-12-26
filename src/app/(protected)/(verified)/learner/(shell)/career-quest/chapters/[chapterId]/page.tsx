@@ -1,26 +1,11 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { careerQuestClient } from "@/api/clients/learner/career-quest.client";
 import { LoadingState } from "@/components/shared/QueryState";
 import ChapterDetailView from "@/features/learner/career-quest/screens/ChapterDetailScreen";
 
-export function generateStaticParams() {
-	return careerQuestClient
-		.getStaticChapterIds()
-		.map((chapterId) => ({ chapterId }));
-}
-
-export async function generateMetadata({
-	params,
-}: {
-	params: Promise<{ chapterId: string }>;
-}): Promise<Metadata> {
-	const { chapterId } = await params;
-	return {
-		title:
-			careerQuestClient.getChapterMetaTitle(chapterId) ?? "Chapter Pathway",
-	};
-}
+export const metadata: Metadata = {
+	title: "Chapter Pathway · Career Quest",
+};
 
 async function ChapterResolver({
 	params,

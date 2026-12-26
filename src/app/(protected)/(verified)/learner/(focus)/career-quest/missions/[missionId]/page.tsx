@@ -1,25 +1,11 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { careerQuestClient } from "@/api/clients/learner/career-quest.client";
 import { LoadingState } from "@/components/shared/QueryState";
 import QuestMissionPlayer from "@/features/learner/career-quest/components/QuestMissionPlayer";
 
-export function generateStaticParams() {
-	return careerQuestClient
-		.getStaticMissionIds()
-		.map((missionId) => ({ missionId }));
-}
-
-export async function generateMetadata({
-	params,
-}: {
-	params: Promise<{ missionId: string }>;
-}): Promise<Metadata> {
-	const { missionId } = await params;
-	return {
-		title: careerQuestClient.getMissionMetaTitle(missionId) ?? "Quest Mission",
-	};
-}
+export const metadata: Metadata = {
+	title: "Quest Mission · Career Quest",
+};
 
 async function MissionResolver({
 	params,

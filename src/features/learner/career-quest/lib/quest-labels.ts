@@ -2,12 +2,16 @@ import type {
 	ChallengeResponseMode,
 	ChallengeType,
 	DifficultyLevel,
-	MissionProgressStatus,
+	MissionDisplayStatus,
+	MissionGenerationStatus,
 	MissionStage,
 	MissionType,
 	ReviewQueueSource,
 } from "@/api/contracts/learner/career-quest";
-import type { SkillProficiencyStatus } from "@/api/contracts/learner/scoring";
+import type {
+	SkillFreshnessStatus,
+	SkillProficiencyStatus,
+} from "@/api/contracts/learner/scoring";
 
 export const missionTypeLabels: Record<MissionType, string> = {
 	standard: "Quest Mission",
@@ -54,18 +58,30 @@ export const missionStageLabels: Record<MissionStage, string> = {
 	summary: "Summary",
 };
 
-export const missionProgressLabels: Record<MissionProgressStatus, string> = {
-	completed: "Completed",
+export const missionStatusLabels: Record<MissionDisplayStatus, string> = {
+	passed: "Completed",
+	completed: "Attempted",
 	in_progress: "In progress",
 	available: "Available",
-	review_recommended: "Review recommended",
+	failed: "Retry recommended",
 	locked: "Locked",
+};
+
+export const generationStatusLabels: Record<MissionGenerationStatus, string> = {
+	queued: "Queued for generation",
+	planning: "Planning mission objectives",
+	retrieving: "Retrieving Role Knowledge Pack evidence",
+	generating: "Authoring concept lesson & challenges",
+	validating: "Validating technical accuracy",
+	completed: "Mission ready",
+	failed: "Generation failed",
 };
 
 export const reviewSourceLabels: Record<ReviewQueueSource, string> = {
 	diagnostic: "From your Skill Test",
 	quest_mission: "From Quest Mission",
 	chapter_checkpoint: "From Chapter Checkpoint",
+	skill_freshness: "Skill freshness refresh",
 	peer_interview: "From Peer Interview",
 	mentor_interview: "From Mentor Interview",
 };
@@ -76,6 +92,13 @@ export const skillStatusLabels: Record<SkillProficiencyStatus, string> = {
 	developing: "Developing",
 	needs_improvement: "Needs improvement",
 	not_assessed: "Not assessed",
+};
+
+export const freshnessStatusLabels: Record<SkillFreshnessStatus, string> = {
+	fresh: "Fresh",
+	cooling: "Cooling",
+	decayed: "Needs refresh",
+	suspended: "Decay paused",
 };
 
 export const skillStatusStyles: Record<

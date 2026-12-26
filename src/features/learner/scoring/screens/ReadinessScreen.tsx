@@ -29,8 +29,10 @@ const mentorLevelLabels = {
 
 export default function ReadinessView() {
 	const journey = useLearnerJourney();
-	const hasEnrollment = Boolean(journey.data?.enrollment);
-	const readinessQuery = useReadinessSummary(30, hasEnrollment);
+	const enrollmentId =
+		journey.data?.enrollment?.id ?? journey.data?.enrollmentId ?? null;
+	const hasEnrollment = Boolean(enrollmentId);
+	const readinessQuery = useReadinessSummary(enrollmentId, 30, hasEnrollment);
 
 	if (journey.isPending || (hasEnrollment && readinessQuery.isPending)) {
 		return <LoadingState label="Loading Readiness Score" />;
@@ -82,10 +84,12 @@ export default function ReadinessView() {
 	);
 	const mockGate = gates.mockInterviewGate;
 
+	const trackName = journey.data?.careerTrack?.title ?? "Career Track";
+
 	return (
 		<div className="flex flex-col gap-10">
 			<WorkspacePageHeader
-				eyebrow={`Readiness Analytics · ${data.careerTrackName} · Config v${config.version}`}
+				eyebrow={`Readiness Analytics · ${trackName} · Config v${config.version}`}
 				title={
 					scores.isCompleteReadinessScore
 						? "Readiness Score"
