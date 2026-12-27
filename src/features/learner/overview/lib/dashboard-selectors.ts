@@ -1235,8 +1235,8 @@ export function resolveTodayActivitiesModel(params: {
 			},
 			{
 				id: "record-skill-map",
-				title: "Dynamic Skill Map",
-				subtitle: "Proficiency & checkpoints",
+				title: "My Skill Progress",
+				subtitle: "Mastery & topic progress",
 				category: "record",
 				status: "readonly",
 				statusLabel: "Read-only",

@@ -654,7 +654,7 @@ export default function WeeklySprintView({
 									className="w-fit shrink-0 text-xs"
 								>
 									<AppLink href={LEARNER_ROUTES.skillMap}>
-										View Skill Map
+										View My Skill Progress
 									</AppLink>
 								</Button>
 							</div>
@@ -920,7 +920,7 @@ export default function WeeklySprintView({
 										href={LEARNER_ROUTES.skillMap}
 										className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary underline-offset-4 hover:underline"
 									>
-										<span>View Skill Map</span>
+										<span>View My Skill Progress</span>
 										<ArrowRightIcon className="size-4" aria-hidden="true" />
 									</AppLink>
 								</div>

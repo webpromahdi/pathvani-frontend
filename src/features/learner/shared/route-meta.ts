@@ -56,7 +56,7 @@ const LEARNER_ROUTE_HANDLES: Record<string, RouteHandle> = {
 		crumbs: [{ label: "Career Quest", href: LEARNER_ROUTES.careerQuest }],
 	},
 	[LEARNER_ROUTES.skillMap]: {
-		title: "Skill Map",
+		title: "My Skill Progress",
 		crumbs: [{ label: "Preparation" }],
 	},
 	[LEARNER_ROUTES.readiness]: {

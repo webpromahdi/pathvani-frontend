@@ -136,7 +136,7 @@ export default function SkillProgressSidebar({
 					href={`${LEARNER_ROUTES.skillMap}?skill=${encodeURIComponent(data.skill.skillNodeId)}`}
 					className="inline-flex w-fit items-center gap-1 text-sm font-medium text-primary underline-offset-4 hover:underline"
 				>
-					<span>View Skill Map</span>
+					<span>View My Skill Progress</span>
 					<ArrowUpRightIcon className="size-4" aria-hidden="true" />
 				</AppLink>
 			</section>

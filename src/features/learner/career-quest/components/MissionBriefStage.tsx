@@ -33,6 +33,8 @@ interface MissionBriefStageProps {
 	hasDiscover: boolean;
 	isReviewMode: boolean;
 	isStarting: boolean;
+	backHref?: string;
+	backLabel?: string;
 	onContinue: () => void;
 }
 
@@ -43,6 +45,8 @@ export default function MissionBriefStage({
 	hasDiscover,
 	isReviewMode,
 	isStarting,
+	backHref: backHrefProp,
+	backLabel = "Back to pathway",
 	onContinue,
 }: MissionBriefStageProps) {
 	const [historyOpen, setHistoryOpen] = useState(false);
@@ -86,9 +90,11 @@ export default function MissionBriefStage({
 				? "Start learning"
 				: "Start challenge";
 
-	const backHref = mission.skillNodeId
-		? LEARNER_ROUTES.careerQuestSkill(mission.skillNodeId)
-		: LEARNER_ROUTES.careerQuest;
+	const backHref =
+		backHrefProp ??
+		(mission.skillNodeId
+			? LEARNER_ROUTES.careerQuestSkill(mission.skillNodeId)
+			: LEARNER_ROUTES.careerQuest);
 
 	return (
 		<section
@@ -238,7 +244,7 @@ export default function MissionBriefStage({
 					className="inline-flex items-center gap-1.5 text-sm font-medium text-primary underline-offset-4 hover:underline"
 				>
 					<ArrowLeftIcon className="size-4" aria-hidden="true" />
-					<span>Back to pathway</span>
+					<span>{backLabel}</span>
 				</AppLink>
 
 				<Button

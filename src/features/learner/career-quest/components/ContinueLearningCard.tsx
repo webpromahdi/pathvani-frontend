@@ -81,7 +81,7 @@ export default function ContinueLearningCard({
 				<div className="flex flex-wrap gap-3">
 					<Button asChild size="xl">
 						<AppLink href={LEARNER_ROUTES.skillMap}>
-							Explore Skill Map
+							View My Skill Progress
 							<ArrowRightIcon data-icon="inline-end" aria-hidden="true" />
 						</AppLink>
 					</Button>

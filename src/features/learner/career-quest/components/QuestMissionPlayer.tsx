@@ -45,6 +45,8 @@ import {
 } from "@/features/learner/career-quest/hooks/use-career-quest";
 import { missionTypeLabels } from "@/features/learner/career-quest/lib/quest-labels";
 import { useLearnerJourney } from "@/features/learner/shared/hooks/use-learner-queries";
+import LocalSkillProgressMissionPlayer from "@/features/learner/skill-progress/components/LocalSkillProgressMissionPlayer";
+import { getSkillProgressMission } from "@/features/learner/skill-progress/data/skill-progress-missions.dummy";
 import { useDebouncedCallback } from "@/hooks/use-debounced-callback";
 
 function isChallengeAnswered(
@@ -86,6 +88,19 @@ export default function QuestMissionPlayer({
 }: {
 	missionId: string;
 }) {
+	const localMission = getSkillProgressMission(missionId);
+	if (localMission) {
+		return (
+			<LocalSkillProgressMissionPlayer
+				key={localMission.mission.id}
+				definition={localMission}
+			/>
+		);
+	}
+	return <LiveQuestMissionPlayer missionId={missionId} />;
+}
+
+function LiveQuestMissionPlayer({ missionId }: { missionId: string }) {
 	const router = useRouter();
 	const searchParams = useSearchParams();
 	const reviewQueueItemId = searchParams.get("reviewId");
@@ -747,7 +762,7 @@ export default function QuestMissionPlayer({
 					setStage("feedback");
 					toast.success(
 						summary.attempt.passed
-							? "Mission evaluated. Progress, XP, Sprint, and Skill Map updated."
+							? "Mission evaluated. Progress, XP, Sprint, and My Skill Progress updated."
 							: "Feedback ready. Review missed concepts or try an equivalent retry.",
 					);
 				},
