@@ -11,8 +11,8 @@ import {
 	LayoutDashboardIcon,
 	MapIcon,
 	MessagesSquareIcon,
-	NetworkIcon,
 	SettingsIcon,
+	TrendingUpIcon,
 	UserRoundCheckIcon,
 } from "lucide-react";
 import { LEARNER_ROUTES } from "@/config/routes";
@@ -67,8 +67,8 @@ export const learnerNavigation: WorkspaceNavGroup[] = [
 			},
 			{
 				id: "skill-map",
-				label: "Skill Map",
-				icon: NetworkIcon,
+				label: "My Skill Progress",
+				icon: TrendingUpIcon,
 				href: LEARNER_ROUTES.skillMap,
 				status: "available",
 			},

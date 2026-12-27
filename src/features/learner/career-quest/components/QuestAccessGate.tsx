@@ -43,7 +43,7 @@ export function FreeQuestGate({
 						<p className="text-sm/relaxed text-muted-foreground">
 							{pendingPaymentId
 								? `Your transaction ${pendingPaymentRef ?? ""} is still pending verification. Paid preparation activates only after verification completes.`
-								: "Free learners retain full access to Skill Test results, Skill-Gap recommendations, and read-only Skill Map previews. Activate the 3-Month Pass to start Quest Missions, Checkpoints, and Daily Quests."}
+								: "Free learners retain full access to Skill Test results, Skill-Gap recommendations, and read-only My Skill Progress previews. Activate the 3-Month Pass to start Quest Missions, Checkpoints, and Daily Quests."}
 						</p>
 					</div>
 				</div>
@@ -77,7 +77,7 @@ export function FreeQuestGate({
 
 export function ExpiredPassBanner({
 	passExpiresAt,
-	contextNote = "Your completed missions, score history, Skill Map, and achievements stay preserved, and skill freshness decay is suspended. Renew your pass to start new paid activities.",
+	contextNote = "Your completed missions, score history, My Skill Progress, and achievements stay preserved, and skill freshness decay is suspended. Renew your pass to start new paid activities.",
 }: {
 	passExpiresAt?: string | null;
 	contextNote?: string;

@@ -105,7 +105,9 @@ export default function ReadinessView() {
 							</AppLink>
 						</Button>
 						<Button asChild variant="outline" size="lg">
-							<AppLink href={LEARNER_ROUTES.skillMap}>Skill Map</AppLink>
+							<AppLink href={LEARNER_ROUTES.skillMap}>
+								My Skill Progress
+							</AppLink>
 						</Button>
 					</div>
 				}
@@ -114,7 +116,7 @@ export default function ReadinessView() {
 			{passState.isPassExpired ? (
 				<ExpiredPassBanner
 					passExpiresAt={passState.passExpiresAt}
-					contextNote="Your historical Readiness Score and Skill Map are preserved, and preparation-related freshness/consistency decay is suspended while your pass is expired."
+					contextNote="Your historical Readiness Score and My Skill Progress are preserved, and preparation-related freshness/consistency decay is suspended while your pass is expired."
 				/>
 			) : null}
 

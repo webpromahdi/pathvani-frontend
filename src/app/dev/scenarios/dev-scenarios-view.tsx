@@ -21,8 +21,8 @@ const LIVE_WORKSPACE_LINKS = [
 		href: LEARNER_ROUTES.careerQuestReview,
 	},
 	{
-		label: "Skill Map",
-		description: "Live skill hierarchy, freshness, and weak/unassessed nodes",
+		label: "My Skill Progress",
+		description: "Skill mastery, topic status, and recommended practice",
 		href: LEARNER_ROUTES.skillMap,
 	},
 	{
@@ -84,9 +84,8 @@ export default function DevScenariosView() {
 						<strong className="font-semibold">Live backend mode.</strong> All
 						frontend mock handlers and local scenario fixtures have been
 						removed. Auth, Onboarding, Diagnostics, Subscription/Payments,
-						Batches, Weekly Sprint, Career Quest, Skill Map, Readiness, Score
-						Ledger, and Achievements run exclusively against the live Pathvani
-						backend API.
+						Batches, Weekly Sprint, Career Quest, My Skill Progress, Readiness,
+						Score Ledger, and Achievements run against the workspace.
 					</p>
 				</div>
 

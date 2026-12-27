@@ -189,7 +189,7 @@ export function DiagnosedSummaryCard({ journey }: { journey: LearnerJourney }) {
 					href={LEARNER_ROUTES.skillMap}
 					className="inline-flex items-center gap-1 text-xs font-semibold text-primary underline-offset-4 hover:underline sm:text-[13px]"
 				>
-					<span>Explore Skill Map</span>
+					<span>View My Skill Progress</span>
 					<ArrowRightIcon className="size-3.5" aria-hidden="true" />
 				</AppLink>
 				<AppLink

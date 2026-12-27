@@ -44,6 +44,10 @@ interface MissionSummaryStageProps {
 	completionSummary: MissionCompletionSummaryResponse | null;
 	onRetryChallenge: () => void;
 	isRetrying: boolean;
+	backHref?: string;
+	backLabel?: string;
+	fallbackCtaHref?: string;
+	fallbackCtaLabel?: string;
 }
 
 function getShortChallengeTitle(
@@ -75,6 +79,10 @@ export default function MissionSummaryStage({
 	completionSummary,
 	onRetryChallenge,
 	isRetrying,
+	backHref: backHrefProp,
+	backLabel = "Back to pathway",
+	fallbackCtaHref = LEARNER_ROUTES.careerQuest,
+	fallbackCtaLabel = "Back to Career Quest",
 }: MissionSummaryStageProps) {
 	const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
 	const isDailyQuest = mission.missionType === "daily_quest";
@@ -133,9 +141,11 @@ export default function MissionSummaryStage({
 
 	const streakCount = completionSummary?.sprintSync.currentStreak ?? null;
 	const scorePct = attempt.score !== null ? Math.round(attempt.score) : null;
-	const backHref = mission.skillNodeId
-		? LEARNER_ROUTES.careerQuestSkill(mission.skillNodeId)
-		: LEARNER_ROUTES.careerQuest;
+	const backHref =
+		backHrefProp ??
+		(mission.skillNodeId
+			? LEARNER_ROUTES.careerQuestSkill(mission.skillNodeId)
+			: LEARNER_ROUTES.careerQuest);
 
 	return (
 		<section
@@ -479,7 +489,7 @@ export default function MissionSummaryStage({
 						className="inline-flex items-center gap-1.5 text-sm font-medium text-primary underline-offset-4 hover:underline"
 					>
 						<ArrowLeftIcon className="size-4" aria-hidden="true" />
-						<span>Back to pathway</span>
+						<span>{backLabel}</span>
 					</AppLink>
 
 					{(!attempt.passed || !attempt.isIndependent) && canRetry ? (
@@ -509,8 +519,8 @@ export default function MissionSummaryStage({
 					</Button>
 				) : (
 					<Button asChild size="xl" className="w-full sm:w-auto">
-						<AppLink href={LEARNER_ROUTES.careerQuest}>
-							Back to Career Quest
+						<AppLink href={fallbackCtaHref}>
+							{fallbackCtaLabel}
 							<ArrowRightIcon data-icon="inline-end" aria-hidden="true" />
 						</AppLink>
 					</Button>

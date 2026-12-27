@@ -83,13 +83,6 @@ export default function LearnerShell({ children }: { children: ReactNode }) {
 						staleTime: PREFETCH_STALE_TIME_MS,
 					});
 					break;
-				case LEARNER_ROUTES.skillMap:
-					void queryClient.prefetchQuery({
-						queryKey: learnerKeys.skillMap(learnerId, enrollmentId, {}),
-						queryFn: () => scoringClient.getSkillMap(enrollmentId, {}),
-						staleTime: PREFETCH_STALE_TIME_MS,
-					});
-					break;
 				case LEARNER_ROUTES.readiness:
 					void queryClient.prefetchQuery({
 						queryKey: learnerKeys.readiness(learnerId, enrollmentId, 30),

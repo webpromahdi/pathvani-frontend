@@ -31,7 +31,7 @@ export default function LearningPathSection({
 					href={LEARNER_ROUTES.skillMap}
 					className="inline-flex items-center gap-1 text-sm font-medium text-primary underline-offset-4 hover:underline"
 				>
-					<span>View Skill Map</span>
+					<span>View My Skill Progress</span>
 					<ArrowUpRightIcon className="size-4" aria-hidden="true" />
 				</AppLink>
 			</div>
