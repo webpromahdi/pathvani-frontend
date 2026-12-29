@@ -1,5 +1,3 @@
-"use client";
-
 import {
 	ArrowRightIcon,
 	CheckCircle2Icon,

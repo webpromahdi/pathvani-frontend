@@ -1,19 +1,15 @@
 import {
 	AwardIcon,
-	BotIcon,
-	BriefcaseIcon,
 	CalendarRangeIcon,
 	CompassIcon,
-	CreditCardIcon,
 	FileTextIcon,
 	GaugeIcon,
 	IdCardIcon,
-	LayoutDashboardIcon,
+	LayoutGridIcon,
 	MapIcon,
-	MessagesSquareIcon,
-	SettingsIcon,
 	TrendingUpIcon,
 	UserRoundCheckIcon,
+	UsersIcon,
 } from "lucide-react";
 import { LEARNER_ROUTES } from "@/config/routes";
 import type { WorkspaceNavGroup } from "@/types/navigation";
@@ -30,7 +26,7 @@ export const learnerNavigation: WorkspaceNavGroup[] = [
 			{
 				id: "overview",
 				label: "Overview",
-				icon: LayoutDashboardIcon,
+				icon: LayoutGridIcon,
 				href: LEARNER_ROUTES.home,
 				status: "available",
 				exact: true,
@@ -43,11 +39,11 @@ export const learnerNavigation: WorkspaceNavGroup[] = [
 		items: [
 			{
 				id: "career-track",
-				label: "My Career Track",
+				label: "Career Track",
 				icon: CompassIcon,
 				href: LEARNER_ROUTES.careerTrack,
 				status: "available",
-				match: ["/learner/onboarding", LEARNER_ROUTES.diagnose],
+				match: [LEARNER_ROUTES.onboarding, LEARNER_ROUTES.diagnose],
 			},
 			{
 				id: "sprint",
@@ -65,29 +61,22 @@ export const learnerNavigation: WorkspaceNavGroup[] = [
 				status: "available",
 				access: "paid_pass",
 			},
-			{
-				id: "skill-map",
-				label: "My Skill Progress",
-				icon: TrendingUpIcon,
-				href: LEARNER_ROUTES.skillMap,
-				status: "available",
-			},
 		],
 	},
 	{
-		id: "interviews",
-		label: "Interviews",
+		id: "mock-interviews",
+		label: "Mock Interviews",
 		items: [
 			{
 				id: "peer-interviews",
-				label: "Peer Mock Interviews",
-				icon: MessagesSquareIcon,
+				label: "With Peers",
+				icon: UsersIcon,
 				href: LEARNER_ROUTES.peerInterviews,
 				status: "available",
 			},
 			{
 				id: "pro-interviews",
-				label: "Professional Mock Interviews",
+				label: "With Experts",
 				icon: UserRoundCheckIcon,
 				href: LEARNER_ROUTES.proInterviews,
 				status: "available",
@@ -96,8 +85,15 @@ export const learnerNavigation: WorkspaceNavGroup[] = [
 	},
 	{
 		id: "progress",
-		label: "My Progress",
+		label: "Progress",
 		items: [
+			{
+				id: "skill-map",
+				label: "Skill Progress",
+				icon: TrendingUpIcon,
+				href: LEARNER_ROUTES.skillMap,
+				status: "available",
+			},
 			{
 				id: "readiness",
 				label: "Readiness Score",
@@ -107,14 +103,14 @@ export const learnerNavigation: WorkspaceNavGroup[] = [
 			},
 			{
 				id: "achievements",
-				label: "Achievements and Career Road",
+				label: "Career Milestones",
 				icon: AwardIcon,
 				href: LEARNER_ROUTES.achievements,
 				status: "available",
 			},
 			{
 				id: "passport",
-				label: "Readiness Passport",
+				label: "Passport",
 				icon: IdCardIcon,
 				status: "upcoming",
 				access: "eligibility",
@@ -126,46 +122,11 @@ export const learnerNavigation: WorkspaceNavGroup[] = [
 		label: "Career Tools",
 		items: [
 			{
-				id: "ai-coach",
-				label: "AI Coach",
-				icon: BotIcon,
-				status: "upcoming",
-				access: "paid_pass",
-			},
-			{
 				id: "cv-studio",
 				label: "CV Studio",
 				icon: FileTextIcon,
 				status: "upcoming",
 				access: "paid_pass",
-			},
-			{
-				id: "verified-jobs",
-				label: "Verified Jobs",
-				icon: BriefcaseIcon,
-				status: "upcoming",
-				access: "eligibility",
-			},
-		],
-	},
-	{
-		id: "account",
-		label: "Account",
-		items: [
-			{
-				id: "subscription",
-				label: "Subscription",
-				icon: CreditCardIcon,
-				href: LEARNER_ROUTES.subscription,
-				status: "available",
-				match: [LEARNER_ROUTES.account],
-			},
-			{
-				id: "settings",
-				label: "Settings",
-				icon: SettingsIcon,
-				href: LEARNER_ROUTES.settings,
-				status: "available",
 			},
 		],
 	},

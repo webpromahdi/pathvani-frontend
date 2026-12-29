@@ -67,7 +67,7 @@ const LEVEL_STYLES: Record<ScoringLevel, { label: string; className: string }> =
 		},
 	};
 
-export function ScoringLevelBadge({ level }: { level: ScoringLevel }) {
+function ScoringLevelBadge({ level }: { level: ScoringLevel }) {
 	const cfg = LEVEL_STYLES[level];
 	return (
 		<Badge variant="outline" className={cfg.className}>

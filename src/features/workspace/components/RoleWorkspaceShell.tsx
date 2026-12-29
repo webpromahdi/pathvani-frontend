@@ -55,7 +55,7 @@ export default function RoleWorkspaceShell({
 			}
 			footer={
 				<>
-					<span>Pathvani prototype · {roleLabel} workspace</span>
+					<span>Pathvani · {roleLabel} workspace</span>
 					<AppLink href={ROUTES.home} className="hover:text-foreground">
 						Public website
 					</AppLink>

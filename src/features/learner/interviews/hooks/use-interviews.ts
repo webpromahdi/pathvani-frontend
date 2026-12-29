@@ -262,13 +262,6 @@ export function useCancelPrivateMatch() {
 	});
 }
 
-export function useIssueSessionToken() {
-	return useMutation({
-		mutationFn: ({ roomId }: { roomId: string }) =>
-			interviewClient.issueSessionToken(roomId),
-	});
-}
-
 export function useNextTurnQuestion() {
 	return useMutation({
 		mutationFn: ({ roomId, turnId }: { roomId: string; turnId: string }) =>

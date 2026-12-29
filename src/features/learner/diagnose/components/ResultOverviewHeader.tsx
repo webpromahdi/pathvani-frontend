@@ -1,5 +1,3 @@
-"use client";
-
 import type { UnifiedDiagnosticResultsViewModel } from "@/features/learner/diagnose/lib/unified-results";
 import { cn } from "@/lib/utils";
 

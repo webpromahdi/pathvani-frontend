@@ -1,7 +1,8 @@
 import {
 	addCalendarDays,
-	DHAKA_TIMEZONE,
 	formatCalendarDate,
+	formatDhakaTimeShort,
+	formatDhakaWeekdayDayMonth,
 	toDhakaDateString,
 } from "@/lib/dhaka-date";
 
@@ -110,12 +111,7 @@ export function formatDhakaDateTimeLabel(
 ): string {
 	const dateKey = toDhakaDateString(iso);
 	const tomorrowDhaka = addCalendarDays(todayDhaka, 1);
-	const timePart = new Intl.DateTimeFormat("en-US", {
-		hour: "numeric",
-		minute: "2-digit",
-		hour12: true,
-		timeZone: DHAKA_TIMEZONE,
-	}).format(new Date(iso));
+	const timePart = formatDhakaTimeShort(iso);
 
 	if (dateKey === todayDhaka) {
 		return `Today, ${timePart}`;
@@ -123,23 +119,11 @@ export function formatDhakaDateTimeLabel(
 	if (dateKey === tomorrowDhaka) {
 		return `Tomorrow, ${timePart}`;
 	}
-	const dayPart = new Intl.DateTimeFormat("en-US", {
-		weekday: "short",
-		day: "numeric",
-		month: "short",
-		timeZone: DHAKA_TIMEZONE,
-	}).format(new Date(iso));
+	const dayPart = formatDhakaWeekdayDayMonth(iso);
 	return `${dayPart}, ${timePart}`;
 }
 
-export function formatDhakaTimeShort(iso: string): string {
-	return new Intl.DateTimeFormat("en-US", {
-		hour: "numeric",
-		minute: "2-digit",
-		hour12: true,
-		timeZone: DHAKA_TIMEZONE,
-	}).format(new Date(iso));
-}
+export { formatDhakaTimeShort };
 
 export function formatClockMmSs(totalSeconds: number): string {
 	const safe = Math.max(0, Math.floor(totalSeconds));

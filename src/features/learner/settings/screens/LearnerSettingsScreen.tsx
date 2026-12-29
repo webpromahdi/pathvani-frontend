@@ -1,18 +1,18 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
+import AppearanceSettings from "@/components/shared/AppearanceSettings";
 import AppLink from "@/components/shared/AppLink";
 import { ErrorState } from "@/components/shared/QueryState";
+import SecuritySettings from "@/components/shared/SecuritySettings";
 import WorkspaceSkeleton from "@/components/shared/WorkspaceSkeleton";
 import WorkspacePageHeader from "@/components/shells/components/WorkspacePageHeader";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { LEARNER_ROUTES } from "@/config/routes";
 import { useLogout, useLogoutAll } from "@/features/auth/hooks/use-logout";
-import AppearanceSettings from "@/features/learner/settings/components/AppearanceSettings";
 import PreferencesSettingsForm from "@/features/learner/settings/components/PreferencesSettingsForm";
 import ProfileSettingsForm from "@/features/learner/settings/components/ProfileSettingsForm";
-import SecuritySettings from "@/features/learner/settings/components/SecuritySettings";
 import { useLearnerJourney } from "@/features/learner/shared/hooks/use-learner-queries";
 
 const tabs = [

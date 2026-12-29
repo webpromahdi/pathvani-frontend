@@ -1,5 +1,3 @@
-"use client";
-
 import { ArrowRightIcon } from "lucide-react";
 import type { CareerTrack } from "@/api/contracts/career-track";
 import type { SkillGapReport } from "@/api/contracts/learner/diagnostic";

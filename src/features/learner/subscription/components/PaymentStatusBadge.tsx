@@ -7,6 +7,7 @@ import {
 	XCircleIcon,
 } from "lucide-react";
 import type { PaymentStatus } from "@/api/contracts/learner/subscription";
+import { Badge } from "@/components/ui/badge";
 import { getPaymentStatusLabel } from "@/features/learner/subscription/lib/payment-labels";
 import { cn } from "@/lib/utils";
 
@@ -65,15 +66,16 @@ export default function PaymentStatusBadge({
 	const Icon = config.icon;
 
 	return (
-		<span
+		<Badge
+			variant="outline"
 			className={cn(
-				"inline-flex items-center gap-1.5 border px-2 py-0.5 font-mono text-[11px] font-medium whitespace-nowrap",
+				"h-auto gap-1.5 px-2 py-0.5 font-mono text-[11px] font-medium",
 				config.classes,
 				className,
 			)}
 		>
 			<Icon className="size-3 shrink-0" aria-hidden="true" />
 			{label}
-		</span>
+		</Badge>
 	);
 }

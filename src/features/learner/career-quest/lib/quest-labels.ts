@@ -1,17 +1,12 @@
 import type {
 	ChallengeResponseMode,
-	ChallengeType,
 	DifficultyLevel,
-	MissionDisplayStatus,
 	MissionGenerationStatus,
 	MissionStage,
 	MissionType,
 	ReviewQueueSource,
 } from "@/api/contracts/learner/career-quest";
-import type {
-	SkillFreshnessStatus,
-	SkillProficiencyStatus,
-} from "@/api/contracts/learner/scoring";
+import type { SkillProficiencyStatus } from "@/api/contracts/learner/scoring";
 
 export const missionTypeLabels: Record<MissionType, string> = {
 	standard: "Quest Mission",
@@ -25,19 +20,6 @@ export const difficultyLabels: Record<DifficultyLevel, string> = {
 	beginner: "Foundational",
 	intermediate: "Intermediate",
 	advanced: "Advanced",
-};
-
-export const challengeTypeLabels: Record<ChallengeType, string> = {
-	mcq: "Multiple choice",
-	definition: "Technical definition",
-	comparison: "Conceptual comparison",
-	conceptual: "Conceptual understanding",
-	reasoning: "Technical reasoning",
-	code_analysis: "Code analysis",
-	debugging: "Debugging",
-	scenario_based: "Role scenario",
-	follow_up: "Follow-up reasoning",
-	practical: "Practical response",
 };
 
 export const challengeResponseModeLabels: Record<
@@ -56,15 +38,6 @@ export const missionStageLabels: Record<MissionStage, string> = {
 	challenge: "Challenge",
 	feedback: "Feedback",
 	summary: "Summary",
-};
-
-export const missionStatusLabels: Record<MissionDisplayStatus, string> = {
-	passed: "Completed",
-	completed: "Attempted",
-	in_progress: "In progress",
-	available: "Available",
-	failed: "Retry recommended",
-	locked: "Locked",
 };
 
 export const generationStatusLabels: Record<MissionGenerationStatus, string> = {
@@ -92,42 +65,4 @@ export const skillStatusLabels: Record<SkillProficiencyStatus, string> = {
 	developing: "Developing",
 	needs_improvement: "Needs improvement",
 	not_assessed: "Not assessed",
-};
-
-export const freshnessStatusLabels: Record<SkillFreshnessStatus, string> = {
-	fresh: "Fresh",
-	cooling: "Cooling",
-	decayed: "Needs refresh",
-	suspended: "Decay paused",
-};
-
-export const skillStatusStyles: Record<
-	SkillProficiencyStatus,
-	{ dotClass: string; pillClass: string; textClass: string }
-> = {
-	mastered: {
-		dotClass: "bg-success",
-		pillClass: "bg-success/10 text-success",
-		textClass: "text-success",
-	},
-	proficient: {
-		dotClass: "bg-chart-5",
-		pillClass: "bg-chart-5/12 text-chart-5",
-		textClass: "text-chart-5",
-	},
-	developing: {
-		dotClass: "bg-primary",
-		pillClass: "bg-secondary text-primary",
-		textClass: "text-primary",
-	},
-	needs_improvement: {
-		dotClass: "bg-highlight-strong",
-		pillClass: "bg-highlight/10 text-highlight-strong",
-		textClass: "text-highlight-strong",
-	},
-	not_assessed: {
-		dotClass: "bg-muted-foreground/50",
-		pillClass: "bg-muted text-muted-foreground",
-		textClass: "text-muted-foreground",
-	},
 };

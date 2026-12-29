@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const passwordRequirements = [
+const passwordRequirements = [
 	{
 		id: "length",
 		label: "At least 8 characters",

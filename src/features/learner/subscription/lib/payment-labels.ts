@@ -1,10 +1,8 @@
 import type {
 	BatchStatus,
-	PaymentProviderName,
 	PaymentStatus,
 	RefundRequestStatus,
 	SanitizedPaymentRecord,
-	SubscriptionState,
 } from "@/api/contracts/learner/subscription";
 
 /**
@@ -26,21 +24,6 @@ export function formatPaymentMethodDisplay(
 	return gateway;
 }
 
-export function getPaymentProviderLabel(provider: PaymentProviderName): string {
-	switch (provider) {
-		case "sslcommerz":
-			return "SSLCommerz";
-		case "bkash":
-			return "bKash via SSLCommerz";
-		case "nagad":
-			return "Nagad via SSLCommerz";
-		case "card":
-			return "Card via SSLCommerz";
-		case "manual_sandbox":
-			return "SSLCommerz";
-	}
-}
-
 export function getPaymentStatusLabel(
 	status: PaymentStatus,
 	cancelledByUser?: boolean,
@@ -57,17 +40,6 @@ export function getPaymentStatusLabel(
 			return "Failed";
 		case "refunded":
 			return "Refunded";
-	}
-}
-
-export function getSubscriptionStateLabel(state: SubscriptionState): string {
-	switch (state) {
-		case "free":
-			return "Free plan";
-		case "active_paid_pass":
-			return "Active";
-		case "expired_paid_pass":
-			return "Expired";
 	}
 }
 

@@ -36,13 +36,3 @@ export async function getAuthCookies(): Promise<AuthCookieSnapshot> {
 		cookieHeader: buildAuthCookieHeader({ accessToken, refreshToken }),
 	};
 }
-
-export async function getAccessTokenCookie(): Promise<string | null> {
-	const { accessToken } = await getAuthCookies();
-	return accessToken;
-}
-
-export async function getRefreshTokenCookie(): Promise<string | null> {
-	const { refreshToken } = await getAuthCookies();
-	return refreshToken;
-}

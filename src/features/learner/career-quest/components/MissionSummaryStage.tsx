@@ -34,6 +34,7 @@ import {
 } from "@/components/ui/collapsible";
 import { LEARNER_ROUTES } from "@/config/routes";
 import { useDailyQuestShareCard } from "@/features/learner/career-quest/hooks/use-career-quest";
+import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard";
 import { cn } from "@/lib/utils";
 
 interface MissionSummaryStageProps {
@@ -85,6 +86,7 @@ export default function MissionSummaryStage({
 	fallbackCtaLabel = "Back to Career Quest",
 }: MissionSummaryStageProps) {
 	const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+	const { copy } = useCopyToClipboard({ resetDelayMs: 0 });
 	const isDailyQuest = mission.missionType === "daily_quest";
 	const shareCardQuery = useDailyQuestShareCard(
 		enrollmentId,
@@ -131,10 +133,10 @@ export default function MissionSummaryStage({
 
 	const copyShareCard = async () => {
 		if (!shareSummaryText) return;
-		try {
-			await navigator.clipboard.writeText(shareSummaryText);
+		const ok = await copy(shareSummaryText);
+		if (ok) {
 			toast.success("Answer-free Daily Quest summary copied.");
-		} catch {
+		} else {
 			toast.error("Could not copy automatically. Select the text below.");
 		}
 	};

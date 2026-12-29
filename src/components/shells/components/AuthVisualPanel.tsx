@@ -75,7 +75,8 @@ export default function AuthVisualPanel({ variant }: AuthVisualPanelProps) {
 						<div
 							className="relative aspect-[4/3] w-full overflow-hidden border border-brand-white/15 bg-brand-white/5"
 							style={{
-								boxShadow: "0 20px 48px -16px rgba(15, 12, 22, 0.55)",
+								boxShadow:
+									"0 20px 48px -16px color-mix(in oklab, var(--brand-ink) 55%, transparent)",
 							}}
 						>
 							<Image

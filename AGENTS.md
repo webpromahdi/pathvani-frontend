@@ -108,8 +108,8 @@ src/
 │   └── <domain>/          # components/, hooks/, screens/, lib/, schemas.ts
 ├── components/
 │   ├── ui/                # shadcn/ui primitives (Radix Lyra, sharp corners)
-│   ├── shared/            # Domain-agnostic reusables (AppLink, QueryState, SubmitButton, FormErrorAlert, PrototypeNote)
-│   └── shells/            # Layout shells (AppShell, FocusedFlowShell, PublicShell, AuthSplitShell, AuthCenteredShell)
+│   ├── shared/            # Domain-agnostic reusables (AppLink, QueryState, SubmitButton, FormErrorAlert, OptionalLabel, AppearanceSettings, SecuritySettings)
+│   └── shells/            # Layout shells (AppShell, PublicShell, AuthSplitShell, AuthCenteredShell)
 ├── api/
 │   ├── contracts/         # Shared TypeScript DTOs, strict payload builders, backend mappers & ApiResponse<T> envelope
 │   ├── clients/           # Pure HTTP transport facades for all implemented public & learner modules
@@ -119,15 +119,15 @@ src/
 │   └── __tests__/         # HTTP contract, refresh deduplication, DAL, onboarding, diagnostics, payments/batch, sprint & career-quest/skill-map tests
 ├── server/                # Server auth layer (auth-core.ts, session.ts, dal.ts, auth-gate.tsx, demo-accounts.ts)
 ├── config/                # env.ts, routes.ts, auth.ts, learner.ts, options.ts, roles.ts, site.ts
-├── hooks/                 # Generic client hooks (use-countdown, use-debounced-callback, use-scroll-to-hash)
+├── hooks/                 # Generic client hooks (use-copy-to-clipboard, use-countdown, use-debounced-callback, use-scroll-to-hash, use-sidebar-preference)
 ├── lib/                   # Pure utilities (dhaka-date, learner-stage, format, validation, cv-validation, utils)
 └── types/                 # Shared non-API UI types (content.ts, navigation.ts)
 ```
 
 ### Hard Dependency Rules
-1. **Mock Isolation (Biome-Enforced Error)**: Never import `@/mocks/*` outside `src/mocks/**`, `src/api/clients/**`, and `src/app/**/dev/**`. All features, components, and app routes MUST go through `@/api/clients/*` and `@/api/contracts/*`.
+1. **Mock & Primitive Isolation (Biome-Enforced Error)**: Never import `@/mocks/*` outside `src/api/clients/**` and `src/app/**/dev/**`, and never import `radix-ui` / `@radix-ui/*` outside `src/components/ui/**`. All features, components, and app routes MUST go through `@/api/clients/*`, `@/api/contracts/*`, and `@/components/ui/*`.
 2. **Thin `src/app/` Routes**: Keep `page.tsx` and `layout.tsx` minimal (metadata, route guards, `<Suspense>`, async param resolution); place screens and domain logic in `src/features/`.
-3. **Shell Boundaries**: Compose new role workspaces from `AppShell` (`LearnerShell` / `RoleWorkspaceShell`) and distraction-free flows (onboarding, checkout, mission player) from `FocusedFlowShell` inside `(focus)` route groups. Do **not** use legacy `WorkspaceShell.tsx` for new routes, and do not import feature hooks into `AppShell` or `FocusedFlowShell`.
+3. **Shell Boundaries**: Compose role workspaces from `AppShell` (`LearnerShell` / `RoleWorkspaceShell`) and place distraction-free flows (assessment player, mission player, live interview room) inside `(focus)` route groups. Do not import feature hooks into `AppShell`.
 
 ---
 
@@ -139,7 +139,7 @@ src/
   - `kebab-case.ts` for hooks (`use-*.ts`), API clients (`*.client.ts`), mock handlers (`*.handler.ts`), contracts, configs, and utilities.
 - **Reuse Existing Primitives**:
   - Links: `AppLink` (`@/components/shared/AppLink`) + constants from `@/config/routes` (`ROUTES`, `LEARNER_ROUTES`). Never hardcode route strings.
-  - Async/Form UI: `LoadingState`, `ErrorState` (`@/components/shared/QueryState`), `FormErrorAlert`, `SubmitButton`, `toast` from `sonner`, `PrototypeNote` (auto-hidden when `!isMockMode`).
+  - Async/Form UI: `LoadingState`, `ErrorState` (`@/components/shared/QueryState`), `FormErrorAlert`, `SubmitButton`, `toast` from `sonner`.
   - Forms (**Preferred: TanStack Form**): Use `@tanstack/react-form` (`useForm` + `<form.Field>`) with native Zod v4 Standard Schema validation (`validators: { onSubmit: schema }`), `getFieldDisplayError` (`@/features/auth/lib/form-errors`), TanStack Query mutations, shadcn/ui `Field`/`FieldGroup`/`FieldError` (`@/components/ui/field`), shared Zod validators (`emailSchema`, `strongPasswordSchema`, `fullNameSchema`, `optionalPhoneSchema`, `otpCodeSchema` from `@/lib/validation`), and `<form noValidate>`. Legacy non-auth learner forms still use React Hook Form — migrate only when touching those modules.
   - Charts & Media: Recharts wrapped in shadcn `ChartContainer` (`@/components/ui/chart`) with `--chart-1..5`; `next/image` for raster images.
 - **Design System (`src/app/globals.css`)**:
@@ -170,7 +170,7 @@ src/
   - **Never store authentication credentials or JWTs in browser storage.** `accessToken` and `refreshToken` live solely in backend-managed `HttpOnly` cookies; `src/api/auth-session-store.ts` holds only an in-memory `Session | null` + `BroadcastChannel("pathvani-auth-sync")` cross-tab sign-out signals.
 - **Demo Accounts & Dev Gating**:
   - Local-dev-only **Demo Accounts** (`src/server/demo-accounts.ts`, `POST /api/auth/demo-login`) authenticate the 4 real backend-seeded accounts (`admin@pathvani.local`, `learner@pathvani.local`, `mentor@pathvani.local`, `recruiter@pathvani-partner.local`) using server-only `DEMO_*_PASSWORD` env vars when `NODE_ENV !== "production"` and `ENABLE_DEMO_ACCOUNTS === "true"`. Never expose demo passwords via `NEXT_PUBLIC_*` or commit them.
-  - Gate non-auth prototype notes with `isMockMode` and `/dev/scenarios` with `env.enableDevTools` (enforced in both `src/proxy.ts` and `src/app/dev/layout.tsx`).
+  - Gate `/dev/scenarios` with `env.enableDevTools` (enforced in both `src/proxy.ts` and `src/app/dev/layout.tsx`).
 - **Authentication**:
   - Root `AuthSessionProvider` (`src/app/providers.tsx` / `src/features/auth/components/AuthSessionContext.tsx`) owns the single TanStack Query session bootstrap (`["auth", "session"]` -> `GET /api/v1/auth/me`) and hydrates server-verified sessions via `AuthSessionHydrator`. Components read `{ session, user, isAuthenticated, isHydrated }` via `useSession()`.
   - **Defense in Depth**: `src/proxy.ts` performs fast optimistic cookie checks (`accessToken` or `refreshToken`, zero API calls) and `/dev/*` gating. `src/server/dal.ts` (`verifyServerAuth`, `getServerSession`, `requireServerSession`, `requireServerRole`) and `ServerProtectedGate` (`src/server/auth-gate.tsx`, wrapped in `<Suspense>` inside `(protected)` and role layouts) enforce authoritative backend verification, `mustChangePassword`, and RBAC on the server without calling `/refresh-token` from Server Components (returning `{ status: "needs_refresh" }` when only `refreshToken` is present so the browser performs cookie rotation safely). Client guards in `src/app/guards.tsx` synchronize client transitions and post-refresh rendering.
@@ -187,7 +187,7 @@ src/
 - **Security**:
   - Validate all post-auth `redirect` query params with `getSafeRedirect` / `resolveAuthRedirect` (`@/config/routes`) to prevent open redirects and auth loops.
   - Validate CV uploads via shared `validateCvFile` (`src/lib/cv-validation.ts`: PDF/DOCX, `<= 5 MB`, non-empty).
-  - Never leak mock credentials/OTPs when `!isMockMode`, never execute submitted code in client evaluation, and never bypass payment verification.
+  - Never leak credentials/OTPs, never execute submitted code in client evaluation, and never bypass payment verification.
 - **Performance**: Keep `"use client"` boundaries tight, use `next/image` and `AppLink` (preserves partial prefetching), and debounce draft saves with `useDebouncedCallback`.
 - **Accessibility**: Maintain Biome a11y checks (`useValidAriaRole: error`), preserve global `:focus-visible` and `prefers-reduced-motion` rules, render `<main id="main">`, include `aria-label` on nav landmarks and icon buttons, `aria-current="page"` on active links, `aria-invalid`/`aria-describedby` on form errors, `role="status"` + `aria-live="polite"` on loading/status states, `role="alert"` on errors, and `aria-hidden="true"` on decorative icons.
 - **Error Handling**:

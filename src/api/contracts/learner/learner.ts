@@ -283,45 +283,6 @@ export interface LearnerJourney {
 	progress: LearnerProgress | null;
 }
 
-export type LearnerScenario =
-	| "new"
-	| "onboarding"
-	| "assessing"
-	| "diagnosed_free"
-	| "subscription_checkout"
-	| "payment_processing"
-	| "payment_pending"
-	| "payment_pending_resolved"
-	| "payment_failed"
-	| "payment_cancelled"
-	| "payment_verified_success"
-	| "paid_new"
-	| "paid"
-	| "paid_pauses"
-	| "paid_expired"
-	| "sprint_generating"
-	| "sprint_generation_failed"
-	| "sprint_active_demo"
-	| "sprint_partial"
-	| "sprint_rest_day"
-	| "sprint_all_done_today"
-	| "sprint_week_completed"
-	| "sprint_next_week_updated"
-	| "sprint_pause_pending"
-	| "sprint_pause_active_exam"
-	| "sprint_pause_resumed"
-	| "quest_in_progress"
-	| "quest_draft"
-	| "quest_assisted"
-	| "quest_independent"
-	| "quest_retry"
-	| "checkpoint_failed"
-	| "checkpoint_passed"
-	| "daily_quest_done"
-	| "review_due"
-	| "mock_eligible"
-	| "readiness_finalized";
-
 /* -------------------------------------------------------------------------- */
 /* Backend REST DTOs & mappers (Groups 05 & 15)                               */
 /* -------------------------------------------------------------------------- */

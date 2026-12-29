@@ -1,5 +1,3 @@
-"use client";
-
 import type { WeeklyBarDayItem } from "@/features/learner/sprint/lib/sprint-schedule";
 import { cn } from "@/lib/utils";
 

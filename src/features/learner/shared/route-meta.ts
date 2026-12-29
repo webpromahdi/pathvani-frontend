@@ -10,30 +10,30 @@ export interface RouteHandle {
 const LEARNER_ROUTE_HANDLES: Record<string, RouteHandle> = {
 	[LEARNER_ROUTES.home]: { title: "Overview", crumbs: [] },
 	[LEARNER_ROUTES.careerTrack]: {
-		title: "My Career Track",
+		title: "Career Track",
 		crumbs: [{ label: "Preparation" }],
 	},
 	[LEARNER_ROUTES.onboardingTrack]: {
-		title: "My Career Track",
+		title: "Career Track",
 		crumbs: [{ label: "Preparation" }],
 	},
 	[LEARNER_ROUTES.onboardingProfile]: {
-		title: "My Career Track",
+		title: "Career Track",
 		crumbs: [{ label: "Preparation" }],
 	},
 	[LEARNER_ROUTES.onboardingCv]: {
-		title: "My Career Track",
+		title: "Career Track",
 		crumbs: [{ label: "Preparation" }],
 	},
 	[LEARNER_ROUTES.diagnose]: {
 		title: "Test instructions",
 		breadcrumbPage: "Free Skill Test",
-		crumbs: [{ label: "My Career Track", href: LEARNER_ROUTES.careerTrack }],
+		crumbs: [{ label: "Career Track", href: LEARNER_ROUTES.careerTrack }],
 	},
 	[LEARNER_ROUTES.report]: {
 		title: "Skill Test Results",
 		breadcrumbPage: "Skill Test Results",
-		crumbs: [{ label: "My Career Track", href: LEARNER_ROUTES.careerTrack }],
+		crumbs: [{ label: "Career Track", href: LEARNER_ROUTES.careerTrack }],
 	},
 	[LEARNER_ROUTES.sprint]: {
 		title: "Sprint",
@@ -56,28 +56,28 @@ const LEARNER_ROUTE_HANDLES: Record<string, RouteHandle> = {
 		crumbs: [{ label: "Career Quest", href: LEARNER_ROUTES.careerQuest }],
 	},
 	[LEARNER_ROUTES.skillMap]: {
-		title: "My Skill Progress",
-		crumbs: [{ label: "Preparation" }],
+		title: "Skill Progress",
+		crumbs: [{ label: "Progress" }],
 	},
 	[LEARNER_ROUTES.peerInterviews]: {
-		title: "Peer Mock Interviews",
-		crumbs: [{ label: "Interviews" }],
+		title: "With Peers",
+		crumbs: [{ label: "Mock Interviews" }],
 	},
 	[LEARNER_ROUTES.proInterviews]: {
-		title: "Professional Mock Interviews",
-		crumbs: [{ label: "Interviews" }],
+		title: "With Experts",
+		crumbs: [{ label: "Mock Interviews" }],
 	},
 	[LEARNER_ROUTES.readiness]: {
 		title: "Readiness Score",
-		crumbs: [{ label: "My Progress" }],
+		crumbs: [{ label: "Progress" }],
 	},
 	[LEARNER_ROUTES.readinessLedger]: {
 		title: "Score Ledger",
 		crumbs: [{ label: "Readiness Score", href: LEARNER_ROUTES.readiness }],
 	},
 	[LEARNER_ROUTES.achievements]: {
-		title: "Achievements & Career Road",
-		crumbs: [{ label: "My Progress" }],
+		title: "Career Milestones",
+		crumbs: [{ label: "Progress" }],
 	},
 	[LEARNER_ROUTES.subscription]: {
 		title: "Subscription",

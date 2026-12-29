@@ -12,7 +12,6 @@ import type {
 	VerifyEmailInput,
 } from "@/api/contracts/auth";
 import {
-	authKeys,
 	clearAuthAndWorkspaceCaches,
 	setAuthenticatedSessionCache,
 } from "@/features/auth/lib/session-cache";
@@ -97,16 +96,6 @@ export const useChangePasswordMutation = () => {
 			authClient.changePassword(input),
 		onSuccess: () => {
 			clearAuthAndWorkspaceCaches(queryClient);
-		},
-	});
-};
-
-export const useRefreshTokenMutation = () => {
-	const queryClient = useQueryClient();
-	return useMutation({
-		mutationFn: () => authClient.refreshToken(),
-		onSuccess: () => {
-			void queryClient.invalidateQueries({ queryKey: authKeys.session() });
 		},
 	});
 };

@@ -5,7 +5,6 @@ import { sprintClient } from "@/api/clients/learner/sprint.client";
 import type {
 	DeclareSelfPauseInput,
 	GenerateSprintInput,
-	RecordPreparationActivityInput,
 	RequestExtendedPauseInput,
 	UpdateSprintPreferencesInput,
 	UpdateSprintScheduleInput,
@@ -165,40 +164,6 @@ export function useSprintWeek(
 	});
 }
 
-export function usePauseSummary(
-	enrollmentId: string | null | undefined,
-	enabled = true,
-) {
-	const learnerId = useLearnerId();
-	return useQuery({
-		queryKey: learnerKeys.pauseSummary(learnerId, enrollmentId),
-		queryFn: () => {
-			if (!enrollmentId) throw new Error("Missing enrollment ID.");
-			return sprintClient.getPauseSummary(enrollmentId);
-		},
-		enabled:
-			enabled && learnerId !== "anonymous" && Boolean(enrollmentId?.trim()),
-		retry: false,
-	});
-}
-
-export function useExtendedPauseRequests(
-	enrollmentId: string | null | undefined,
-	enabled = true,
-) {
-	const learnerId = useLearnerId();
-	return useQuery({
-		queryKey: learnerKeys.extendedPauses(learnerId, enrollmentId),
-		queryFn: () => {
-			if (!enrollmentId) throw new Error("Missing enrollment ID.");
-			return sprintClient.listExtendedPauseRequests(enrollmentId);
-		},
-		enabled:
-			enabled && learnerId !== "anonymous" && Boolean(enrollmentId?.trim()),
-		retry: false,
-	});
-}
-
 export function useGenerateSprint() {
 	const queryClient = useQueryClient();
 	const learnerId = useLearnerId();
@@ -247,22 +212,6 @@ export function useUpdateSprintSchedule() {
 	});
 }
 
-export function useRecordPreparationActivity() {
-	const queryClient = useQueryClient();
-	const learnerId = useLearnerId();
-	return useMutation({
-		mutationFn: ({
-			enrollmentId,
-			input,
-		}: {
-			enrollmentId: string;
-			input: RecordPreparationActivityInput;
-		}) => sprintClient.recordPreparationActivity(enrollmentId, input),
-		onSuccess: () =>
-			queryClient.invalidateQueries({ queryKey: learnerKeys.all(learnerId) }),
-	});
-}
-
 export function useDeclareSelfPause() {
 	const queryClient = useQueryClient();
 	const learnerId = useLearnerId();
@@ -274,22 +223,6 @@ export function useDeclareSelfPause() {
 			enrollmentId: string;
 			input: DeclareSelfPauseInput;
 		}) => sprintClient.declareSelfPause(enrollmentId, input),
-		onSuccess: () =>
-			queryClient.invalidateQueries({ queryKey: learnerKeys.all(learnerId) }),
-	});
-}
-
-export function useCancelSelfPause() {
-	const queryClient = useQueryClient();
-	const learnerId = useLearnerId();
-	return useMutation({
-		mutationFn: ({
-			enrollmentId,
-			calendarDate,
-		}: {
-			enrollmentId: string;
-			calendarDate: string;
-		}) => sprintClient.cancelSelfPause(enrollmentId, calendarDate),
 		onSuccess: () =>
 			queryClient.invalidateQueries({ queryKey: learnerKeys.all(learnerId) }),
 	});

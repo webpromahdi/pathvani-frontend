@@ -7,6 +7,7 @@ import { z } from "zod";
 import type { Learner } from "@/api/contracts/learner/learner";
 import { getErrorMessage, getFieldErrors } from "@/api/errors";
 import InitialsAvatar from "@/components/shared/InitialsAvatar";
+import OptionalLabel from "@/components/shared/OptionalLabel";
 import SubmitButton from "@/components/shared/SubmitButton";
 import {
 	Field,
@@ -16,20 +17,12 @@ import {
 	FieldLabel,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import OptionalLabel from "@/features/learner/onboarding/components/OptionalLabel";
 import { useUpdateLearnerProfile } from "@/features/learner/shared/hooks/use-learner-mutations";
-import { fullNameSchema } from "@/lib/validation";
+import { fullNameSchema, optionalPhoneSchema } from "@/lib/validation";
 
 const schema = z.object({
 	fullName: fullNameSchema,
-	phone: z
-		.string()
-		.trim()
-		.refine(
-			(val) => val.length === 0 || /^\+?[0-9\s\-()]{7,32}$/.test(val),
-			"Enter a valid phone number (7–32 digits, spaces, +, -, or parentheses).",
-		)
-		.optional(),
+	phone: optionalPhoneSchema,
 	city: z
 		.string()
 		.trim()
@@ -55,7 +48,7 @@ export default function ProfileSettingsForm({ learner }: { learner: Learner }) {
 	const { errors, isDirty } = form.formState;
 
 	const onSubmit = form.handleSubmit((values) => {
-		const trimmedPhone = (values.phone ?? "").trim();
+		const trimmedPhone = values.phone.trim();
 		const trimmedCity = (values.city ?? "").trim();
 		const payload: {
 			fullName: string;

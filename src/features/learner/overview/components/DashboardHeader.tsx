@@ -1,5 +1,3 @@
-"use client";
-
 import { CalendarIcon } from "lucide-react";
 import type { DashboardWelcomeModel } from "@/features/learner/overview/lib/dashboard-selectors";
 
