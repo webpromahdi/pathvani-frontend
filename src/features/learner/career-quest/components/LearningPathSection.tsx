@@ -1,5 +1,3 @@
-"use client";
-
 import { ArrowUpRightIcon, ChevronRightIcon } from "lucide-react";
 import type { CareerQuestSkillSummary } from "@/api/contracts/learner/career-quest";
 import AppLink from "@/components/shared/AppLink";

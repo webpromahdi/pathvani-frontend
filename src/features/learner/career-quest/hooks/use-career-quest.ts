@@ -7,11 +7,9 @@ import type {
 	EvaluateChallengeInput,
 	GenerateMissionInput,
 	LaunchSkillProgressTopicInput,
-	ListMissionsFilters,
 	RecordAssistanceInput,
 	ReviewQueueFilters,
 	SaveDraftInput,
-	SkillHistoryFilters,
 	StartAttemptInput,
 	SubmitAttemptInput,
 } from "@/api/contracts/learner/career-quest";
@@ -37,24 +35,6 @@ export function useCareerQuestOverview(
 	});
 }
 
-export function useCareerQuestMissions(
-	enrollmentId: string | null | undefined,
-	filters: ListMissionsFilters = {},
-	enabled = true,
-) {
-	const learnerId = useLearnerId();
-	return useQuery({
-		queryKey: learnerKeys.careerQuestMissions(learnerId, enrollmentId, filters),
-		queryFn: () => {
-			if (!enrollmentId) throw new Error("Missing enrollment ID.");
-			return careerQuestClient.listMissions(enrollmentId, filters);
-		},
-		enabled:
-			enabled && learnerId !== "anonymous" && Boolean(enrollmentId?.trim()),
-		retry: false,
-	});
-}
-
 export function useSkillDetail(
 	enrollmentId: string | null | undefined,
 	skillRef: string,
@@ -66,33 +46,6 @@ export function useSkillDetail(
 		queryFn: () => {
 			if (!enrollmentId) throw new Error("Missing enrollment ID.");
 			return careerQuestClient.getSkillDetail(enrollmentId, skillRef);
-		},
-		enabled:
-			enabled &&
-			learnerId !== "anonymous" &&
-			Boolean(enrollmentId?.trim()) &&
-			Boolean(skillRef?.trim()),
-		retry: false,
-	});
-}
-
-export function useSkillAssessmentHistory(
-	enrollmentId: string | null | undefined,
-	skillRef: string,
-	filters: SkillHistoryFilters = {},
-	enabled = true,
-) {
-	const learnerId = useLearnerId();
-	return useQuery({
-		queryKey: learnerKeys.careerQuestSkillHistory(
-			learnerId,
-			enrollmentId,
-			skillRef,
-			filters,
-		),
-		queryFn: () => {
-			if (!enrollmentId) throw new Error("Missing enrollment ID.");
-			return careerQuestClient.getSkillHistory(enrollmentId, skillRef, filters);
 		},
 		enabled:
 			enabled &&
@@ -221,23 +174,6 @@ export function useReviewItemHistory(
 			learnerId !== "anonymous" &&
 			Boolean(enrollmentId?.trim()) &&
 			Boolean(reviewItemId?.trim()),
-		retry: false,
-	});
-}
-
-export function useDailyQuest(
-	enrollmentId: string | null | undefined,
-	enabled = true,
-) {
-	const learnerId = useLearnerId();
-	return useQuery({
-		queryKey: learnerKeys.dailyQuest(learnerId, enrollmentId),
-		queryFn: () => {
-			if (!enrollmentId) throw new Error("Missing enrollment ID.");
-			return careerQuestClient.getDailyQuest(enrollmentId);
-		},
-		enabled:
-			enabled && learnerId !== "anonymous" && Boolean(enrollmentId?.trim()),
 		retry: false,
 	});
 }

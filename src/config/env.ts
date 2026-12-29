@@ -1,14 +1,7 @@
-export type ApiMode = "mock" | "http";
-
-export function resolveApiMode(raw: string | undefined): ApiMode {
-	return raw === "mock" ? "mock" : "http";
-}
-
 function normalizeBaseUrl(raw: string | undefined): string {
 	return (raw ?? "").trim().replace(/\/+$/, "");
 }
 
-const apiMode = resolveApiMode(process.env.NEXT_PUBLIC_API_MODE);
 const apiBaseUrl = normalizeBaseUrl(process.env.NEXT_PUBLIC_API_URL);
 
 /**
@@ -18,15 +11,12 @@ const apiBaseUrl = normalizeBaseUrl(process.env.NEXT_PUBLIC_API_URL);
  * Readiness, Score Ledger, and Achievements) run against the live backend at `apiBaseUrl`.
  */
 export const env = {
-	apiMode,
 	apiBaseUrl,
 	enableDevTools:
 		process.env.NEXT_PUBLIC_ENABLE_DEV_TOOLS !== undefined
 			? process.env.NEXT_PUBLIC_ENABLE_DEV_TOOLS === "true"
 			: process.env.NODE_ENV !== "production",
 } as const;
-
-export const isMockMode = env.apiMode === "mock";
 
 /**
  * Server-side backend origin resolution. Allows private/container network overrides

@@ -47,7 +47,7 @@ export default function ResultsNextStepSection({
 					className="pointer-events-none absolute inset-y-0 right-0 w-2/5 opacity-25"
 					style={{
 						backgroundImage:
-							"linear-gradient(to right, rgba(255,255,255,0.22) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.22) 1px, transparent 1px)",
+							"linear-gradient(to right, color-mix(in oklab, var(--brand-white) 22%, transparent) 1px, transparent 1px), linear-gradient(to bottom, color-mix(in oklab, var(--brand-white) 22%, transparent) 1px, transparent 1px)",
 						backgroundSize: "24px 24px",
 					}}
 				/>

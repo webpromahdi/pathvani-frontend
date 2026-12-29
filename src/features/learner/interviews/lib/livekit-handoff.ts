@@ -41,7 +41,3 @@ export function consumeRoomEntryHandoff(
 	}
 	return entry;
 }
-
-export function clearRoomEntryHandoff(roomId: string): void {
-	handoffByRoomId.delete(roomId);
-}

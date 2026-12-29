@@ -1,3 +1,4 @@
+import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 
 interface TestModeBadgeProps {
@@ -11,13 +12,14 @@ export default function TestModeBadge({
 }: TestModeBadgeProps) {
 	if (!visible) return null;
 	return (
-		<span
+		<Badge
+			variant="outline"
 			className={cn(
-				"inline-flex shrink-0 items-center border border-primary/45 bg-background px-2.5 py-0.5 text-xs font-medium text-primary",
+				"h-auto border-primary/45 bg-background px-2.5 py-0.5 text-xs font-medium text-primary",
 				className,
 			)}
 		>
 			Test mode
-		</span>
+		</Badge>
 	);
 }

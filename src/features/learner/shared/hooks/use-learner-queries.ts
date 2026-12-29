@@ -476,16 +476,6 @@ export function useLearnerId() {
 
 const STANDARD_LEARNER_STALE_TIME_MS = 2 * 60 * 1000;
 
-export function useMyEnrollments(enabled = true) {
-	const learnerId = useLearnerId();
-	return useQuery({
-		queryKey: learnerKeys.enrollments(learnerId),
-		queryFn: () => enrollmentClient.listMyEnrollments({ limit: 20 }),
-		enabled: enabled && learnerId !== "anonymous",
-		staleTime: STANDARD_LEARNER_STALE_TIME_MS,
-	});
-}
-
 export function useActiveEnrollment(enabled = true) {
 	const learnerId = useLearnerId();
 	return useQuery({
@@ -493,26 +483,6 @@ export function useActiveEnrollment(enabled = true) {
 		queryFn: () => enrollmentClient.listMyEnrollments({ limit: 20 }),
 		select: (result) => selectPrimaryEnrollment(result.items),
 		enabled: enabled && learnerId !== "anonymous",
-		staleTime: STANDARD_LEARNER_STALE_TIME_MS,
-	});
-}
-
-export function useActiveEnrollmentId(enabled = true): string | null {
-	return useActiveEnrollment(enabled).data?.id ?? null;
-}
-
-export function useEnrollmentById(enrollmentId: string | null, enabled = true) {
-	const learnerId = useLearnerId();
-	return useQuery({
-		queryKey: learnerKeys.enrollment(learnerId, enrollmentId ?? "none"),
-		queryFn: () => {
-			if (!enrollmentId) {
-				throw new Error("Missing enrollment ID.");
-			}
-			return enrollmentClient.getById(enrollmentId);
-		},
-		enabled:
-			enabled && learnerId !== "anonymous" && Boolean(enrollmentId?.trim()),
 		staleTime: STANDARD_LEARNER_STALE_TIME_MS,
 	});
 }
@@ -571,25 +541,6 @@ export function useEnrollmentCv(
 		enabled:
 			enabled && learnerId !== "anonymous" && Boolean(enrollmentId?.trim()),
 		staleTime: STANDARD_LEARNER_STALE_TIME_MS,
-	});
-}
-
-export function useDiagnosticStatus(
-	enrollmentId: string | null | undefined,
-	enabled = true,
-) {
-	const learnerId = useLearnerId();
-	return useQuery({
-		queryKey: learnerKeys.diagnosticStatus(learnerId, enrollmentId),
-		queryFn: () => {
-			if (!enrollmentId) {
-				throw new Error("Missing enrollment ID.");
-			}
-			return diagnosticClient.getStatus(enrollmentId);
-		},
-		enabled:
-			enabled && learnerId !== "anonymous" && Boolean(enrollmentId?.trim()),
-		staleTime: 30_000,
 	});
 }
 

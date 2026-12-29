@@ -1,5 +1,3 @@
-"use client";
-
 /**
  * Restrained SVG semicircular score visualization for Readiness / Pre-Mentor Score.
  * Renders a threshold marker (e.g., 51/60 for Professional Mock Interview unlock) cleanly.

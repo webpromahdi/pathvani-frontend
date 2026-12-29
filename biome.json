@@ -52,6 +52,10 @@
 							{
 								"group": ["@/mocks/*"],
 								"message": "Import through @/api/clients/* instead of @/mocks/* directly."
+							},
+							{
+								"group": ["radix-ui", "@radix-ui/*"],
+								"message": "Use @/components/ui/* primitives instead of importing Radix UI directly."
 							}
 						]
 					}
@@ -71,6 +75,9 @@
 					"security": {
 						"noDangerouslySetInnerHtml": "off"
 					},
+					"style": {
+						"noRestrictedImports": "off"
+					},
 					"suspicious": {
 						"noArrayIndexKey": "off",
 						"noDoubleEquals": "off"
@@ -79,11 +86,7 @@
 			}
 		},
 		{
-			"includes": [
-				"src/mocks/**",
-				"src/api/clients/**",
-				"src/app/**/dev/**"
-			],
+			"includes": ["src/api/clients/**", "src/app/**/dev/**"],
 			"linter": {
 				"rules": {
 					"style": {

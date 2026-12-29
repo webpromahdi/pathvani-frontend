@@ -20,7 +20,7 @@ export default function FinalCtaSection({
 					/>
 					<div
 						aria-hidden="true"
-						className="absolute inset-y-0 right-0 hidden w-1/3 border-l border-white/10 bg-[linear-gradient(to_right,rgba(255,255,255,0.06)_1px,transparent_1px),linear-gradient(to_bottom,rgba(255,255,255,0.06)_1px,transparent_1px)] bg-[size:48px_48px] lg:block"
+						className="bg-grid-inverse absolute inset-y-0 right-0 hidden w-1/3 border-l border-brand-white/10 lg:block"
 					/>
 					<div className="relative flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between lg:gap-10">
 						<div className="flex max-w-2xl flex-col gap-2.5">
@@ -30,7 +30,7 @@ export default function FinalCtaSection({
 							>
 								Ready to find out where you stand?
 							</h2>
-							<p className="text-base/relaxed text-white/80 sm:text-lg/relaxed">
+							<p className="text-base/relaxed text-brand-white/80 sm:text-lg/relaxed">
 								Take a free Skill Test and get a personalized Skill-Gap Report
 								in minutes.
 							</p>

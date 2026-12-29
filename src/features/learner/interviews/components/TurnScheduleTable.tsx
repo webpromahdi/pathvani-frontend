@@ -1,5 +1,3 @@
-"use client";
-
 import {
 	getFirstName,
 	type PeerTurnStatus,

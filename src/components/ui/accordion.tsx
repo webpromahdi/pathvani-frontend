@@ -20,12 +20,15 @@ function Accordion({
 
 function AccordionItem({
 	className,
+	unstyled = false,
 	...props
-}: React.ComponentProps<typeof AccordionPrimitive.Item>) {
+}: React.ComponentProps<typeof AccordionPrimitive.Item> & {
+	unstyled?: boolean;
+}) {
 	return (
 		<AccordionPrimitive.Item
 			data-slot="accordion-item"
-			className={cn("not-last:border-b", className)}
+			className={unstyled ? className : cn("not-last:border-b", className)}
 			{...props}
 		/>
 	);
@@ -34,8 +37,25 @@ function AccordionItem({
 function AccordionTrigger({
 	className,
 	children,
+	unstyled = false,
 	...props
-}: React.ComponentProps<typeof AccordionPrimitive.Trigger>) {
+}: React.ComponentProps<typeof AccordionPrimitive.Trigger> & {
+	unstyled?: boolean;
+}) {
+	if (unstyled) {
+		return (
+			<AccordionPrimitive.Header className="flex">
+				<AccordionPrimitive.Trigger
+					data-slot="accordion-trigger"
+					className={className}
+					{...props}
+				>
+					{children}
+				</AccordionPrimitive.Trigger>
+			</AccordionPrimitive.Header>
+		);
+	}
+
 	return (
 		<AccordionPrimitive.Header className="flex">
 			<AccordionPrimitive.Trigger
@@ -63,8 +83,26 @@ function AccordionTrigger({
 function AccordionContent({
 	className,
 	children,
+	unstyled = false,
 	...props
-}: React.ComponentProps<typeof AccordionPrimitive.Content>) {
+}: React.ComponentProps<typeof AccordionPrimitive.Content> & {
+	unstyled?: boolean;
+}) {
+	if (unstyled) {
+		return (
+			<AccordionPrimitive.Content
+				data-slot="accordion-content"
+				className={cn(
+					"overflow-hidden data-open:animate-accordion-down data-closed:animate-accordion-up data-closed:fill-mode-forwards",
+					className,
+				)}
+				{...props}
+			>
+				{children}
+			</AccordionPrimitive.Content>
+		);
+	}
+
 	return (
 		<AccordionPrimitive.Content
 			data-slot="accordion-content"

@@ -7,12 +7,10 @@ import {
 	paymentClient,
 } from "@/api/clients/learner/payment.client";
 import type {
-	InitiatePassCheckoutInput,
 	PaymentFlowState,
 	PaymentSettlementResult,
 	RequestRefundInput,
 	SanitizedPaymentRecord,
-	VerifyPaymentInput,
 } from "@/api/contracts/learner/subscription";
 import { getErrorCode, getErrorMessage } from "@/api/errors";
 import {
@@ -79,44 +77,6 @@ export function useMyBatch(enrollmentId?: string | null, enabled = true) {
 		queryFn: () => paymentClient.getMyBatch(enrollmentId ?? undefined),
 		enabled: enabled && learnerId !== "anonymous",
 		retry: false,
-	});
-}
-
-export function useInitiateCheckout() {
-	const queryClient = useQueryClient();
-	const learnerId = useLearnerId();
-	return useMutation({
-		mutationFn: (input: InitiatePassCheckoutInput) =>
-			paymentClient.initiatePassCheckout(input),
-		onSuccess: () =>
-			queryClient.invalidateQueries({ queryKey: learnerKeys.all(learnerId) }),
-	});
-}
-
-export function useVerifyPayment() {
-	const queryClient = useQueryClient();
-	const learnerId = useLearnerId();
-	return useMutation({
-		mutationFn: ({
-			paymentId,
-			input,
-		}: {
-			paymentId: string;
-			input: VerifyPaymentInput;
-		}) => paymentClient.verifyPayment(paymentId, input),
-		onSuccess: () =>
-			queryClient.invalidateQueries({ queryKey: learnerKeys.all(learnerId) }),
-	});
-}
-
-export function useCheckPaymentStatus() {
-	const queryClient = useQueryClient();
-	const learnerId = useLearnerId();
-	return useMutation({
-		mutationFn: (paymentId: string) =>
-			paymentClient.checkPaymentStatus(paymentId),
-		onSuccess: () =>
-			queryClient.invalidateQueries({ queryKey: learnerKeys.all(learnerId) }),
 	});
 }
 

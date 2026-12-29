@@ -2,6 +2,7 @@ import type { UserAccount, UserRole } from "@/api/contracts/auth";
 
 export const LEARNER_ROUTES = {
 	home: "/learner",
+	onboarding: "/learner/onboarding",
 	onboardingTrack: "/learner/onboarding/career-track",
 	onboardingProfile: "/learner/onboarding/profile",
 	onboardingCv: "/learner/onboarding/cv",

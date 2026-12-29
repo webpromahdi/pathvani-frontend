@@ -1,8 +1,8 @@
 "use client";
 
 import { CheckIcon, CopyIcon } from "lucide-react";
-import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard";
 import { cn } from "@/lib/utils";
 
 interface CopyTransactionIdButtonProps {
@@ -14,20 +14,13 @@ export default function CopyTransactionIdButton({
 	transactionId,
 	className,
 }: CopyTransactionIdButtonProps) {
-	const [copied, setCopied] = useState(false);
-
-	useEffect(() => {
-		if (!copied) return;
-		const timer = setTimeout(() => setCopied(false), 2000);
-		return () => clearTimeout(timer);
-	}, [copied]);
+	const { copied, copy } = useCopyToClipboard();
 
 	const handleCopy = async () => {
-		try {
-			await navigator.clipboard.writeText(transactionId);
-			setCopied(true);
+		const ok = await copy(transactionId);
+		if (ok) {
 			toast.success("Transaction ID copied.");
-		} catch {
+		} else {
 			toast.error("Unable to copy transaction ID.");
 		}
 	};

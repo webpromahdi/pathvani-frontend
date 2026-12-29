@@ -16,6 +16,10 @@ import {
 	diffCalendarDays,
 	enumerateCalendarDates,
 	formatCalendarDate,
+	formatUtcDayMonthEnGb,
+	formatUtcDayMonthYearEnGb,
+	formatUtcMonthYearEnGb,
+	formatUtcWeekdayDayMonthEnGb,
 	getIsoDayOfWeek,
 	isValidCalendarDate,
 	parseCalendarDateToUtcMs,
@@ -437,51 +441,28 @@ export function formatSprintWeekRange(
 	const sameMonth =
 		sameYear && startDate.getUTCMonth() === endDate.getUTCMonth();
 
-	const endMonthYear = new Intl.DateTimeFormat("en-GB", {
-		month: "short",
-		year: "numeric",
-		timeZone: "UTC",
-	}).format(endDate);
+	const endMonthYear = formatUtcMonthYearEnGb(endDate);
 
 	if (sameMonth) {
 		return `${startDate.getUTCDate()}–${endDate.getUTCDate()} ${endMonthYear}`;
 	}
 
-	const startPart = new Intl.DateTimeFormat("en-GB", {
-		day: "numeric",
-		month: "short",
-		...(sameYear ? {} : { year: "numeric" }),
-		timeZone: "UTC",
-	}).format(startDate);
-	const endPart = new Intl.DateTimeFormat("en-GB", {
-		day: "numeric",
-		month: "short",
-		year: "numeric",
-		timeZone: "UTC",
-	}).format(endDate);
+	const startPart = sameYear
+		? formatUtcDayMonthEnGb(startDate)
+		: formatUtcDayMonthYearEnGb(startDate);
+	const endPart = formatUtcDayMonthYearEnGb(endDate);
 	return `${startPart} – ${endPart}`;
 }
 
 /** Formats calendar date as `Wed, 23 Dec`. */
 export function formatDayHeadingDate(dateStr: string): string {
-	if (!isValidCalendarDate(dateStr)) return dateStr;
-	return new Intl.DateTimeFormat("en-GB", {
-		weekday: "short",
-		day: "numeric",
-		month: "short",
-		timeZone: "UTC",
-	}).format(new Date(parseCalendarDateToUtcMs(dateStr)));
+	return formatUtcWeekdayDayMonthEnGb(dateStr);
 }
 
 /** Formats calendar date as `28 Dec 2026`. */
 export function formatPauseDisplayDate(dateStr: string): string {
 	if (!isValidCalendarDate(dateStr)) return dateStr;
-	return new Intl.DateTimeFormat("en-GB", {
-		day: "numeric",
-		month: "short",
-		year: "numeric",
-		timeZone: "UTC",
-	}).format(new Date(parseCalendarDateToUtcMs(dateStr)));
+	return formatUtcDayMonthYearEnGb(new Date(parseCalendarDateToUtcMs(dateStr)));
 }
 
 export interface PausePreviewResult {

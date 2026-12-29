@@ -1,7 +1,9 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useSyncExternalStore } from "react";
 import { ErrorState } from "@/components/shared/QueryState";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
 	useAttemptDetail,
 	useCareerQuestOverview,
@@ -14,9 +16,35 @@ import {
 	PassStatusContextCard,
 	PreDiagnosticContextCards,
 } from "@/features/learner/overview/components/OverviewContextCards";
-import ReadinessOverviewCard from "@/features/learner/overview/components/ReadinessOverviewCard";
 import TodayActivitiesCard from "@/features/learner/overview/components/TodayActivitiesCard";
-import WeeklyActivityCard from "@/features/learner/overview/components/WeeklyActivityCard";
+
+const ReadinessOverviewCard = dynamic(
+	() => import("@/features/learner/overview/components/ReadinessOverviewCard"),
+	{
+		ssr: false,
+		loading: () => (
+			<div className="flex flex-col gap-5 border border-border bg-card p-6">
+				<Skeleton className="h-5 w-40" />
+				<Skeleton className="mx-auto size-44 rounded-full" />
+				<Skeleton className="h-16 w-full" />
+			</div>
+		),
+	},
+);
+
+const WeeklyActivityCard = dynamic(
+	() => import("@/features/learner/overview/components/WeeklyActivityCard"),
+	{
+		ssr: false,
+		loading: () => (
+			<div className="flex flex-col gap-4 border border-border bg-card p-6">
+				<Skeleton className="h-5 w-36" />
+				<Skeleton className="h-36 w-full" />
+			</div>
+		),
+	},
+);
+
 import {
 	resolveHeroBannerModel,
 	resolveReadinessOverviewModel,

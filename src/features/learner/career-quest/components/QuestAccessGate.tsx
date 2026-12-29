@@ -1,5 +1,3 @@
-"use client";
-
 import { ArrowRightIcon, LockIcon, ShieldCheckIcon } from "lucide-react";
 import AppLink from "@/components/shared/AppLink";
 import WorkspacePageHeader from "@/components/shells/components/WorkspacePageHeader";

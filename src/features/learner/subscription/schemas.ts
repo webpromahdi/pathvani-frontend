@@ -1,14 +1,5 @@
 import { z } from "zod";
 
-export const checkoutTermsSchema = z.object({
-	acknowledgedTerms: z.boolean().refine((val) => val === true, {
-		message:
-			"Please accept the Terms & Conditions before continuing to SSLCommerz.",
-	}),
-});
-
-export type CheckoutTermsValues = z.infer<typeof checkoutTermsSchema>;
-
 export const refundRequestFormSchema = z.object({
 	reason: z
 		.string()

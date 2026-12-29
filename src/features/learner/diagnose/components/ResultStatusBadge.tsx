@@ -1,5 +1,4 @@
-"use client";
-
+import { Badge } from "@/components/ui/badge";
 import type { ResultBadgeTone } from "@/features/learner/diagnose/lib/results-presentation";
 import { cn } from "@/lib/utils";
 
@@ -21,9 +20,10 @@ export default function ResultStatusBadge({
 	className,
 }: ResultStatusBadgeProps) {
 	return (
-		<span
+		<Badge
+			variant="ghost"
 			className={cn(
-				"inline-flex shrink-0 items-center gap-1.5 px-2 py-0.5 text-xs font-medium whitespace-nowrap",
+				"h-auto gap-1.5 border-0 px-2 py-0.5 text-xs font-medium",
 				TONE_CLASSES[tone],
 				className,
 			)}
@@ -33,6 +33,6 @@ export default function ResultStatusBadge({
 				className="size-1.5 shrink-0 rounded-full bg-current"
 			/>
 			{label}
-		</span>
+		</Badge>
 	);
 }

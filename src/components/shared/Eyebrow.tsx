@@ -14,7 +14,7 @@ export default function Eyebrow({
 		<p
 			className={cn(
 				"inline-flex items-center gap-2 font-mono text-xs font-medium tracking-[0.12em] uppercase",
-				inverse ? "text-white/80" : "text-muted-foreground",
+				inverse ? "text-brand-white/80" : "text-muted-foreground",
 				className,
 			)}
 		>

@@ -1,5 +1,3 @@
-"use client";
-
 import { ChevronRightIcon, FlameIcon, TrophyIcon } from "lucide-react";
 import type {
 	CareerQuestRoadSummary,

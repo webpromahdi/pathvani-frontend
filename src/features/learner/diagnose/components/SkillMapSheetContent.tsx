@@ -1,12 +1,12 @@
 "use client";
 
 import { ChevronDownIcon, HelpCircleIcon, RefreshCwIcon } from "lucide-react";
-import { Accordion as AccordionPrimitive } from "radix-ui";
 import { useEffect, useMemo, useState } from "react";
 import {
 	Accordion,
 	AccordionContent,
 	AccordionItem,
+	AccordionTrigger,
 } from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
 import {
@@ -269,30 +269,31 @@ export default function SkillMapSheetContent({
 									value={itemKey}
 									className="border-border"
 								>
-									<AccordionPrimitive.Header className="flex">
-										<AccordionPrimitive.Trigger className="group flex w-full items-start justify-between gap-3 py-4 text-left transition-colors outline-none focus-visible:ring-1 focus-visible:ring-ring">
-											<span className="flex min-w-0 flex-1 items-start gap-2.5">
-												<ChevronDownIcon
-													aria-hidden="true"
-													className="mt-1 size-4 shrink-0 text-muted-foreground transition-transform duration-150 group-data-[state=open]:rotate-180"
-												/>
-												<span className="text-[15px] leading-snug font-bold tracking-[-0.01em] text-foreground group-hover:text-primary">
-													{row.displayName}
-												</span>
+									<AccordionTrigger
+										unstyled
+										className="group flex w-full items-start justify-between gap-3 py-4 text-left transition-colors outline-none focus-visible:ring-1 focus-visible:ring-ring"
+									>
+										<span className="flex min-w-0 flex-1 items-start gap-2.5">
+											<ChevronDownIcon
+												aria-hidden="true"
+												className="mt-1 size-4 shrink-0 text-muted-foreground transition-transform duration-150 group-data-[state=open]:rotate-180"
+											/>
+											<span className="text-[15px] leading-snug font-bold tracking-[-0.01em] text-foreground group-hover:text-primary">
+												{row.displayName}
 											</span>
+										</span>
 
-											<span className="mt-0.5 inline-flex shrink-0 items-center gap-2 text-xs font-medium whitespace-nowrap text-foreground sm:text-[13px]">
-												<span
-													aria-hidden="true"
-													className={cn(
-														"size-2 shrink-0 rounded-full",
-														indicator.dotClassName,
-													)}
-												/>
-												<span>{indicator.label}</span>
-											</span>
-										</AccordionPrimitive.Trigger>
-									</AccordionPrimitive.Header>
+										<span className="mt-0.5 inline-flex shrink-0 items-center gap-2 text-xs font-medium whitespace-nowrap text-foreground sm:text-[13px]">
+											<span
+												aria-hidden="true"
+												className={cn(
+													"size-2 shrink-0 rounded-full",
+													indicator.dotClassName,
+												)}
+											/>
+											<span>{indicator.label}</span>
+										</span>
+									</AccordionTrigger>
 
 									<AccordionContent className="pb-4 pl-6.5 [&_p:not(:last-child)]:mb-0">
 										<div className="space-y-2.5 text-[13.5px]/relaxed">

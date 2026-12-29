@@ -51,6 +51,7 @@ export function BrandLogo({
 	const renderArtwork = () => {
 		if (appearance === "light") {
 			return (
+				// biome-ignore lint/performance/noImgElement: Static local SVG brand artwork does not benefit from next/image raster optimization.
 				<img
 					src={asset.light}
 					alt={resolvedAlt}
@@ -66,6 +67,7 @@ export function BrandLogo({
 
 		if (appearance === "dark") {
 			return (
+				// biome-ignore lint/performance/noImgElement: Static local SVG brand artwork does not benefit from next/image raster optimization.
 				<img
 					src={asset.dark}
 					alt={resolvedAlt}
@@ -81,6 +83,7 @@ export function BrandLogo({
 
 		const autoImages = (
 			<>
+				{/* biome-ignore lint/performance/noImgElement: Static local SVG brand artwork does not benefit from next/image raster optimization. */}
 				<img
 					src={asset.light}
 					alt=""
@@ -91,6 +94,7 @@ export function BrandLogo({
 					draggable={false}
 					className={cn(BASE_IMAGE_CLASS, className, "block dark:hidden")}
 				/>
+				{/* biome-ignore lint/performance/noImgElement: Static local SVG brand artwork does not benefit from next/image raster optimization. */}
 				<img
 					src={asset.dark}
 					alt=""

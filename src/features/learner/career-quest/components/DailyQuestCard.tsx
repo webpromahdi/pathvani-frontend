@@ -15,6 +15,7 @@ import AppLink from "@/components/shared/AppLink";
 import { Button } from "@/components/ui/button";
 import { LEARNER_ROUTES } from "@/config/routes";
 import { useDailyQuestShareCard } from "@/features/learner/career-quest/hooks/use-career-quest";
+import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard";
 
 interface DailyQuestCardProps {
 	enrollmentId: string;
@@ -27,6 +28,7 @@ export default function DailyQuestCard({
 	dailyQuest,
 	isPassExpired,
 }: DailyQuestCardProps) {
+	const { copy } = useCopyToClipboard({ resetDelayMs: 0 });
 	const shareCardQuery = useDailyQuestShareCard(
 		enrollmentId,
 		Boolean(dailyQuest?.shareCardAvailable),
@@ -79,10 +81,10 @@ export default function DailyQuestCard({
 
 	const handleCopyShare = async () => {
 		if (!shareSummaryText) return;
-		try {
-			await navigator.clipboard.writeText(shareSummaryText);
+		const ok = await copy(shareSummaryText);
+		if (ok) {
 			toast.success("Answer-free Daily Quest summary copied.");
-		} catch {
+		} else {
 			toast.error("Could not copy automatically.");
 		}
 	};

@@ -8,18 +8,27 @@ import {
 	InfoIcon,
 	ShieldCheckIcon,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import AppLink from "@/components/shared/AppLink";
 import { ErrorState, LoadingState } from "@/components/shared/QueryState";
 import WorkspacePageHeader from "@/components/shells/components/WorkspacePageHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
+import { Skeleton } from "@/components/ui/skeleton";
 import { LEARNER_ROUTES } from "@/config/routes";
 import { ExpiredPassBanner } from "@/features/learner/career-quest/components/QuestAccessGate";
 import ReadinessGauge from "@/features/learner/scoring/components/ReadinessGauge";
-import ReadinessHistoryChart from "@/features/learner/scoring/components/ReadinessHistoryChart";
 import { useReadinessSummary } from "@/features/learner/scoring/hooks/use-scoring";
 import { useLearnerJourney } from "@/features/learner/shared/hooks/use-learner-queries";
+
+const ReadinessHistoryChart = dynamic(
+	() => import("@/features/learner/scoring/components/ReadinessHistoryChart"),
+	{
+		ssr: false,
+		loading: () => <Skeleton className="h-64 w-full" />,
+	},
+);
 
 const mentorLevelLabels = {
 	developing: "Developing",

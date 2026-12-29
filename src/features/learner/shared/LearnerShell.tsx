@@ -1,6 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
+import { ChevronRightIcon } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { type ReactNode, useCallback } from "react";
 import { careerQuestClient } from "@/api/clients/learner/career-quest.client";
@@ -117,9 +118,9 @@ export default function LearnerShell({ children }: { children: ReactNode }) {
 	const planLabel = activePaidPass
 		? "3-Month Pass"
 		: expiredPass
-			? "Pass expired"
+			? "Pass Expired"
 			: enrollment?.accessTier === "free"
-				? "Free plan"
+				? "Free Plan"
 				: undefined;
 	const isLocked = (item: WorkspaceNavItem) =>
 		item.access === "eligibility" ||
@@ -142,18 +143,44 @@ export default function LearnerShell({ children }: { children: ReactNode }) {
 			crumbs={crumbs}
 			accountSubtitle={planLabel}
 			profileHref={LEARNER_ROUTES.profile}
+			subscriptionHref={LEARNER_ROUTES.subscription}
 			settingsHref={LEARNER_ROUTES.settings}
 			headerRight={
 				trackTitle ? (
 					<AppLink
 						href={LEARNER_ROUTES.careerTrack}
-						className="hidden items-center gap-2 border px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:border-primary/40 md:inline-flex"
+						title={trackTitle}
+						className="hidden max-w-44 items-center gap-2 border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:border-primary/40 hover:bg-sidebar-accent/40 md:inline-flex lg:max-w-72"
 					>
-						<span aria-hidden="true" className="size-1.5 bg-highlight" />
+						<span
+							aria-hidden="true"
+							className="size-1.5 shrink-0 bg-highlight"
+						/>
 						<span className="sr-only">Career Track: </span>
-						{trackTitle}
+						<span className="truncate">{trackTitle}</span>
 					</AppLink>
 				) : null
+			}
+			mobileNavHeader={
+				trackTitle
+					? (close) => (
+							<AppLink
+								href={LEARNER_ROUTES.careerTrack}
+								onClick={close}
+								className="flex w-full items-center gap-2 border border-border bg-background px-3 py-2 text-xs font-medium text-foreground transition-colors hover:border-primary/40 hover:bg-sidebar-accent/40"
+							>
+								<span
+									aria-hidden="true"
+									className="size-1.5 shrink-0 bg-highlight"
+								/>
+								<span className="min-w-0 flex-1 truncate">{trackTitle}</span>
+								<ChevronRightIcon
+									className="size-3.5 shrink-0 text-muted-foreground"
+									aria-hidden="true"
+								/>
+							</AppLink>
+						)
+					: undefined
 			}
 		>
 			{children}

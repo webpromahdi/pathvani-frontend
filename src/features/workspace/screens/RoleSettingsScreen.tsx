@@ -16,7 +16,10 @@ import {
 	type UserAccount,
 } from "@/api/contracts/auth";
 import { getErrorMessage, getFieldErrors } from "@/api/errors";
+import AppearanceSettings from "@/components/shared/AppearanceSettings";
 import InitialsAvatar from "@/components/shared/InitialsAvatar";
+import OptionalLabel from "@/components/shared/OptionalLabel";
+import SecuritySettings from "@/components/shared/SecuritySettings";
 import SubmitButton from "@/components/shared/SubmitButton";
 import WorkspacePageHeader from "@/components/shells/components/WorkspacePageHeader";
 import {
@@ -33,9 +36,6 @@ import { useLogout, useLogoutAll } from "@/features/auth/hooks/use-logout";
 import { useSession } from "@/features/auth/hooks/use-session";
 import { getFieldDisplayError } from "@/features/auth/lib/form-errors";
 import { setAuthenticatedSessionCache } from "@/features/auth/lib/session-cache";
-import OptionalLabel from "@/features/learner/onboarding/components/OptionalLabel";
-import AppearanceSettings from "@/features/learner/settings/components/AppearanceSettings";
-import SecuritySettings from "@/features/learner/settings/components/SecuritySettings";
 import type { NonLearnerRole } from "@/features/workspace/navigation";
 import { fullNameSchema, optionalPhoneSchema } from "@/lib/validation";
 
