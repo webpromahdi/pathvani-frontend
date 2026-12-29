@@ -3,7 +3,10 @@ import type {
 	AccessTier,
 	EnrollmentStatus,
 } from "@/api/contracts/learner/enrollment";
-import type { SkillProficiencyStatus } from "@/api/contracts/learner/scoring";
+import type {
+	SkillProficiencyStatus,
+	SkillTopicActionType,
+} from "@/api/contracts/learner/scoring";
 
 /** Aligned with backend `missionTypeEnum` (`src/db/schema/quest-mission.ts`). */
 export type MissionType =
@@ -125,6 +128,23 @@ export interface GenerateMissionInput {
 	idempotencyKey?: string;
 	forceNew?: boolean;
 	async?: boolean;
+}
+
+export interface LaunchSkillProgressTopicInput {
+	actionType: SkillTopicActionType;
+	reviewItemId?: string | null;
+	async?: boolean;
+	idempotencyKey?: string;
+}
+
+export interface LaunchSkillProgressTopicResponse {
+	topicNodeId: string;
+	actionType: SkillTopicActionType;
+	missionId: string | null;
+	reviewItemId: string | null;
+	resumedAttemptId: string | null;
+	generation: MissionGenerationInfo | null;
+	destinationPath: string | null;
 }
 
 export interface StartAttemptInput {
@@ -1382,6 +1402,24 @@ export function buildGenerateMissionPayload(
 	}
 	if (input.forceNew !== undefined) body.forceNew = input.forceNew;
 	if (input.async !== undefined) body.async = input.async;
+	return body;
+}
+
+export function buildLaunchSkillProgressTopicPayload(
+	input: LaunchSkillProgressTopicInput,
+): Record<string, unknown> {
+	const body: Record<string, unknown> = {
+		actionType: input.actionType,
+	};
+	if (input.reviewItemId?.trim()) {
+		body.reviewItemId = input.reviewItemId.trim();
+	}
+	if (input.async !== undefined) {
+		body.async = input.async;
+	}
+	if (input.idempotencyKey?.trim()) {
+		body.idempotencyKey = input.idempotencyKey.trim();
+	}
 	return body;
 }
 

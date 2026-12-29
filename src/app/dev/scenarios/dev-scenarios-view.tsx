@@ -22,8 +22,21 @@ const LIVE_WORKSPACE_LINKS = [
 	},
 	{
 		label: "My Skill Progress",
-		description: "Skill mastery, topic status, and recommended practice",
+		description:
+			"Live skill mastery, topic launch, and recommended next action",
 		href: LEARNER_ROUTES.skillMap,
+	},
+	{
+		label: "Peer Mock Interviews",
+		description:
+			"Scheduled shared rooms, Socket.IO lobby, and private 1-on-1 matching",
+		href: LEARNER_ROUTES.peerInterviews,
+	},
+	{
+		label: "Professional Mock Interviews",
+		description:
+			"Calibrated mentor booking, weekly limits, and 1-on-1 LiveKit sessions",
+		href: LEARNER_ROUTES.proInterviews,
 	},
 	{
 		label: "Readiness Score",
@@ -84,8 +97,9 @@ export default function DevScenariosView() {
 						<strong className="font-semibold">Live backend mode.</strong> All
 						frontend mock handlers and local scenario fixtures have been
 						removed. Auth, Onboarding, Diagnostics, Subscription/Payments,
-						Batches, Weekly Sprint, Career Quest, My Skill Progress, Readiness,
-						Score Ledger, and Achievements run against the workspace.
+						Batches, Weekly Sprint, Career Quest, My Skill Progress, Peer &amp;
+						Professional Mock Interviews, Live Interview Room, Readiness, Score
+						Ledger, and Achievements run against the live backend.
 					</p>
 				</div>
 

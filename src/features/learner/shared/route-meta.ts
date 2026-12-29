@@ -59,6 +59,14 @@ const LEARNER_ROUTE_HANDLES: Record<string, RouteHandle> = {
 		title: "My Skill Progress",
 		crumbs: [{ label: "Preparation" }],
 	},
+	[LEARNER_ROUTES.peerInterviews]: {
+		title: "Peer Mock Interviews",
+		crumbs: [{ label: "Interviews" }],
+	},
+	[LEARNER_ROUTES.proInterviews]: {
+		title: "Professional Mock Interviews",
+		crumbs: [{ label: "Interviews" }],
+	},
 	[LEARNER_ROUTES.readiness]: {
 		title: "Readiness Score",
 		crumbs: [{ label: "My Progress" }],

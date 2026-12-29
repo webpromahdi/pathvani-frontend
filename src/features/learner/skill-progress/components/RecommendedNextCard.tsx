@@ -1,23 +1,34 @@
 "use client";
 
-import { ArrowRightIcon, ClockIcon, TargetIcon } from "lucide-react";
+import {
+	ArrowRightIcon,
+	ClockIcon,
+	Loader2Icon,
+	LockIcon,
+	TargetIcon,
+} from "lucide-react";
 import AppLink from "@/components/shared/AppLink";
 import { Button } from "@/components/ui/button";
-import { getSkillProgressMissionHref } from "@/features/learner/skill-progress/lib/skill-progress-meta";
+import { LEARNER_ROUTES } from "@/config/routes";
 import type { RecommendedNextItem } from "@/features/learner/skill-progress/types";
 
 interface RecommendedNextCardProps {
 	recommendation: RecommendedNextItem;
+	canLaunch: boolean;
+	isPassExpired?: boolean;
+	isLaunching?: boolean;
+	isBusy?: boolean;
+	onLaunch: (recommendation: RecommendedNextItem) => void;
 }
 
 export default function RecommendedNextCard({
 	recommendation,
+	canLaunch,
+	isPassExpired = false,
+	isLaunching = false,
+	isBusy = false,
+	onLaunch,
 }: RecommendedNextCardProps) {
-	const href = getSkillProgressMissionHref(
-		recommendation.missionId,
-		recommendation.actionType,
-	);
-
 	return (
 		<section
 			aria-labelledby="recommended-next-heading"
@@ -48,12 +59,46 @@ export default function RecommendedNextCard({
 					</p>
 				</div>
 
-				<Button asChild size="xl" className="w-full shrink-0 sm:w-auto">
-					<AppLink href={href}>
-						{recommendation.ctaLabel}
-						<ArrowRightIcon data-icon="inline-end" aria-hidden="true" />
-					</AppLink>
-				</Button>
+				{canLaunch ? (
+					<Button
+						type="button"
+						size="xl"
+						disabled={isBusy}
+						onClick={() => onLaunch(recommendation)}
+						className="w-full shrink-0 sm:w-auto"
+					>
+						{isLaunching ? (
+							<>
+								<Loader2Icon
+									className="size-4 animate-spin"
+									data-icon="inline-start"
+									aria-hidden="true"
+								/>
+								<span>
+									{recommendation.requiresGeneration
+										? "Preparing activity…"
+										: "Opening…"}
+								</span>
+							</>
+						) : (
+							<>
+								<span>{recommendation.ctaLabel}</span>
+								<ArrowRightIcon data-icon="inline-end" aria-hidden="true" />
+							</>
+						)}
+					</Button>
+				) : (
+					<Button asChild size="xl" className="w-full shrink-0 sm:w-auto">
+						<AppLink href={LEARNER_ROUTES.subscription}>
+							<LockIcon data-icon="inline-start" aria-hidden="true" />
+							<span>
+								{isPassExpired
+									? "Renew 3-Month Pass"
+									: "Unlock with 3-Month Pass"}
+							</span>
+						</AppLink>
+					</Button>
+				)}
 			</div>
 		</section>
 	);

@@ -385,6 +385,89 @@ export const learnerKeys = {
 					"achievements",
 				] as const)
 			: (["learner", learnerId, "scoring", "achievements"] as const),
+	peerRooms: (learnerId: string, enrollmentId?: string | null) =>
+		enrollmentId
+			? ([
+					"learner",
+					learnerId,
+					"interviews",
+					enrollmentId,
+					"peer-rooms",
+				] as const)
+			: (["learner", learnerId, "interviews", "peer-rooms"] as const),
+	peerLobby: (
+		learnerId: string,
+		enrollmentId: string | null | undefined,
+		roomId: string | null | undefined,
+	) =>
+		enrollmentId
+			? ([
+					"learner",
+					learnerId,
+					"interviews",
+					enrollmentId,
+					"peer-lobby",
+					roomId ?? "none",
+				] as const)
+			: ([
+					"learner",
+					learnerId,
+					"interviews",
+					"peer-lobby",
+					roomId ?? "none",
+				] as const),
+	peerHistory: (
+		learnerId: string,
+		enrollmentId?: string | null,
+		page = 1,
+		limit = 20,
+	) =>
+		enrollmentId
+			? ([
+					"learner",
+					learnerId,
+					"interviews",
+					enrollmentId,
+					"peer-history",
+					page,
+					limit,
+				] as const)
+			: ([
+					"learner",
+					learnerId,
+					"interviews",
+					"peer-history",
+					page,
+					limit,
+				] as const),
+	liveSessionState: (learnerId: string, roomId: string | null | undefined) =>
+		[
+			"learner",
+			learnerId,
+			"interviews",
+			"live-session",
+			roomId ?? "none",
+		] as const,
+	proOverview: (learnerId: string, enrollmentId?: string | null) =>
+		enrollmentId
+			? ([
+					"learner",
+					learnerId,
+					"interviews",
+					enrollmentId,
+					"pro-overview",
+				] as const)
+			: (["learner", learnerId, "interviews", "pro-overview"] as const),
+	proHistory: (learnerId: string, enrollmentId?: string | null) =>
+		enrollmentId
+			? ([
+					"learner",
+					learnerId,
+					"interviews",
+					enrollmentId,
+					"pro-history",
+				] as const)
+			: (["learner", learnerId, "interviews", "pro-history"] as const),
 };
 
 export function useLearnerId() {

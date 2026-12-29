@@ -45,8 +45,6 @@ import {
 } from "@/features/learner/career-quest/hooks/use-career-quest";
 import { missionTypeLabels } from "@/features/learner/career-quest/lib/quest-labels";
 import { useLearnerJourney } from "@/features/learner/shared/hooks/use-learner-queries";
-import LocalSkillProgressMissionPlayer from "@/features/learner/skill-progress/components/LocalSkillProgressMissionPlayer";
-import { getSkillProgressMission } from "@/features/learner/skill-progress/data/skill-progress-missions.dummy";
 import { useDebouncedCallback } from "@/hooks/use-debounced-callback";
 
 function isChallengeAnswered(
@@ -88,23 +86,11 @@ export default function QuestMissionPlayer({
 }: {
 	missionId: string;
 }) {
-	const localMission = getSkillProgressMission(missionId);
-	if (localMission) {
-		return (
-			<LocalSkillProgressMissionPlayer
-				key={localMission.mission.id}
-				definition={localMission}
-			/>
-		);
-	}
-	return <LiveQuestMissionPlayer missionId={missionId} />;
-}
-
-function LiveQuestMissionPlayer({ missionId }: { missionId: string }) {
 	const router = useRouter();
 	const searchParams = useSearchParams();
 	const reviewQueueItemId = searchParams.get("reviewId");
 	const initialModeParam = searchParams.get("mode");
+	const isFromSkillProgress = searchParams.get("from") === "skill-progress";
 
 	const journey = useLearnerJourney();
 	const enrollment = journey.data?.enrollment ?? null;
@@ -790,11 +776,17 @@ function LiveQuestMissionPlayer({ missionId }: { missionId: string }) {
 		debouncedSaveDraft.flush();
 		if (attempt && attempt.status === "in_progress" && session.canStartOrEdit) {
 			persistImmediate(attempt, stage, challengeIndex, responses);
-			toast.success("Progress saved. Resume anytime from Career Quest.");
+			toast.success(
+				isFromSkillProgress
+					? "Progress saved. Resume anytime from My Skill Progress."
+					: "Progress saved. Resume anytime from Career Quest.",
+			);
 		}
-		const exitHref = mission.skillNodeId
-			? LEARNER_ROUTES.careerQuestSkill(mission.skillNodeId)
-			: LEARNER_ROUTES.careerQuest;
+		const exitHref = isFromSkillProgress
+			? LEARNER_ROUTES.skillMap
+			: mission.skillNodeId
+				? LEARNER_ROUTES.careerQuestSkill(mission.skillNodeId)
+				: LEARNER_ROUTES.careerQuest;
 		router.push(exitHref);
 	};
 
@@ -837,14 +829,27 @@ function LiveQuestMissionPlayer({ missionId }: { missionId: string }) {
 				attempt?.evaluatedChallengeIds.includes(currentChallenge.id)),
 	);
 
+	const backHref = isFromSkillProgress ? LEARNER_ROUTES.skillMap : undefined;
+	const backLabel = isFromSkillProgress
+		? "Back to My Skill Progress"
+		: undefined;
+
 	return (
 		<div className="flex min-h-svh flex-col bg-background">
 			{/* Distraction-free sticky top bar */}
 			<header className="sticky top-0 z-30 border-b border-border bg-background">
 				<div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
 					<AppLink
-						href={LEARNER_ROUTES.careerQuest}
-						aria-label="Back to Career Quest"
+						href={
+							isFromSkillProgress
+								? LEARNER_ROUTES.skillMap
+								: LEARNER_ROUTES.careerQuest
+						}
+						aria-label={
+							isFromSkillProgress
+								? "Back to My Skill Progress"
+								: "Back to Career Quest"
+						}
 						className="inline-flex shrink-0 items-center"
 					>
 						<BrandLogo decorative className="h-7" />
@@ -967,8 +972,12 @@ function LiveQuestMissionPlayer({ missionId }: { missionId: string }) {
 						mission={mission}
 						attempt={attempt}
 						hasDiscover={hasDiscover}
-						isReviewMode={Boolean(reviewQueueItemId)}
+						isReviewMode={
+							Boolean(reviewQueueItemId) || initialModeParam === "review"
+						}
 						isStarting={startAttempt.isPending}
+						backHref={backHref}
+						backLabel={backLabel}
 						onContinue={() => {
 							if (
 								attempt?.status === "in_progress" &&
@@ -1063,6 +1072,18 @@ function LiveQuestMissionPlayer({ missionId }: { missionId: string }) {
 						completionSummary={completionSummary}
 						onRetryChallenge={handleEquivalentRetry}
 						isRetrying={startAttempt.isPending}
+						backHref={backHref}
+						backLabel={backLabel}
+						fallbackCtaHref={
+							isFromSkillProgress
+								? LEARNER_ROUTES.skillMap
+								: LEARNER_ROUTES.careerQuest
+						}
+						fallbackCtaLabel={
+							isFromSkillProgress
+								? "Back to My Skill Progress"
+								: "Back to Career Quest"
+						}
 					/>
 				) : null}
 			</main>
