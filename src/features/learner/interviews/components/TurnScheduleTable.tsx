@@ -1,28 +1,49 @@
 "use client";
 
+import {
+	getFirstName,
+	type PeerTurnStatus,
+} from "@/api/contracts/learner/interview";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
-import {
-	CURRENT_LEARNER_ID,
-	formatParticipantLabel,
-} from "../data/participants";
-import type { ScheduledTurn } from "../data/types";
+
+export interface TurnScheduleRow {
+	id: string;
+	turnNumber: number;
+	interviewerUserId: string;
+	candidateUserId: string;
+	status: PeerTurnStatus;
+	isFinalTurn?: boolean;
+}
 
 interface TurnScheduleTableProps {
-	turns: ScheduledTurn[];
+	turns: TurnScheduleRow[];
 	currentTurnId?: string | null;
-	currentUserId?: string;
+	currentUserId: string;
+	nameByUserId: Readonly<Record<string, string>>;
 	showStatusColumn?: boolean;
 	compact?: boolean;
 }
 
-const TURN_STATUS_LABELS: Record<ScheduledTurn["status"], string> = {
+const TURN_STATUS_LABELS: Record<PeerTurnStatus, string> = {
 	upcoming: "Upcoming",
 	active: "In progress",
 	paused_reconnect: "Paused · Reconnecting",
 	completed: "Completed",
 	cancelled_departure: "Cancelled",
 };
+
+function formatScheduleName(
+	userId: string,
+	currentUserId: string,
+	nameByUserId: Readonly<Record<string, string>>,
+): string {
+	const firstName = getFirstName(nameByUserId[userId]);
+	if (userId === currentUserId) {
+		return nameByUserId[userId] ? `${firstName} (You)` : "You";
+	}
+	return firstName;
+}
 
 /**
  * Reusable turn schedule table used inline in the Pre-Interview Lobby (02b)
@@ -31,7 +52,8 @@ const TURN_STATUS_LABELS: Record<ScheduledTurn["status"], string> = {
 export default function TurnScheduleTable({
 	turns,
 	currentTurnId = null,
-	currentUserId = CURRENT_LEARNER_ID,
+	currentUserId,
+	nameByUserId,
 	showStatusColumn = true,
 	compact = false,
 }: TurnScheduleTableProps) {
@@ -73,8 +95,8 @@ export default function TurnScheduleTable({
 				<tbody>
 					{turns.map((turn) => {
 						const involvesMe =
-							turn.interviewerId === currentUserId ||
-							turn.candidateId === currentUserId;
+							turn.interviewerUserId === currentUserId ||
+							turn.candidateUserId === currentUserId;
 						const isCurrent = currentTurnId === turn.id;
 						const isFinal = Boolean(turn.isFinalTurn);
 
@@ -109,25 +131,25 @@ export default function TurnScheduleTable({
 								<td
 									className={cn(
 										"py-3.5 pr-3 text-sm text-foreground",
-										turn.interviewerId === currentUserId && "font-medium",
+										turn.interviewerUserId === currentUserId && "font-medium",
 									)}
 								>
-									{formatParticipantLabel(
-										turn.interviewerId,
+									{formatScheduleName(
+										turn.interviewerUserId,
 										currentUserId,
-										"with-you",
+										nameByUserId,
 									)}
 								</td>
 								<td
 									className={cn(
 										"py-3.5 pr-3 text-sm text-foreground",
-										turn.candidateId === currentUserId && "font-medium",
+										turn.candidateUserId === currentUserId && "font-medium",
 									)}
 								>
-									{formatParticipantLabel(
-										turn.candidateId,
+									{formatScheduleName(
+										turn.candidateUserId,
 										currentUserId,
-										"with-you",
+										nameByUserId,
 									)}
 								</td>
 								{showStatusColumn ? (

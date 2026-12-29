@@ -6,6 +6,7 @@ import type {
 	CheckSimplerPracticeInput,
 	EvaluateChallengeInput,
 	GenerateMissionInput,
+	LaunchSkillProgressTopicInput,
 	ListMissionsFilters,
 	RecordAssistanceInput,
 	ReviewQueueFilters,
@@ -293,6 +294,43 @@ export function useMissionGenerationStatus(
 				return false;
 			}
 			return pollIntervalMs;
+		},
+	});
+}
+
+export function useLaunchSkillProgressTopic() {
+	const queryClient = useQueryClient();
+	const learnerId = useLearnerId();
+	return useMutation({
+		mutationFn: ({
+			enrollmentId,
+			topicNodeId,
+			input,
+		}: {
+			enrollmentId: string;
+			topicNodeId: string;
+			input: LaunchSkillProgressTopicInput;
+		}) =>
+			careerQuestClient.launchSkillProgressTopic(
+				enrollmentId,
+				topicNodeId,
+				input,
+			),
+		onSuccess: (result, { enrollmentId }) => {
+			if (result.missionId) {
+				void queryClient.invalidateQueries({
+					queryKey: ["learner", learnerId, "career-quest", enrollmentId],
+				});
+				void queryClient.invalidateQueries({
+					queryKey: [
+						"learner",
+						learnerId,
+						"scoring",
+						enrollmentId,
+						"skill-map",
+					],
+				});
+			}
 		},
 	});
 }

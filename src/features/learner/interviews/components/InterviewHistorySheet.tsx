@@ -6,10 +6,22 @@ import {
 	CheckCircle2Icon,
 	ClockIcon,
 	FlagIcon,
+	LockIcon,
 	ShieldCheckIcon,
 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import {
+	type AvailableMentorView,
+	type BackendScorecard,
+	normalizeDisputeStatus,
+	normalizedScoreToScoringLevel,
+	numericLevelToScoringLevel,
+	type ScorecardDisputeStatus,
+	type ScoringLevel,
+} from "@/api/contracts/learner/interview";
+import { getErrorMessage } from "@/api/errors";
+import { ErrorState, LoadingState } from "@/components/shared/QueryState";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -28,13 +40,12 @@ import {
 	SheetTitle,
 } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
-import type {
-	MentorScorecard,
-	PeerInterviewHistoryItem,
-	PeerScorecard,
-	ProfessionalInterviewHistoryItem,
-	ScoringLevel,
-} from "../data/types";
+import {
+	usePeerHistory,
+	useProfessionalHistory,
+	useSubmitScorecardDispute,
+} from "../hooks/use-interviews";
+import { formatDhakaDateTimeLabel } from "../lib/eligibility";
 
 const LEVEL_STYLES: Record<ScoringLevel, { label: string; className: string }> =
 	{
@@ -65,24 +76,63 @@ export function ScoringLevelBadge({ level }: { level: ScoringLevel }) {
 	);
 }
 
+function DisputeStatusBadge({ status }: { status: ScorecardDisputeStatus }) {
+	if (status === "open") {
+		return (
+			<span className="inline-flex items-center gap-1 text-[11px] font-medium text-warning">
+				<AlertTriangleIcon className="size-3" aria-hidden="true" />
+				Dispute under review
+			</span>
+		);
+	}
+	if (status === "resolved") {
+		return (
+			<span className="inline-flex items-center gap-1 text-[11px] font-medium text-success">
+				<CheckCircle2Icon className="size-3" aria-hidden="true" />
+				Correction recorded
+			</span>
+		);
+	}
+	if (status === "dismissed") {
+		return (
+			<span className="text-[11px] text-muted-foreground">
+				Dispute reviewed
+			</span>
+		);
+	}
+	return null;
+}
+
 interface PeerHistorySheetProps {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
-	items: PeerInterviewHistoryItem[];
-	onDisputeScorecard: (historyItemId: string, reason: string) => void;
+	enrollmentId: string;
+	currentUserId: string;
+	topicNameById?: Readonly<Record<string, string>>;
 }
 
 export function PeerInterviewHistorySheet({
 	open,
 	onOpenChange,
-	items,
-	onDisputeScorecard,
+	enrollmentId,
+	currentUserId,
+	topicNameById = {},
 }: PeerHistorySheetProps) {
-	const [disputeTargetId, setDisputeTargetId] = useState<string | null>(null);
+	const [page, setPage] = useState(1);
+	const [disputeScorecardId, setDisputeScorecardId] = useState<string | null>(
+		null,
+	);
 	const [disputeReason, setDisputeReason] = useState("");
 
+	const historyQuery = usePeerHistory(
+		enrollmentId,
+		{ page, limit: 20 },
+		open && Boolean(enrollmentId),
+	);
+	const disputeMutation = useSubmitScorecardDispute();
+
 	const handleConfirmDispute = () => {
-		if (!disputeTargetId) return;
+		if (!disputeScorecardId) return;
 		const trimmed = disputeReason.trim();
 		if (trimmed.length < 10) {
 			toast.error(
@@ -90,13 +140,28 @@ export function PeerInterviewHistorySheet({
 			);
 			return;
 		}
-		onDisputeScorecard(disputeTargetId, trimmed);
-		setDisputeTargetId(null);
-		setDisputeReason("");
-		toast.success(
-			"Scorecard dispute submitted for review. Original record remains immutable.",
+		disputeMutation.mutate(
+			{ scorecardId: disputeScorecardId, reason: trimmed },
+			{
+				onSuccess: () => {
+					setDisputeScorecardId(null);
+					setDisputeReason("");
+					toast.success(
+						"Scorecard dispute submitted for review. Original record remains immutable.",
+					);
+				},
+				onError: (err) => {
+					toast.error(getErrorMessage(err));
+				},
+			},
 		);
 	};
+
+	const items = historyQuery.data?.items ?? [];
+	const meta = historyQuery.data?.meta;
+	const totalPages = meta
+		? Math.max(1, Math.ceil(meta.total / Math.max(1, meta.limit)))
+		: 1;
 
 	return (
 		<>
@@ -116,65 +181,109 @@ export function PeerInterviewHistorySheet({
 					</SheetHeader>
 
 					<div className="flex flex-col gap-4 p-4">
-						{items.length === 0 ? (
+						{historyQuery.isPending ? (
+							<LoadingState label="Loading peer history" />
+						) : historyQuery.isError ? (
+							<ErrorState
+								description={getErrorMessage(historyQuery.error)}
+								onRetry={() => historyQuery.refetch()}
+							/>
+						) : items.length === 0 ? (
 							<div className="border border-dashed bg-surface p-6 text-center text-sm text-muted-foreground">
 								No completed peer interviews yet. Join a scheduled room or start
 								private practice to build peer interview evidence.
 							</div>
 						) : (
-							items.map((item) => (
-								<div
-									key={item.id}
-									className="flex flex-col gap-3 border bg-card p-4"
-								>
-									<div className="flex flex-wrap items-start justify-between gap-2">
-										<div>
-											<p className="text-sm font-semibold text-foreground">
-												{item.topic}
-											</p>
-											<p className="text-xs text-muted-foreground">
-												{item.roomLabel} · {item.dateDhakaLabel}
-											</p>
+							<>
+								{items.map(({ scorecard, disputeStatus }) => {
+									const isCandidate =
+										scorecard.candidateUserId === currentUserId;
+									const overallNumeric = Number(scorecard.overallNormalized);
+									const overallLevel = normalizedScoreToScoringLevel(
+										Number.isFinite(overallNumeric) ? overallNumeric : 0,
+									);
+									const normalizedDispute =
+										normalizeDisputeStatus(disputeStatus);
+
+									return (
+										<div
+											key={scorecard.id}
+											className="flex flex-col gap-3 border bg-card p-4"
+										>
+											<div className="flex flex-wrap items-start justify-between gap-2">
+												<div>
+													<p className="text-sm font-semibold text-foreground">
+														{isCandidate
+															? "Peer interview · Candidate"
+															: "Peer interview · Interviewer"}
+													</p>
+													<p className="text-xs text-muted-foreground">
+														{formatDhakaDateTimeLabel(scorecard.submittedAt)}{" "}
+														Dhaka time
+													</p>
+												</div>
+												<ScoringLevelBadge level={overallLevel} />
+											</div>
+
+											<PeerScorecardReadonlyBlock
+												title={
+													isCandidate
+														? "Received feedback (private to you)"
+														: "Submitted by you (read-only)"
+												}
+												scorecard={scorecard}
+												disputeStatus={normalizedDispute}
+												topicNameById={topicNameById}
+												onDispute={
+													isCandidate && normalizedDispute === "none"
+														? () => setDisputeScorecardId(scorecard.id)
+														: undefined
+												}
+											/>
 										</div>
-										<div className="flex items-center gap-1.5">
-											{!item.scored ? (
-												<Badge variant="outline">Unscored</Badge>
-											) : null}
-											<Badge variant="secondary">{item.status}</Badge>
+									);
+								})}
+
+								{totalPages > 1 ? (
+									<div className="flex items-center justify-between border-t pt-3 text-xs">
+										<span className="text-muted-foreground">
+											Page {page} of {totalPages}
+										</span>
+										<div className="flex gap-2">
+											<Button
+												type="button"
+												variant="outline"
+												size="xs"
+												disabled={page <= 1}
+												onClick={() => setPage((p) => Math.max(1, p - 1))}
+											>
+												Previous
+											</Button>
+											<Button
+												type="button"
+												variant="outline"
+												size="xs"
+												disabled={page >= totalPages}
+												onClick={() =>
+													setPage((p) => Math.min(totalPages, p + 1))
+												}
+											>
+												Next
+											</Button>
 										</div>
 									</div>
-
-									<div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-										<span>Partner: {item.partnerName}</span>
-										<span>Role: {item.yourRole}</span>
-									</div>
-
-									{item.receivedScorecard ? (
-										<PeerScorecardReadonlyBlock
-											title="Received feedback (private to you)"
-											scorecard={item.receivedScorecard}
-											onDispute={() => setDisputeTargetId(item.id)}
-										/>
-									) : null}
-
-									{item.submittedScorecard ? (
-										<PeerScorecardReadonlyBlock
-											title="Submitted by you (read-only)"
-											scorecard={item.submittedScorecard}
-										/>
-									) : null}
-								</div>
-							))
+								) : null}
+							</>
 						)}
 					</div>
 				</SheetContent>
 			</Sheet>
 
 			<Dialog
-				open={Boolean(disputeTargetId)}
+				open={Boolean(disputeScorecardId)}
 				onOpenChange={(next) => {
 					if (!next) {
-						setDisputeTargetId(null);
+						setDisputeScorecardId(null);
 						setDisputeReason("");
 					}
 				}}
@@ -198,13 +307,18 @@ export function PeerInterviewHistorySheet({
 						<Button
 							variant="outline"
 							onClick={() => {
-								setDisputeTargetId(null);
+								setDisputeScorecardId(null);
 								setDisputeReason("");
 							}}
 						>
 							Cancel
 						</Button>
-						<Button onClick={handleConfirmDispute}>Submit dispute</Button>
+						<Button
+							disabled={disputeMutation.isPending}
+							onClick={handleConfirmDispute}
+						>
+							{disputeMutation.isPending ? "Submitting…" : "Submit dispute"}
+						</Button>
 					</DialogFooter>
 				</DialogContent>
 			</Dialog>
@@ -215,101 +329,122 @@ export function PeerInterviewHistorySheet({
 function PeerScorecardReadonlyBlock({
 	title,
 	scorecard,
+	disputeStatus,
+	topicNameById,
 	onDispute,
 }: {
 	title: string;
-	scorecard: PeerScorecard;
+	scorecard: BackendScorecard;
+	disputeStatus: ScorecardDisputeStatus;
+	topicNameById: Readonly<Record<string, string>>;
 	onDispute?: () => void;
 }) {
 	return (
 		<div className="flex flex-col gap-2.5 border-t bg-surface/60 p-3 text-xs">
 			<div className="flex items-center justify-between gap-2">
 				<span className="font-medium text-foreground">{title}</span>
-				<ScoringLevelBadge level={scorecard.overallLevel} />
-			</div>
-			<div className="grid grid-cols-2 gap-1.5 text-[11px] text-muted-foreground">
-				<span>
-					Technical accuracy:{" "}
-					{LEVEL_STYLES[scorecard.criteria.technicalAccuracy].label}
-				</span>
-				<span>
-					Concepts:{" "}
-					{LEVEL_STYLES[scorecard.criteria.conceptualUnderstanding].label}
-				</span>
-				<span>
-					Reasoning: {LEVEL_STYLES[scorecard.criteria.logicalReasoning].label}
-				</span>
-				<span>
-					Communication:{" "}
-					{LEVEL_STYLES[scorecard.criteria.communicationClarity].label}
+				<span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+					{Math.round(Number(scorecard.overallNormalized) || 0)}/100
 				</span>
 			</div>
+
+			{scorecard.criteriaScores.length > 0 ? (
+				<div className="grid grid-cols-1 gap-1.5 text-[11px] text-muted-foreground sm:grid-cols-2">
+					{scorecard.criteriaScores.map((entry) => {
+						const lvl = numericLevelToScoringLevel(entry.level);
+						return (
+							<span key={entry.criterionKey}>
+								{entry.criterionName}: {LEVEL_STYLES[lvl].label}
+							</span>
+						);
+					})}
+				</div>
+			) : null}
+
 			<p className="text-foreground">
 				<span className="font-medium text-muted-foreground">Strength: </span>
 				{scorecard.strength}
 			</p>
 			<p className="text-foreground">
 				<span className="font-medium text-muted-foreground">Improvement: </span>
-				{scorecard.improvement}
+				{scorecard.improvementPoint}
 			</p>
-			{scorecard.note ? (
-				<p className="text-muted-foreground">{scorecard.note}</p>
+			{scorecard.assessmentNote ? (
+				<p className="text-muted-foreground">{scorecard.assessmentNote}</p>
 			) : null}
-			{scorecard.recommendedConcepts.length > 0 ? (
+
+			{scorecard.recommendedTopicIds.length > 0 ? (
 				<div className="flex flex-wrap gap-1 pt-0.5">
-					{scorecard.recommendedConcepts.map((concept) => (
-						<Badge key={concept} variant="outline" className="text-[11px]">
-							{concept}
+					{scorecard.recommendedTopicIds.map((tid) => (
+						<Badge key={tid} variant="outline" className="text-[11px]">
+							{topicNameById[tid] ?? "Recommended topic"}
 						</Badge>
 					))}
 				</div>
 			) : null}
-			{onDispute ? (
-				<div className="flex items-center justify-between border-t pt-2">
-					<span className="text-[11px] text-muted-foreground">
-						Submitted {scorecard.submittedAtDhaka}
-					</span>
-					{scorecard.disputeStatus === "submitted" ? (
-						<span className="inline-flex items-center gap-1 text-[11px] font-medium text-warning">
-							<AlertTriangleIcon className="size-3" aria-hidden="true" />
-							Dispute under review
-						</span>
-					) : (
-						<Button
-							type="button"
-							variant="ghost"
-							size="xs"
-							onClick={onDispute}
-							className="text-muted-foreground hover:text-foreground"
-						>
-							<FlagIcon className="size-3" aria-hidden="true" />
-							Dispute
-						</Button>
-					)}
-				</div>
-			) : null}
+
+			<div className="flex items-center justify-between border-t pt-2">
+				<span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+					<ShieldCheckIcon className="size-3" aria-hidden="true" />
+					Read-only
+				</span>
+				{disputeStatus !== "none" ? (
+					<DisputeStatusBadge status={disputeStatus} />
+				) : onDispute ? (
+					<Button
+						type="button"
+						variant="ghost"
+						size="xs"
+						onClick={onDispute}
+						className="text-muted-foreground hover:text-foreground"
+					>
+						<FlagIcon className="size-3" aria-hidden="true" />
+						Dispute
+					</Button>
+				) : null}
+			</div>
 		</div>
 	);
 }
 
+const INTERVIEW_STATUS_LABEL: Record<string, string> = {
+	scheduled: "Scheduled",
+	in_progress: "In progress",
+	completed: "Completed",
+	cancelled: "Cancelled",
+	no_show_candidate: "Missed",
+	no_show_interviewer: "Mentor absent",
+	tech_failure_redo: "Technical redo issued",
+};
+
 interface ProfessionalHistorySheetProps {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
-	items: ProfessionalInterviewHistoryItem[];
-	onDisputeScorecard: (historyItemId: string, reason: string) => void;
+	enrollmentId: string;
+	mentorByUserId?: Readonly<Record<string, AvailableMentorView>>;
+	topicNameById?: Readonly<Record<string, string>>;
 }
 
 export function ProfessionalInterviewHistorySheet({
 	open,
 	onOpenChange,
-	items,
-	onDisputeScorecard,
+	enrollmentId,
+	mentorByUserId = {},
+	topicNameById = {},
 }: ProfessionalHistorySheetProps) {
-	const [disputeTargetId, setDisputeTargetId] = useState<string | null>(null);
+	const [disputeScorecardId, setDisputeScorecardId] = useState<string | null>(
+		null,
+	);
 	const [disputeReason, setDisputeReason] = useState("");
 
+	const historyQuery = useProfessionalHistory(
+		enrollmentId,
+		open && Boolean(enrollmentId),
+	);
+	const disputeMutation = useSubmitScorecardDispute();
+
 	const handleConfirmDispute = () => {
-		if (!disputeTargetId) return;
+		if (!disputeScorecardId) return;
 		const trimmed = disputeReason.trim();
 		if (trimmed.length < 10) {
 			toast.error(
@@ -317,13 +452,24 @@ export function ProfessionalInterviewHistorySheet({
 			);
 			return;
 		}
-		onDisputeScorecard(disputeTargetId, trimmed);
-		setDisputeTargetId(null);
-		setDisputeReason("");
-		toast.success(
-			"Mentor scorecard dispute logged. Corrections are recorded separately.",
+		disputeMutation.mutate(
+			{ scorecardId: disputeScorecardId, reason: trimmed },
+			{
+				onSuccess: () => {
+					setDisputeScorecardId(null);
+					setDisputeReason("");
+					toast.success(
+						"Mentor scorecard dispute logged. Corrections are recorded separately.",
+					);
+				},
+				onError: (err) => {
+					toast.error(getErrorMessage(err));
+				},
+			},
 		);
 	};
+
+	const items = historyQuery.data ?? [];
 
 	return (
 		<>
@@ -343,65 +489,100 @@ export function ProfessionalInterviewHistorySheet({
 					</SheetHeader>
 
 					<div className="flex flex-col gap-4 p-4">
-						{items.length === 0 ? (
+						{historyQuery.isPending ? (
+							<LoadingState label="Loading interview history" />
+						) : historyQuery.isError ? (
+							<ErrorState
+								description={getErrorMessage(historyQuery.error)}
+								onRetry={() => historyQuery.refetch()}
+							/>
+						) : items.length === 0 ? (
 							<div className="border border-dashed bg-surface p-6 text-center text-sm text-muted-foreground">
-								No completed professional mock interviews yet.
+								No professional mock interviews yet.
 							</div>
 						) : (
-							items.map((item) => (
-								<div
-									key={item.id}
-									className="flex flex-col gap-3 border bg-card p-4"
-								>
-									<div className="flex flex-wrap items-start justify-between gap-2">
-										<div>
-											<p className="text-sm font-semibold text-foreground">
-												{item.mentorName}
-											</p>
-											<p className="text-xs text-muted-foreground">
-												{item.mentorTitle} · {item.mentorCompany}
-											</p>
-										</div>
-										<Badge variant="secondary">{item.status}</Badge>
-									</div>
+							items.map(({ interview, scorecard, disputeStatus }) => {
+								const mentor = mentorByUserId[interview.interviewerUserId];
+								const durationMin = Math.max(
+									10,
+									Math.round(
+										(new Date(interview.scheduledEndAt).getTime() -
+											new Date(interview.scheduledStartAt).getTime()) /
+											60_000,
+									),
+								);
+								const normalizedDispute = normalizeDisputeStatus(disputeStatus);
 
-									<div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-										<span className="inline-flex items-center gap-1">
-											<CalendarCheck2Icon
-												className="size-3.5"
-												aria-hidden="true"
+								return (
+									<div
+										key={interview.id}
+										className="flex flex-col gap-3 border bg-card p-4"
+									>
+										<div className="flex flex-wrap items-start justify-between gap-2">
+											<div>
+												<p className="text-sm font-semibold text-foreground">
+													{mentor?.fullName ?? "Verified Mentor"}
+												</p>
+												{mentor?.title || mentor?.company ? (
+													<p className="text-xs text-muted-foreground">
+														{[mentor.title, mentor.company]
+															.filter(Boolean)
+															.join(" · ")}
+													</p>
+												) : null}
+											</div>
+											<Badge variant="secondary">
+												{INTERVIEW_STATUS_LABEL[interview.status] ??
+													interview.status}
+											</Badge>
+										</div>
+
+										<div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+											<span className="inline-flex items-center gap-1">
+												<CalendarCheck2Icon
+													className="size-3.5"
+													aria-hidden="true"
+												/>
+												{formatDhakaDateTimeLabel(interview.scheduledStartAt)}{" "}
+												Dhaka time
+											</span>
+											<span className="inline-flex items-center gap-1">
+												<ClockIcon className="size-3.5" aria-hidden="true" />
+												{durationMin} min · 1-on-1
+											</span>
+										</div>
+
+										{scorecard ? (
+											<MentorScorecardReadonlyBlock
+												scorecard={scorecard}
+												disputeStatus={normalizedDispute}
+												topicNameById={topicNameById}
+												onDispute={
+													normalizedDispute === "none"
+														? () => setDisputeScorecardId(scorecard.id)
+														: undefined
+												}
 											/>
-											{item.dateDhakaLabel}
-										</span>
-										<span className="inline-flex items-center gap-1">
-											<ClockIcon className="size-3.5" aria-hidden="true" />
-											{item.durationMinutes} min · 1-on-1
-										</span>
+										) : interview.status === "completed" ||
+											interview.status === "in_progress" ? (
+											<div className="border-t pt-2.5 text-xs text-muted-foreground">
+												Mentor scorecard is being finalized and will appear here
+												once submitted.
+											</div>
+										) : null}
 									</div>
-
-									{item.scorecard ? (
-										<MentorScorecardReadonlyBlock
-											scorecard={item.scorecard}
-											onDispute={() => setDisputeTargetId(item.id)}
-										/>
-									) : (
-										<div className="border-t pt-2.5 text-xs text-muted-foreground">
-											Mentor scorecard is being finalized and will appear here
-											once approved.
-										</div>
-									)}
-								</div>
-							))
+								);
+							})
 						)}
 					</div>
 				</SheetContent>
 			</Sheet>
 
 			<Dialog
-				open={Boolean(disputeTargetId)}
+				open={Boolean(disputeScorecardId)}
 				onOpenChange={(next) => {
 					if (!next) {
-						setDisputeTargetId(null);
+						setDisputeScorecardId(null);
 						setDisputeReason("");
 					}
 				}}
@@ -424,13 +605,18 @@ export function ProfessionalInterviewHistorySheet({
 						<Button
 							variant="outline"
 							onClick={() => {
-								setDisputeTargetId(null);
+								setDisputeScorecardId(null);
 								setDisputeReason("");
 							}}
 						>
 							Cancel
 						</Button>
-						<Button onClick={handleConfirmDispute}>Submit dispute</Button>
+						<Button
+							disabled={disputeMutation.isPending}
+							onClick={handleConfirmDispute}
+						>
+							{disputeMutation.isPending ? "Submitting…" : "Submit dispute"}
+						</Button>
 					</DialogFooter>
 				</DialogContent>
 			</Dialog>
@@ -440,24 +626,33 @@ export function ProfessionalInterviewHistorySheet({
 
 function MentorScorecardReadonlyBlock({
 	scorecard,
+	disputeStatus,
+	topicNameById,
 	onDispute,
 }: {
-	scorecard: MentorScorecard;
-	onDispute: () => void;
+	scorecard: BackendScorecard;
+	disputeStatus: ScorecardDisputeStatus;
+	topicNameById: Readonly<Record<string, string>>;
+	onDispute?: () => void;
 }) {
 	return (
 		<div className="flex flex-col gap-3 border-t bg-surface/60 p-3 text-xs">
-			<div className="grid gap-1.5">
-				{scorecard.criteria.map((entry) => (
-					<div
-						key={entry.criterion}
-						className="flex items-center justify-between gap-2"
-					>
-						<span className="text-foreground">{entry.criterion}</span>
-						<ScoringLevelBadge level={entry.level} />
-					</div>
-				))}
-			</div>
+			{scorecard.criteriaScores.length > 0 ? (
+				<div className="grid gap-1.5">
+					{scorecard.criteriaScores.map((entry) => (
+						<div
+							key={entry.criterionKey}
+							className="flex items-center justify-between gap-2"
+						>
+							<span className="text-foreground">{entry.criterionName}</span>
+							<ScoringLevelBadge
+								level={numericLevelToScoringLevel(entry.level)}
+							/>
+						</div>
+					))}
+				</div>
+			) : null}
+
 			<div className="flex flex-col gap-1.5 border-t pt-2.5">
 				<p className="text-foreground">
 					<span className="font-medium text-muted-foreground">Strength: </span>
@@ -467,46 +662,61 @@ function MentorScorecardReadonlyBlock({
 					<span className="font-medium text-muted-foreground">
 						Improvement:{" "}
 					</span>
-					{scorecard.improvement}
+					{scorecard.improvementPoint}
 				</p>
-				<p className="text-muted-foreground">{scorecard.assessmentNote}</p>
+				{scorecard.assessmentNote ? (
+					<p className="text-muted-foreground">{scorecard.assessmentNote}</p>
+				) : null}
 			</div>
+
+			{scorecard.privateDeliveryFeedback ? (
+				<div className="border bg-background p-2.5 text-xs">
+					<p className="inline-flex items-center gap-1 font-medium text-primary">
+						<LockIcon className="size-3" aria-hidden="true" />
+						Private delivery feedback (only you)
+					</p>
+					<p className="mt-1 text-foreground">
+						{scorecard.privateDeliveryFeedback}
+					</p>
+				</div>
+			) : null}
+
 			{scorecard.mustHaveFlags.length > 0 ? (
 				<div className="flex flex-wrap gap-1.5">
 					{scorecard.mustHaveFlags.map((flag) => (
 						<span
-							key={flag}
-							className="inline-flex items-center gap-1 border border-success/30 bg-success/10 px-2 py-0.5 text-[11px] font-medium text-success"
+							key={`${flag.skillNodeId}-${flag.skillName}`}
+							className="inline-flex items-center gap-1 border border-warning/35 bg-warning/10 px-2 py-0.5 text-[11px] font-medium text-warning"
 						>
-							<CheckCircle2Icon className="size-3" aria-hidden="true" />
-							{flag}
+							<AlertTriangleIcon className="size-3" aria-hidden="true" />
+							{flag.skillName}
+							{flag.note ? ` · ${flag.note}` : ""}
 						</span>
 					))}
 				</div>
 			) : null}
-			{scorecard.recommendedTopics.length > 0 ? (
+
+			{scorecard.recommendedTopicIds.length > 0 ? (
 				<div className="flex flex-wrap items-center gap-1">
 					<span className="text-[11px] font-medium text-muted-foreground">
 						Next focus:
 					</span>
-					{scorecard.recommendedTopics.map((topic) => (
-						<Badge key={topic} variant="outline" className="text-[11px]">
-							{topic}
+					{scorecard.recommendedTopicIds.map((tid) => (
+						<Badge key={tid} variant="outline" className="text-[11px]">
+							{topicNameById[tid] ?? "Recommended topic"}
 						</Badge>
 					))}
 				</div>
 			) : null}
+
 			<div className="flex items-center justify-between border-t pt-2">
 				<span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
 					<ShieldCheckIcon className="size-3" aria-hidden="true" />
-					Read-only · {scorecard.dateDhakaLabel}
+					Read-only · {formatDhakaDateTimeLabel(scorecard.submittedAt)}
 				</span>
-				{scorecard.disputeStatus === "submitted" ? (
-					<span className="inline-flex items-center gap-1 text-[11px] font-medium text-warning">
-						<AlertTriangleIcon className="size-3" aria-hidden="true" />
-						Dispute logged
-					</span>
-				) : (
+				{disputeStatus !== "none" ? (
+					<DisputeStatusBadge status={disputeStatus} />
+				) : onDispute ? (
 					<Button
 						type="button"
 						variant="ghost"
@@ -517,7 +727,7 @@ function MentorScorecardReadonlyBlock({
 						<FlagIcon className="size-3" aria-hidden="true" />
 						Dispute
 					</Button>
-				)}
+				) : null}
 			</div>
 		</div>
 	);

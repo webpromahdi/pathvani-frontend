@@ -1,25 +1,34 @@
-import type { LearnerSafeMission } from "@/api/contracts/learner/career-quest";
+import type {
+	EffectiveFreshnessStatus,
+	RecommendedNextReasonSource,
+	SkillFreshnessStatus,
+	SkillProficiencyStatus,
+	SkillProgressSummaryCounts,
+	SkillTopicActionType,
+} from "@/api/contracts/learner/scoring";
 
-export type SkillProgressStatus =
-	| "not_assessed"
-	| "needs_improvement"
-	| "developing"
-	| "proficient"
-	| "mastered";
-
+export type SkillProgressStatus = SkillProficiencyStatus;
 export type SkillProgressFilterValue = SkillProgressStatus | "all";
-
-export type SkillProgressFreshness = "fresh" | "cooling" | "decayed";
-
-export type SkillTopicActionType = "review" | "practice" | "explore";
+export type SkillProgressFreshness = SkillFreshnessStatus;
+export type {
+	EffectiveFreshnessStatus,
+	RecommendedNextReasonSource,
+	SkillProgressSummaryCounts,
+	SkillTopicActionType,
+};
 
 export interface SkillProgressTopic {
 	id: string;
 	name: string;
 	status: SkillProgressStatus;
+	masteryPercent: number | null;
 	actionType: SkillTopicActionType;
-	missionId: string;
+	missionId: string | null;
+	reviewItemId: string | null;
 	estimatedMinutes: number;
+	dueReviewsCount: number;
+	weakConceptNames: string[];
+	requiresGeneration: boolean;
 }
 
 export interface AssessedSkillProgressItem {
@@ -49,38 +58,23 @@ export type SkillProgressItem =
 export interface RecommendedNextItem {
 	id: string;
 	skillId: string;
+	skillName: string;
 	topicId: string;
+	topicName: string;
 	title: string;
 	reason: string;
+	reasonSource: RecommendedNextReasonSource;
 	estimatedMinutes: number;
 	ctaLabel: string;
 	actionType: SkillTopicActionType;
-	missionId: string;
+	missionId: string | null;
+	reviewItemId: string | null;
+	requiresGeneration: boolean;
 }
 
 export interface SkillProgressData {
 	careerTrackName: string;
+	summary: SkillProgressSummaryCounts;
 	recommendedNext: RecommendedNextItem | null;
 	skills: SkillProgressItem[];
-}
-
-export interface LocalMissionChallengeEvaluationMeta {
-	challengeId: string;
-	correctOptionId: string;
-	hintText: string;
-	workedExampleText: string;
-	correctExplanation: string;
-	incorrectExplanation: string;
-	takeawayTip: string;
-}
-
-export interface LocalSkillProgressMissionDefinition {
-	mission: LearnerSafeMission;
-	actionType: SkillTopicActionType;
-	nextMission: {
-		id: string;
-		title: string;
-		estimatedMinutes: number;
-	} | null;
-	challengeMeta: Record<string, LocalMissionChallengeEvaluationMeta>;
 }

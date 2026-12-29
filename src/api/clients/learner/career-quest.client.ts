@@ -14,6 +14,7 @@ import {
 	buildChallengeResponsePayload,
 	buildCheckSimplerPracticePayload,
 	buildGenerateMissionPayload,
+	buildLaunchSkillProgressTopicPayload,
 	buildRecordAssistancePayload,
 	buildSaveDraftPayload,
 	buildStartAttemptPayload,
@@ -29,6 +30,8 @@ import {
 	type GenerateMissionInput,
 	type GenerateMissionResponse,
 	type GenerationStatusResponse,
+	type LaunchSkillProgressTopicInput,
+	type LaunchSkillProgressTopicResponse,
 	type ListMissionsFilters,
 	type MissionAttempt,
 	type MissionCatalogItem,
@@ -249,6 +252,30 @@ export const careerQuestClient = {
 		),
 
 	/* ---------------------------- Mutation APIs ------------------------------ */
+	launchSkillProgressTopic: (
+		enrollmentId: string,
+		topicNodeId: string,
+		input: LaunchSkillProgressTopicInput,
+		options?: CareerQuestRequestOptions,
+	): Promise<LaunchSkillProgressTopicResponse> => {
+		const headers: Record<string, string> = {};
+		if (input.idempotencyKey?.trim()) {
+			headers["Idempotency-Key"] = input.idempotencyKey.trim();
+		}
+		return httpRequest<LaunchSkillProgressTopicResponse>(
+			questPath(
+				enrollmentId,
+				`skill-map/topics/${encodeURIComponent(topicNodeId)}/launch`,
+			),
+			{
+				method: "POST",
+				headers,
+				body: buildLaunchSkillProgressTopicPayload(input),
+				baseUrl: options?.baseUrl,
+			},
+		);
+	},
+
 	generateMission: (
 		enrollmentId: string,
 		input: GenerateMissionInput,

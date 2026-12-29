@@ -1,5 +1,6 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import {
 	ArrowLeftIcon,
 	ArrowRightIcon,
@@ -8,15 +9,23 @@ import {
 	ChevronUpIcon,
 	ClockIcon,
 	DoorOpenIcon,
-	FlaskConicalIcon,
 	HistoryIcon,
 	InfoIcon,
+	Loader2Icon,
 	ShieldCheckIcon,
 	UsersIcon,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import {
+	getFirstName,
+	type PeerRoomSummaryView,
+	type RoomLobbyStateView,
+} from "@/api/contracts/learner/interview";
+import { getErrorCode, getErrorMessage } from "@/api/errors";
+import AppLink from "@/components/shared/AppLink";
+import { ErrorState, LoadingState } from "@/components/shared/QueryState";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -28,60 +37,81 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
-import {
-	DropdownMenu,
-	DropdownMenuCheckboxItem,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuLabel,
-	DropdownMenuSeparator,
-	DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { Label } from "@/components/ui/label";
-import { env } from "@/config/env";
 import { LEARNER_ROUTES } from "@/config/routes";
+import { useSession } from "@/features/auth/hooks/use-session";
+import {
+	ExpiredPassBanner,
+	FreeQuestGate,
+} from "@/features/learner/career-quest/components/QuestAccessGate";
+import { useSkillMap } from "@/features/learner/scoring/hooks/use-scoring";
+import {
+	learnerKeys,
+	useLearnerId,
+	useLearnerJourney,
+} from "@/features/learner/shared/hooks/use-learner-queries";
+import { useMyBatch } from "@/features/learner/subscription/hooks/use-subscription";
 import { cn } from "@/lib/utils";
 import { PeerInterviewHistorySheet } from "../components/InterviewHistorySheet";
 import ParticipantAvatar, {
-	ParticipantAvatarStack,
+	RoomSeatStack,
 } from "../components/ParticipantAvatar";
-import PrivatePracticeDialog from "../components/PrivatePracticeDialog";
+import PrivatePracticeDialog, {
+	type PrivatePracticeTopicOption,
+} from "../components/PrivatePracticeDialog";
 import TurnScheduleTable from "../components/TurnScheduleTable";
 import {
-	CURRENT_LEARNER_ID,
-	formatParticipantLabel,
-	getParticipantById,
-} from "../data/participants";
-import { getQuestionsForTopic } from "../data/peer-fixtures";
-import type {
-	ActiveLiveSession,
-	PrivatePracticeMatch,
-	ScheduledPeerRoom,
-	TurnSchedulePlan,
-} from "../data/types";
-import { useInterviewPrototypeStore } from "../lib/interview-store";
-import { buildSharedTurnSchedule, makePartnerKey } from "../lib/turn-scheduler";
-
-function formatClockMmSs(totalSeconds: number): string {
-	const safe = Math.max(0, Math.floor(totalSeconds));
-	const m = Math.floor(safe / 60);
-	const s = safe % 60;
-	return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-}
+	useEnterPeerRoom,
+	useJoinPeerRoom,
+	useLeavePeerRoom,
+	usePeerLobby,
+	usePeerRooms,
+	useUpdatePeerReadiness,
+} from "../hooks/use-interviews";
+import {
+	formatClockMmSs,
+	formatDhakaDateTimeLabel,
+	formatDhakaTimeShort,
+} from "../lib/eligibility";
+import { useInterviewLobbySocket } from "../lib/interview-socket";
+import { setRoomEntryHandoff } from "../lib/livekit-handoff";
 
 /**
- * Unified Peer Mock Interviews experience covering:
- * - 01: Scheduled Peer Interview Rooms (6-seat rooms in Batch 12)
- * - 02: Pre-Interview Lobby (live readiness roster, "Your turns" preview, countdown, Ready/Undo)
- * - 02b: Expanded Interview Schedule (inline full schedule + post-cutoff finalized roster & Join meeting)
- * - Private 1-on-1 practice dialog, consent admission dialog, and Interview History sheet.
+ * Live Backend-Integrated Peer Mock Interviews experience covering:
+ * - 01: Scheduled Peer Interview Rooms (6-seat shared rooms)
+ * - 02: Pre-Interview Lobby (realtime Socket.IO readiness roster, "Your turns", countdown, Ready/Undo)
+ * - 02b: Expanded Full Schedule + post-cutoff finalized roster & Join meeting
+ * - Private 1-on-1 matching dialog, explicit shared consent dialog, and Interview History sheet.
  */
 export default function PeerMockInterviewsScreen() {
 	const router = useRouter();
-	const { state, hydrated, updateState, resetStore } =
-		useInterviewPrototypeStore();
+	const queryClient = useQueryClient();
+	const { user } = useSession();
+	const learnerId = useLearnerId();
+	const currentUserId = user?.id ?? "";
 
-	const [confirmRoomId, setConfirmRoomId] = useState<string | null>(null);
+	const journey = useLearnerJourney();
+	const enrollment = journey.data?.enrollment ?? null;
+	const enrollmentId = enrollment?.id ?? journey.data?.enrollmentId ?? null;
+	const isFreeTier = enrollment?.accessTier === "free";
+	const isPassExpired =
+		enrollment?.status === "expired" || journey.data?.stage === "paid_expired";
+	const canUsePeerRooms =
+		Boolean(enrollmentId) && !isFreeTier && !isPassExpired;
+
+	const roomsQuery = usePeerRooms(enrollmentId, canUsePeerRooms);
+	const batchQuery = useMyBatch(
+		enrollmentId,
+		Boolean(enrollmentId) && !isFreeTier,
+	);
+	const skillMapQuery = useSkillMap(enrollmentId, {}, Boolean(enrollmentId));
+
+	const [activeLobbyRoomId, setActiveLobbyRoomId] = useState<string | null>(
+		null,
+	);
+	const [confirmRoom, setConfirmRoom] = useState<PeerRoomSummaryView | null>(
+		null,
+	);
 	const [consentChecked, setConsentChecked] = useState(false);
 	const [scheduleExpanded, setScheduleExpanded] = useState(false);
 	const [historyOpen, setHistoryOpen] = useState(false);
@@ -90,119 +120,271 @@ export default function PeerMockInterviewsScreen() {
 	const [lateArrivalNotice, setLateArrivalNotice] = useState<string | null>(
 		null,
 	);
+	const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
-	// Per-room lobby countdown in seconds (re-seeded cleanly when switching rooms)
-	const activeRoom: ScheduledPeerRoom | null = useMemo(
-		() =>
-			state.activeLobbyRoomId
-				? (state.rooms.find((r) => r.id === state.activeLobbyRoomId) ?? null)
-				: null,
-		[state.activeLobbyRoomId, state.rooms],
+	const lobbyQuery = usePeerLobby(
+		enrollmentId,
+		activeLobbyRoomId,
+		canUsePeerRooms && Boolean(activeLobbyRoomId),
 	);
 
-	const isFinalized = activeRoom
-		? Boolean(state.finalizedLobbyByRoomId[activeRoom.id])
-		: false;
+	const joinRoomMutation = useJoinPeerRoom();
+	const leaveRoomMutation = useLeavePeerRoom();
+	const readinessMutation = useUpdatePeerReadiness();
+	const enterRoomMutation = useEnterPeerRoom();
 
-	const [countdownSeconds, setCountdownSeconds] = useState<number>(84);
-	const lastSyncedRoomIdRef = useRef<string | null>(null);
-	const joinGuardRef = useRef(false);
+	const lobby = lobbyQuery.data ?? null;
 
-	useEffect(() => {
-		if (!activeRoom) {
-			lastSyncedRoomIdRef.current = null;
-			return;
-		}
-		if (lastSyncedRoomIdRef.current !== activeRoom.id) {
-			lastSyncedRoomIdRef.current = activeRoom.id;
-			setCountdownSeconds(
-				state.finalizedLobbyByRoomId[activeRoom.id]
-					? 0
-					: activeRoom.defaultCountdownSeconds,
+	// Realtime Socket.IO subscription while viewing a room lobby
+	useInterviewLobbySocket({
+		roomId: activeLobbyRoomId,
+		enabled: canUsePeerRooms && Boolean(activeLobbyRoomId),
+		onSnapshot: (snapshot) => {
+			if (!enrollmentId || !activeLobbyRoomId) return;
+			queryClient.setQueryData(
+				learnerKeys.peerLobby(learnerId, enrollmentId, activeLobbyRoomId),
+				snapshot,
 			);
-		}
-	}, [activeRoom, state.finalizedLobbyByRoomId]);
-
-	// Countdown ticker while inside a pre-cutoff lobby
-	useEffect(() => {
-		if (!activeRoom || isFinalized) return;
-		if (countdownSeconds <= 0) {
-			updateState((prev) => ({
-				...prev,
-				finalizedLobbyByRoomId: {
-					...prev.finalizedLobbyByRoomId,
-					[activeRoom.id]: true,
-				},
-			}));
-			setScheduleExpanded(true);
-			return;
-		}
-		const timer = window.setInterval(() => {
-			setCountdownSeconds((sec) => {
-				if (sec <= 1) {
-					window.clearInterval(timer);
-					return 0;
-				}
-				return sec - 1;
+		},
+		onUpdated: (payload) => {
+			if (!enrollmentId || !activeLobbyRoomId) return;
+			if ("members" in payload && Array.isArray(payload.members)) {
+				queryClient.setQueryData(
+					learnerKeys.peerLobby(learnerId, enrollmentId, activeLobbyRoomId),
+					payload,
+				);
+			} else {
+				void queryClient.invalidateQueries({
+					queryKey: learnerKeys.peerLobby(
+						learnerId,
+						enrollmentId,
+						activeLobbyRoomId,
+					),
+				});
+			}
+			void queryClient.invalidateQueries({
+				queryKey: learnerKeys.peerRooms(learnerId, enrollmentId),
 			});
+		},
+		onFinalized: () => {
+			if (!enrollmentId || !activeLobbyRoomId) return;
+			setScheduleExpanded(true);
+			void queryClient.invalidateQueries({
+				queryKey: learnerKeys.peerLobby(
+					learnerId,
+					enrollmentId,
+					activeLobbyRoomId,
+				),
+			});
+			void queryClient.invalidateQueries({
+				queryKey: learnerKeys.peerRooms(learnerId, enrollmentId),
+			});
+		},
+		onError: (err) => {
+			toast.error(err.message);
+		},
+	});
+
+	// Real wall-clock 1s ticker derived from server cutoffAt (never a simulated timer)
+	useEffect(() => {
+		if (!lobby || lobby.isFinalized) return;
+		const timer = window.setInterval(() => {
+			setNowMs(Date.now());
 		}, 1000);
 		return () => window.clearInterval(timer);
-	}, [activeRoom, countdownSeconds, isFinalized, updateState]);
+	}, [lobby]);
 
-	// Compute lobby schedule (preview before cutoff, finalized once cutoff passes).
-	const lobbySchedule: TurnSchedulePlan | null = useMemo(() => {
-		if (!activeRoom) return null;
-		const readyIds = activeRoom.members
-			.filter((m) => m.status === "ready" && m.consentedToShared)
-			.map((m) => m.participantId);
-		const questionIds = getQuestionsForTopic(activeRoom.topicId).map(
-			(q) => q.id,
-		);
+	const countdownSeconds = useMemo(() => {
+		if (!lobby || lobby.isFinalized) return 0;
+		const cutoffMs = new Date(lobby.cutoffAt).getTime();
+		if (Number.isNaN(cutoffMs)) return lobby.remainingSeconds;
+		return Math.max(0, Math.round((cutoffMs - nowMs) / 1000));
+	}, [lobby, nowMs]);
 
-		const totalMembers = activeRoom.members.length;
-		const readyCount = readyIds.length;
+	// Once server cutoffAt passes, poll lobby until backend catch-up finalizes it
+	useEffect(() => {
+		if (!lobby || lobby.isFinalized || countdownSeconds > 0) return;
+		const pollTimer = window.setInterval(() => {
+			void lobbyQuery.refetch();
+		}, 3000);
+		return () => window.clearInterval(pollTimer);
+	}, [countdownSeconds, lobby, lobbyQuery]);
 
-		let announcement: string | null = null;
-		if (isFinalized && readyCount >= 2 && readyCount < totalMembers) {
-			announcement = `Schedule updated for ${readyCount} participants. Everyone gets both roles.`;
-		} else if (isFinalized && readyCount >= 2) {
-			announcement = `All ${readyCount} participants are ready. Final schedule locked.`;
+	const privateTopics: PrivatePracticeTopicOption[] = useMemo(() => {
+		const skills = skillMapQuery.data?.skills ?? [];
+		const list: PrivatePracticeTopicOption[] = [];
+		const seen = new Set<string>();
+		for (const skill of skills) {
+			for (const chapter of skill.chapters) {
+				if (seen.has(chapter.chapterNodeId)) continue;
+				seen.add(chapter.chapterNodeId);
+				list.push({ id: chapter.chapterNodeId, name: chapter.name });
+			}
 		}
+		return list;
+	}, [skillMapQuery.data]);
 
-		return buildSharedTurnSchedule({
-			readyParticipantIds: readyIds,
-			questionIds,
-			partnerHistory4Weeks: state.partnerHistory4Weeks,
-			revision: isFinalized ? 2 : 1,
-			turnDurationMinutes: Math.round(activeRoom.turnDurationSeconds / 60),
-			announcement,
-		});
-	}, [activeRoom, isFinalized, state.partnerHistory4Weeks]);
+	const topicNameById = useMemo(() => {
+		const map: Record<string, string> = {};
+		for (const t of privateTopics) {
+			map[t.id] = t.name;
+		}
+		return map;
+	}, [privateTopics]);
 
-	const confirmRoom = useMemo(
-		() =>
-			confirmRoomId
-				? (state.rooms.find((r) => r.id === confirmRoomId) ?? null)
-				: null,
-		[confirmRoomId, state.rooms],
-	);
+	const batchName = batchQuery.data?.name ?? null;
 
-	// Open confirmation dialog or re-enter directly if already a member of this room.
-	const handleRoomAction = (room: ScheduledPeerRoom) => {
-		const isAlreadyMember =
-			state.joinedRoomIds.includes(room.id) ||
-			room.members.some((m) => m.participantId === CURRENT_LEARNER_ID);
+	const enterRoomAndNavigate = (
+		targetRoomId: string,
+		consentedToUnscored?: boolean,
+	) => {
+		if (!enrollmentId) return;
+		enterRoomMutation.mutate(
+			{
+				enrollmentId,
+				roomId: targetRoomId,
+				consentedToUnscored,
+			},
+			{
+				onSuccess: (res) => {
+					setRoomEntryHandoff(targetRoomId, {
+						livekit: res.livekit,
+						peerSession: res.session,
+					});
+					router.push(LEARNER_ROUTES.interviewRoom(targetRoomId));
+				},
+				onError: (err) => {
+					const code = getErrorCode(err);
+					if (code === "LATE_ARRIVAL_NOT_ADMITTED") {
+						setLateArrivalNotice(
+							"You were not checked in before cutoff. To avoid adding unexpected observers, choose the next scheduled room or switch to private practice.",
+						);
+						return;
+					}
+					toast.error(getErrorMessage(err));
+				},
+			},
+		);
+	};
 
-		if (isAlreadyMember) {
+	if (journey.isPending || (canUsePeerRooms && roomsQuery.isPending)) {
+		return <LoadingState label="Loading Peer Mock Interviews" />;
+	}
+
+	if (journey.isError) {
+		return <ErrorState onRetry={() => journey.refetch()} />;
+	}
+
+	if (!enrollment || !enrollmentId) {
+		return (
+			<div className="flex max-w-xl flex-col gap-5 py-4">
+				<h1 className="text-page font-bold tracking-tight text-foreground">
+					Peer Mock Interviews
+				</h1>
+				<p className="text-sm text-muted-foreground">
+					Select a Career Track and activate your 3-Month Pass to join scheduled
+					peer rooms and private 1-on-1 practice sessions.
+				</p>
+				<Button asChild size="xl" className="w-fit">
+					<AppLink href={LEARNER_ROUTES.onboardingTrack}>
+						Select Career Track
+						<ArrowRightIcon data-icon="inline-end" />
+					</AppLink>
+				</Button>
+			</div>
+		);
+	}
+
+	const trackName = journey.data?.careerTrack?.title ?? "your Career Track";
+
+	if (
+		isFreeTier ||
+		(roomsQuery.isError &&
+			getErrorCode(roomsQuery.error) === "PAID_PASS_REQUIRED")
+	) {
+		const pending = journey.data?.subscription?.pendingPayment ?? null;
+		return (
+			<div className="mx-auto max-w-4xl py-2">
+				<FreeQuestGate
+					trackName={trackName}
+					moduleTitle="Peer Mock Interviews"
+					pendingPaymentId={pending?.id}
+					pendingPaymentRef={pending?.providerRef}
+				/>
+			</div>
+		);
+	}
+
+	if (
+		isPassExpired ||
+		(roomsQuery.isError && getErrorCode(roomsQuery.error) === "PASS_EXPIRED")
+	) {
+		return (
+			<div className="flex flex-col gap-6">
+				<div className="flex flex-wrap items-start justify-between gap-3">
+					<div>
+						<h1 className="text-page font-bold tracking-tight text-foreground">
+							Peer Mock Interviews
+						</h1>
+						<p className="mt-1 text-sm text-muted-foreground">
+							Your past peer interview scorecards remain accessible in read-only
+							history.
+						</p>
+					</div>
+					<Button
+						type="button"
+						variant="ghost"
+						size="sm"
+						onClick={() => setHistoryOpen(true)}
+						className="gap-1.5 text-sm font-medium text-primary hover:text-primary"
+					>
+						<HistoryIcon className="size-4" aria-hidden="true" />
+						Interview history
+					</Button>
+				</div>
+
+				<ExpiredPassBanner
+					passExpiresAt={enrollment.passExpiresAt}
+					contextNote="Renew your 3-Month Pass to join new scheduled peer rooms or private 1-on-1 practice sessions. Past scorecards remain preserved."
+				/>
+
+				<PeerInterviewHistorySheet
+					open={historyOpen}
+					onOpenChange={setHistoryOpen}
+					enrollmentId={enrollmentId}
+					currentUserId={currentUserId}
+					topicNameById={topicNameById}
+				/>
+			</div>
+		);
+	}
+
+	if (roomsQuery.isError) {
+		return (
+			<ErrorState
+				description={getErrorMessage(roomsQuery.error)}
+				onRetry={() => roomsQuery.refetch()}
+			/>
+		);
+	}
+
+	const roomsData = roomsQuery.data;
+	const rooms = roomsData?.rooms ?? [];
+
+	const handleRoomAction = (room: PeerRoomSummaryView) => {
+		if (room.isJoinedByMe) {
+			if (room.status === "in_progress") {
+				enterRoomAndNavigate(room.id);
+				return;
+			}
 			setLateArrivalNotice(null);
-			updateState((prev) => ({
-				...prev,
-				activeLobbyRoomId: room.id,
-			}));
+			setUnscoredConsentChecked(false);
+			setScheduleExpanded(room.status === "finalized");
+			setActiveLobbyRoomId(room.id);
 			return;
 		}
 
-		if (room.members.length >= room.capacity) {
+		if (room.isFull) {
 			toast.error(
 				"This room is full. Choose another open room or private practice.",
 			);
@@ -210,385 +392,115 @@ export default function PeerMockInterviewsScreen() {
 		}
 
 		setConsentChecked(false);
-		setConfirmRoomId(room.id);
+		setConfirmRoom(room);
 	};
 
 	const handleConfirmJoinRoom = () => {
-		if (!confirmRoom || !consentChecked || joinGuardRef.current) return;
-		joinGuardRef.current = true;
+		if (!confirmRoom || !consentChecked || joinRoomMutation.isPending) return;
+		joinRoomMutation.mutate(
+			{ enrollmentId, roomId: confirmRoom.id },
+			{
+				onSuccess: () => {
+					const joinedId = confirmRoom.id;
+					setConfirmRoom(null);
+					setConsentChecked(false);
+					setScheduleExpanded(false);
+					setLateArrivalNotice(null);
+					setUnscoredConsentChecked(false);
+					setActiveLobbyRoomId(joinedId);
+				},
+				onError: (err) => {
+					const code = getErrorCode(err);
+					if (code === "LOBBY_CUTOFF_PASSED") {
+						setConfirmRoom(null);
+						setLateArrivalNotice(
+							"Lobby cutoff has passed for that room. Choose another open room or start a private 1-on-1 practice session.",
+						);
+						return;
+					}
+					toast.error(getErrorMessage(err));
+				},
+			},
+		);
+	};
 
-		updateState((prev) => {
-			const target = prev.rooms.find((r) => r.id === confirmRoom.id);
-			if (!target) return prev;
-			const alreadyIn = target.members.some(
-				(m) => m.participantId === CURRENT_LEARNER_ID,
-			);
-			if (alreadyIn) {
-				return {
-					...prev,
-					activeLobbyRoomId: target.id,
-				};
-			}
-			if (target.members.length >= target.capacity) {
-				return prev;
-			}
-			// Mahdi joins as the sixth seat (placed first in lobby roster view matching Screen 02).
-			const updatedRooms = prev.rooms.map((r) =>
-				r.id === target.id
-					? {
-							...r,
-							members: [
-								{
-									participantId: CURRENT_LEARNER_ID,
-									status: "ready" as const,
-									consentedToShared: true,
-								},
-								...r.members,
-							],
+	const handleToggleMyReady = (currentLobby: RoomLobbyStateView) => {
+		if (currentLobby.isFinalized || readinessMutation.isPending) return;
+		const nextStatus =
+			currentLobby.myLobbyStatus === "ready" ? "waiting" : "ready";
+		readinessMutation.mutate(
+			{ enrollmentId, roomId: currentLobby.roomId, status: nextStatus },
+			{
+				onError: (err) => toast.error(getErrorMessage(err)),
+			},
+		);
+	};
+
+	const handleLeaveLobby = (currentLobby: RoomLobbyStateView) => {
+		if (leaveRoomMutation.isPending) return;
+		leaveRoomMutation.mutate(
+			{ enrollmentId, roomId: currentLobby.roomId },
+			{
+				onSuccess: () => {
+					setActiveLobbyRoomId(null);
+					toast.info("Left the room lobby.");
+				},
+				onError: (err) => toast.error(getErrorMessage(err)),
+			},
+		);
+	};
+
+	// View B: Pre-Interview Lobby / Expanded Schedule (Screens 02 & 02b)
+	if (activeLobbyRoomId) {
+		if (lobbyQuery.isPending && !lobby) {
+			return <LoadingState label="Loading room lobby" />;
+		}
+		if (lobbyQuery.isError || !lobby) {
+			return (
+				<div className="flex flex-col gap-4">
+					<button
+						type="button"
+						onClick={() => setActiveLobbyRoomId(null)}
+						className="inline-flex w-fit items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+					>
+						<ArrowLeftIcon className="size-3.5" aria-hidden="true" />
+						Scheduled rooms
+					</button>
+					<ErrorState
+						description={
+							lobbyQuery.isError
+								? getErrorMessage(lobbyQuery.error)
+								: "Unable to load lobby details."
 						}
-					: r,
+						onRetry={() => lobbyQuery.refetch()}
+					/>
+				</div>
 			);
-			return {
-				...prev,
-				rooms: updatedRooms,
-				joinedRoomIds: prev.joinedRoomIds.includes(target.id)
-					? prev.joinedRoomIds
-					: [...prev.joinedRoomIds, target.id],
-				activeLobbyRoomId: target.id,
-			};
-		});
-
-		setConfirmRoomId(null);
-		setConsentChecked(false);
-		setScheduleExpanded(false);
-		setLateArrivalNotice(null);
-		window.setTimeout(() => {
-			joinGuardRef.current = false;
-		}, 300);
-	};
-
-	const handleToggleMyReady = useCallback(() => {
-		if (!activeRoom || isFinalized) return;
-		updateState((prev) => ({
-			...prev,
-			rooms: prev.rooms.map((room) => {
-				if (room.id !== activeRoom.id) return room;
-				return {
-					...room,
-					members: room.members.map((member) => {
-						if (member.participantId !== CURRENT_LEARNER_ID) return member;
-						return {
-							...member,
-							status: member.status === "ready" ? "waiting" : "ready",
-						};
-					}),
-				};
-			}),
-		}));
-	}, [activeRoom, isFinalized, updateState]);
-
-	const handleFinalizeCutoffNow = useCallback(() => {
-		if (!activeRoom) return;
-		setCountdownSeconds(0);
-		updateState((prev) => ({
-			...prev,
-			finalizedLobbyByRoomId: {
-				...prev.finalizedLobbyByRoomId,
-				[activeRoom.id]: true,
-			},
-		}));
-		setScheduleExpanded(true);
-	}, [activeRoom, updateState]);
-
-	const handleJoinLiveMeeting = () => {
-		if (!activeRoom || !lobbySchedule) return;
-
-		// Recheck actual admission before Turn 1: current learner must be in finalized ready roster.
-		const myMember = activeRoom.members.find(
-			(m) => m.participantId === CURRENT_LEARNER_ID,
-		);
-		if (
-			myMember?.status !== "ready" ||
-			!lobbySchedule.attendeeIds.includes(CURRENT_LEARNER_ID)
-		) {
-			setLateArrivalNotice(
-				"You were not checked in before cutoff. To avoid adding unexpected observers, choose the next scheduled room or switch to private practice.",
-			);
-			return;
 		}
 
-		if (lobbySchedule.turns.length === 0) {
-			toast.error(
-				"At least two ready participants are required to start a call.",
-			);
-			return;
+		const nameByUserId: Record<string, string> = {};
+		for (const member of lobby.members) {
+			nameByUserId[member.userId] = member.fullName;
 		}
-
-		if (
-			lobbySchedule.status === "unscored_fallback" &&
-			!unscoredConsentChecked
-		) {
-			toast.error("Please confirm unscored practice or choose another slot.");
-			return;
-		}
-
-		const liveSchedule: TurnSchedulePlan = {
-			...lobbySchedule,
-			turns: lobbySchedule.turns.map((turn, idx) => ({
-				...turn,
-				status: idx === 0 ? "active" : "upcoming",
-			})),
-		};
-
-		const liveStatus: Record<string, "connected"> = {};
-		for (const id of liveSchedule.attendeeIds) {
-			liveStatus[id] = "connected";
-		}
-
-		const session: ActiveLiveSession = {
-			sessionId: `peer-session-${activeRoom.id}-rev${liveSchedule.revision}`,
-			mode: "peer_shared",
-			roomId: activeRoom.id,
-			roomLabel: activeRoom.roomLabel,
-			topic: activeRoom.topic,
-			topicId: activeRoom.topicId,
-			turnDurationSeconds: activeRoom.turnDurationSeconds,
-			reconnectWindowSeconds: 60,
-			schedule: liveSchedule,
-			currentTurnIndex: 0,
-			turnRemainingSeconds: activeRoom.turnDurationSeconds,
-			questionOffsetsByTurnId: {},
-			participantLiveStatus: liveStatus,
-			reconnectState: null,
-			observerNotes: "",
-			scorecardDrafts: {},
-			submittedScorecards: {},
-			endedReason: null,
-			statusNotice: null,
-		};
-
-		updateState((prev) => ({
-			...prev,
-			liveSession: session,
-		}));
-
-		router.push(LEARNER_ROUTES.interviewRoom(activeRoom.id));
-	};
-
-	const handleStartPrivateSession = (match: PrivatePracticeMatch) => {
-		const questionIds = getQuestionsForTopic(match.topicId).map((q) => q.id);
-		const turns =
-			match.format === "role_swap"
-				? [
-						{
-							id: `priv-turn-1-${CURRENT_LEARNER_ID}-${match.partner.id}`,
-							turnNumber: 1,
-							interviewerId: CURRENT_LEARNER_ID,
-							candidateId: match.partner.id,
-							questionId: questionIds[0] ?? "me-q1",
-							status: "active" as const,
-							isScored: true,
-							isFinalTurn: false,
-						},
-						{
-							id: `priv-turn-2-${match.partner.id}-${CURRENT_LEARNER_ID}`,
-							turnNumber: 2,
-							interviewerId: match.partner.id,
-							candidateId: CURRENT_LEARNER_ID,
-							questionId: questionIds[1] ?? questionIds[0] ?? "me-q2",
-							status: "upcoming" as const,
-							isScored: true,
-							isFinalTurn: true,
-						},
-					]
-				: match.format === "candidate_only"
-					? [
-							{
-								id: `priv-turn-1-${match.partner.id}-${CURRENT_LEARNER_ID}`,
-								turnNumber: 1,
-								interviewerId: match.partner.id,
-								candidateId: CURRENT_LEARNER_ID,
-								questionId: questionIds[0] ?? "me-q1",
-								status: "active" as const,
-								isScored: true,
-								isFinalTurn: true,
-							},
-						]
-					: [
-							{
-								id: `priv-turn-1-${CURRENT_LEARNER_ID}-${match.partner.id}`,
-								turnNumber: 1,
-								interviewerId: CURRENT_LEARNER_ID,
-								candidateId: match.partner.id,
-								questionId: questionIds[0] ?? "me-q1",
-								status: "active" as const,
-								isScored: true,
-								isFinalTurn: true,
-							},
-						];
-
-		const session: ActiveLiveSession = {
-			sessionId: `private-${match.id}`,
-			mode: "peer_private",
-			roomId: "private-1on1",
-			roomLabel: "Private 1-on-1",
-			topic: match.topic,
-			topicId: match.topicId,
-			turnDurationSeconds: 600,
-			reconnectWindowSeconds: 60,
-			schedule: {
-				revision: 1,
-				status: "ready",
-				attendeeIds: [CURRENT_LEARNER_ID, match.partner.id],
-				turns,
-				speakingMinutes: match.durationMinutes,
-				isScored: true,
-				announcement: null,
-				makeupOffers: [],
-			},
-			currentTurnIndex: 0,
-			turnRemainingSeconds: 600,
-			questionOffsetsByTurnId: {},
-			participantLiveStatus: {
-				[CURRENT_LEARNER_ID]: "connected",
-				[match.partner.id]: "connected",
-			},
-			reconnectState: null,
-			observerNotes: "",
-			scorecardDrafts: {},
-			submittedScorecards: {},
-			endedReason: null,
-			statusNotice: null,
-		};
-
-		updateState((prev) => ({
-			...prev,
-			liveSession: session,
-		}));
-		router.push(LEARNER_ROUTES.interviewRoom("private-1on1"));
-	};
-
-	const handleDisputePeerScorecard = (
-		historyItemId: string,
-		reason: string,
-	) => {
-		updateState((prev) => ({
-			...prev,
-			peerHistory: prev.peerHistory.map((item) =>
-				item.id === historyItemId && item.receivedScorecard
-					? {
-							...item,
-							receivedScorecard: {
-								...item.receivedScorecard,
-								disputeStatus: "submitted",
-								disputeReason: reason,
-							},
-						}
-					: item,
-			),
-		}));
-	};
-
-	// Dev-only scenario helpers (per Turn-Rules check #8: keep scenario selection in dev fixtures only)
-	const devToggleMemberReady = (participantId: string) => {
-		if (!activeRoom) return;
-		updateState((prev) => ({
-			...prev,
-			rooms: prev.rooms.map((r) => {
-				if (r.id !== activeRoom.id) return r;
-				return {
-					...r,
-					members: r.members.map((m) =>
-						m.participantId === participantId
-							? {
-									...m,
-									status: m.status === "ready" ? "waiting" : "ready",
-								}
-							: m,
-					),
-				};
-			}),
-		}));
-	};
-
-	const devSetReadyCount = (targetCount: number) => {
-		if (!activeRoom) return;
-		updateState((prev) => ({
-			...prev,
-			rooms: prev.rooms.map((r) => {
-				if (r.id !== activeRoom.id) return r;
-				return {
-					...r,
-					members: r.members.map((m, idx) => ({
-						...m,
-						status: idx < targetCount ? "ready" : "waiting",
-					})),
-				};
-			}),
-		}));
-	};
-
-	const devTogglePartnerCap = () => {
-		if (!activeRoom) return;
-		const ids = activeRoom.members.map((m) => m.participantId);
-		const currentlyCapped = Object.keys(state.partnerHistory4Weeks).length > 0;
-		if (currentlyCapped) {
-			updateState((prev) => ({ ...prev, partnerHistory4Weeks: {} }));
-			toast.info("Cleared 4-week partner overlap history.");
-			return;
-		}
-		const cappedMap: Record<string, number> = {};
-		for (let i = 0; i < ids.length; i += 1) {
-			for (let j = i + 1; j < ids.length; j += 1) {
-				cappedMap[makePartnerKey(ids[i], ids[j])] = 2;
-			}
-		}
-		updateState((prev) => ({ ...prev, partnerHistory4Weeks: cappedMap }));
-		toast.info(
-			"Simulated all partners reaching 2 scored interviews in 4 weeks.",
-		);
-	};
-
-	const devReopenBeforeCutoff = () => {
-		if (!activeRoom) return;
-		setCountdownSeconds(activeRoom.defaultCountdownSeconds);
-		setLateArrivalNotice(null);
-		updateState((prev) => {
-			const nextFinalized = { ...prev.finalizedLobbyByRoomId };
-			delete nextFinalized[activeRoom.id];
-			return {
-				...prev,
-				finalizedLobbyByRoomId: nextFinalized,
-			};
-		});
-	};
-
-	// Render View B (02 Pre-Interview Lobby / 02b Expanded Interview Schedule)
-	if (hydrated && activeRoom && lobbySchedule) {
-		const readyCount = activeRoom.members.filter(
-			(m) => m.status === "ready" && m.consentedToShared,
-		).length;
-		const totalMembers = activeRoom.members.length;
-		const myMember = activeRoom.members.find(
-			(m) => m.participantId === CURRENT_LEARNER_ID,
-		);
-		const isMyReady = myMember?.status === "ready";
-		const myTurns = lobbySchedule.turns.filter(
-			(t) =>
-				t.interviewerId === CURRENT_LEARNER_ID ||
-				t.candidateId === CURRENT_LEARNER_ID,
-		);
+		const isMyReady = lobby.myLobbyStatus === "ready";
+		const cutoffElapsed = lobby.isFinalized || countdownSeconds === 0;
+		const canJoinMeeting =
+			cutoffElapsed &&
+			lobby.scheduleStatus !== "insufficient_participants" &&
+			lobby.scheduleStatus !== "closed_unused" &&
+			(lobby.scheduleStatus !== "unscored_fallback" ||
+				unscoredConsentChecked ||
+				lobby.myConsentedToUnscored);
 
 		return (
 			<div className="flex flex-col gap-6">
-				{/* Top Page Header matching Screens 02 & 02b */}
 				<div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
 					<div className="flex flex-col gap-1.5">
 						<button
 							type="button"
 							onClick={() => {
 								setLateArrivalNotice(null);
-								updateState((prev) => ({ ...prev, activeLobbyRoomId: null }));
+								setActiveLobbyRoomId(null);
 							}}
 							className="inline-flex w-fit items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
 						>
@@ -605,89 +517,16 @@ export default function PeerMockInterviewsScreen() {
 					</div>
 
 					<div className="flex flex-wrap items-center gap-2 sm:pt-5">
-						{env.enableDevTools ? (
-							<DropdownMenu>
-								<DropdownMenuTrigger asChild>
-									<Button variant="outline" size="sm" className="gap-1.5">
-										<FlaskConicalIcon className="size-3.5 text-primary" />
-										Test states
-									</Button>
-								</DropdownMenuTrigger>
-								<DropdownMenuContent align="end" className="w-60">
-									<DropdownMenuLabel>Lobby scenario controls</DropdownMenuLabel>
-									<DropdownMenuSeparator />
-									{!isFinalized ? (
-										<DropdownMenuItem onClick={handleFinalizeCutoffNow}>
-											Simulate cutoff now (lock schedule)
-										</DropdownMenuItem>
-									) : (
-										<DropdownMenuItem onClick={devReopenBeforeCutoff}>
-											Reset before cutoff (01:24)
-										</DropdownMenuItem>
-									)}
-									<DropdownMenuItem
-										onClick={() => {
-											setLateArrivalNotice(
-												"Cutoff already passed for Room 01. Late arrivals are routed to the next open slot or private practice so no unexpected observer enters.",
-											);
-										}}
-									>
-										Simulate late arrival after cutoff
-									</DropdownMenuItem>
-									<DropdownMenuItem onClick={devTogglePartnerCap}>
-										{Object.keys(state.partnerHistory4Weeks).length > 0
-											? "Clear 4-week partner cap"
-											: "Simulate 2-in-4-weeks cap (unscored)"}
-									</DropdownMenuItem>
-									<DropdownMenuSeparator />
-									<DropdownMenuLabel>Set ready count (0–6)</DropdownMenuLabel>
-									<div className="grid grid-cols-7 gap-1 px-2 py-1.5">
-										{[0, 1, 2, 3, 4, 5, 6].map((n) => (
-											<button
-												key={n}
-												type="button"
-												onClick={() => devSetReadyCount(n)}
-												className={cn(
-													"border px-1.5 py-1 font-mono text-xs transition-colors hover:bg-muted",
-													readyCount === n &&
-														"border-primary bg-secondary font-semibold text-primary",
-												)}
-											>
-												{n}
-											</button>
-										))}
-									</div>
-									<DropdownMenuSeparator />
-									<DropdownMenuLabel>Toggle member readiness</DropdownMenuLabel>
-									{activeRoom.members.map((member) => {
-										const p = getParticipantById(member.participantId);
-										return (
-											<DropdownMenuCheckboxItem
-												key={member.participantId}
-												checked={member.status === "ready"}
-												onCheckedChange={() =>
-													devToggleMemberReady(member.participantId)
-												}
-											>
-												{p.firstName}
-												{member.participantId === CURRENT_LEARNER_ID
-													? " (You)"
-													: ""}
-											</DropdownMenuCheckboxItem>
-										);
-									})}
-									<DropdownMenuSeparator />
-									<DropdownMenuItem
-										onClick={() => {
-											resetStore();
-											setScheduleExpanded(false);
-											setLateArrivalNotice(null);
-										}}
-									>
-										Reset all interview fixtures
-									</DropdownMenuItem>
-								</DropdownMenuContent>
-							</DropdownMenu>
+						{!cutoffElapsed ? (
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								disabled={leaveRoomMutation.isPending}
+								onClick={() => handleLeaveLobby(lobby)}
+							>
+								Leave seat
+							</Button>
 						) : null}
 
 						<Button
@@ -703,7 +542,6 @@ export default function PeerMockInterviewsScreen() {
 					</div>
 				</div>
 
-				{/* Late arrival protection notice (never adds unexpected observer) */}
 				{lateArrivalNotice ? (
 					<div
 						role="alert"
@@ -720,9 +558,7 @@ export default function PeerMockInterviewsScreen() {
 							<Button
 								variant="outline"
 								size="sm"
-								onClick={() =>
-									updateState((prev) => ({ ...prev, activeLobbyRoomId: null }))
-								}
+								onClick={() => setActiveLobbyRoomId(null)}
 							>
 								Next scheduled slot
 							</Button>
@@ -733,12 +569,10 @@ export default function PeerMockInterviewsScreen() {
 					</div>
 				) : null}
 
-				{/* Main Lobby / Expanded Schedule Card (Screens 02 & 02b) */}
 				<section
-					aria-label={`${activeRoom.roomLabel} lobby`}
+					aria-label={`${lobby.roomLabel} lobby`}
 					className="border bg-card"
 				>
-					{/* Card Top Bar */}
 					<div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4 sm:px-6">
 						<div className="flex flex-wrap items-center gap-3">
 							<div className="flex items-center gap-2">
@@ -747,7 +581,7 @@ export default function PeerMockInterviewsScreen() {
 									aria-hidden="true"
 								/>
 								<h2 className="text-xl font-bold tracking-tight text-foreground">
-									{activeRoom.roomLabel}
+									{lobby.roomLabel}
 								</h2>
 							</div>
 							<span
@@ -755,18 +589,18 @@ export default function PeerMockInterviewsScreen() {
 								aria-hidden="true"
 							/>
 							<p className="text-sm text-muted-foreground">
-								{activeRoom.topic} · {activeRoom.dhakaTimeShort}
+								{lobby.topicName} ·{" "}
+								{formatDhakaTimeShort(lobby.scheduledStartAt)} Dhaka
 							</p>
 						</div>
 						<p className="text-sm font-semibold text-foreground tabular-nums">
-							{isFinalized
-								? `${readyCount} ready`
-								: `${readyCount} of ${totalMembers} ready`}
+							{lobby.isFinalized
+								? `${lobby.readyCount} ready`
+								: `${lobby.readyCount} of ${lobby.members.length} ready`}
 						</p>
 					</div>
 
-					{/* Unscored Fallback Banner if 2-in-4-weeks cap blocks all scored allocations */}
-					{lobbySchedule.status === "unscored_fallback" ? (
+					{lobby.scheduleStatus === "unscored_fallback" ? (
 						<div className="mx-5 mt-5 flex flex-col gap-3 border border-warning/35 bg-warning/10 p-4 text-sm sm:mx-6">
 							<p className="font-medium text-foreground">
 								Unscored practice only — all remaining pairings in this room
@@ -776,7 +610,9 @@ export default function PeerMockInterviewsScreen() {
 								<div className="flex items-center gap-2">
 									<Checkbox
 										id="unscored-consent"
-										checked={unscoredConsentChecked}
+										checked={
+											unscoredConsentChecked || lobby.myConsentedToUnscored
+										}
 										onCheckedChange={(v) =>
 											setUnscoredConsentChecked(Boolean(v))
 										}
@@ -789,12 +625,7 @@ export default function PeerMockInterviewsScreen() {
 								<Button
 									variant="outline"
 									size="sm"
-									onClick={() =>
-										updateState((prev) => ({
-											...prev,
-											activeLobbyRoomId: null,
-										}))
-									}
+									onClick={() => setActiveLobbyRoomId(null)}
 								>
 									Reschedule to another room
 								</Button>
@@ -802,10 +633,9 @@ export default function PeerMockInterviewsScreen() {
 						</div>
 					) : null}
 
-					{/* 0 or 1 ready participants at cutoff -> No Call fallback */}
-					{isFinalized &&
-					(lobbySchedule.status === "insufficient_participants" ||
-						lobbySchedule.status === "closed_unused") ? (
+					{lobby.isFinalized &&
+					(lobby.scheduleStatus === "insufficient_participants" ||
+						lobby.scheduleStatus === "closed_unused") ? (
 						<div className="flex flex-col items-start gap-4 px-5 py-8 sm:px-6">
 							<div className="flex items-start gap-3">
 								<InfoIcon
@@ -814,28 +644,24 @@ export default function PeerMockInterviewsScreen() {
 								/>
 								<div className="flex flex-col gap-1">
 									<h3 className="text-base font-semibold text-foreground">
-										{lobbySchedule.status === "closed_unused"
+										{lobby.scheduleStatus === "closed_unused"
 											? "Unused slot closed"
 											: "Not enough ready participants to start"}
 									</h3>
 									<p className="text-sm text-muted-foreground">
-										{lobbySchedule.announcement}
+										{lobby.announcement ??
+											"At least two ready participants are required at cutoff to start a shared session."}
 									</p>
 								</div>
 							</div>
 							<div className="flex flex-wrap gap-2.5">
 								<Button
 									variant="outline"
-									onClick={() =>
-										updateState((prev) => ({
-											...prev,
-											activeLobbyRoomId: null,
-										}))
-									}
+									onClick={() => setActiveLobbyRoomId(null)}
 								>
 									Browse other rooms
 								</Button>
-								{lobbySchedule.status === "insufficient_participants" ? (
+								{lobby.scheduleStatus === "insufficient_participants" ? (
 									<Button onClick={() => setPrivateDialogOpen(true)}>
 										Try private 1-on-1 matching
 										<ArrowRightIcon data-icon="inline-end" />
@@ -844,9 +670,8 @@ export default function PeerMockInterviewsScreen() {
 							</div>
 						</div>
 					) : scheduleExpanded ? (
-						/* 02b: Expanded Full Schedule View */
 						<>
-							{lobbySchedule.announcement ? (
+							{lobby.announcement ? (
 								<div
 									role="status"
 									aria-live="polite"
@@ -856,17 +681,7 @@ export default function PeerMockInterviewsScreen() {
 										className="size-4 shrink-0 text-primary"
 										aria-hidden="true"
 									/>
-									<p>
-										{lobbySchedule.announcement.includes("both roles") ? (
-											<>
-												Schedule updated for {lobbySchedule.attendeeIds.length}{" "}
-												participants. Everyone gets{" "}
-												<strong className="font-semibold">both roles</strong>.
-											</>
-										) : (
-											lobbySchedule.announcement
-										)}
-									</p>
+									<p>{lobby.announcement}</p>
 								</div>
 							) : null}
 
@@ -876,7 +691,7 @@ export default function PeerMockInterviewsScreen() {
 										<h3 className="text-lg font-bold tracking-tight text-foreground">
 											Full schedule
 										</h3>
-										{!isFinalized ? (
+										{!lobby.isFinalized ? (
 											<Badge
 												variant="outline"
 												className="text-muted-foreground"
@@ -884,7 +699,7 @@ export default function PeerMockInterviewsScreen() {
 												Preview
 											</Badge>
 										) : null}
-										{!lobbySchedule.isScored ? (
+										{!lobby.isScored ? (
 											<Badge
 												variant="outline"
 												className="border-warning/40 text-warning"
@@ -895,9 +710,8 @@ export default function PeerMockInterviewsScreen() {
 									</div>
 									<div className="flex items-center gap-3">
 										<span className="text-sm text-muted-foreground">
-											{lobbySchedule.speakingMinutes} min ·{" "}
-											{Math.round(activeRoom.turnDurationSeconds / 60)} min per
-											turn
+											{lobby.speakingMinutes} min ·{" "}
+											{Math.round(lobby.turnDurationSeconds / 60)} min per turn
 										</span>
 										<Button
 											type="button"
@@ -913,13 +727,14 @@ export default function PeerMockInterviewsScreen() {
 								</div>
 
 								<TurnScheduleTable
-									turns={lobbySchedule.turns}
+									turns={lobby.schedule}
+									currentUserId={currentUserId}
+									nameByUserId={nameByUserId}
 									showStatusColumn={false}
 								/>
 							</div>
 
-							{/* Bottom Bar matching 02b (or countdown bar if cutoff not yet reached) */}
-							{isFinalized ? (
+							{cutoffElapsed ? (
 								<div className="flex flex-wrap items-center justify-between gap-4 border-t px-5 py-4 sm:px-6">
 									<div className="flex items-center gap-2 text-sm text-muted-foreground">
 										<ShieldCheckIcon
@@ -931,100 +746,64 @@ export default function PeerMockInterviewsScreen() {
 									<Button
 										type="button"
 										size="xl"
-										onClick={handleJoinLiveMeeting}
-										disabled={
-											lobbySchedule.status === "unscored_fallback" &&
-											!unscoredConsentChecked
+										disabled={!canJoinMeeting || enterRoomMutation.isPending}
+										onClick={() =>
+											enterRoomAndNavigate(
+												lobby.roomId,
+												lobby.scheduleStatus === "unscored_fallback"
+													? true
+													: undefined,
+											)
 										}
 									>
-										Join meeting
-										<ArrowRightIcon data-icon="inline-end" />
+										{enterRoomMutation.isPending ? (
+											<>
+												<Loader2Icon
+													className="size-4 animate-spin"
+													data-icon="inline-start"
+													aria-hidden="true"
+												/>
+												Entering room…
+											</>
+										) : (
+											<>
+												Join meeting
+												<ArrowRightIcon data-icon="inline-end" />
+											</>
+										)}
 									</Button>
 								</div>
 							) : (
-								<div className="flex flex-wrap items-center justify-between gap-4 border-t bg-secondary/65 px-5 py-4 sm:px-6">
-									<div className="flex items-start gap-3">
-										<ClockIcon
-											className="mt-0.5 size-5 shrink-0 text-primary"
-											aria-hidden="true"
-										/>
-										<div>
-											<p className="text-base font-bold text-primary tabular-nums">
-												Starts in {formatClockMmSs(countdownSeconds)}
-											</p>
-											<p className="text-xs text-muted-foreground">
-												If someone is absent, we&apos;ll update the turns before
-												you join.
-											</p>
-										</div>
-									</div>
-									<div className="flex flex-wrap items-center gap-3">
-										{isMyReady ? (
-											<>
-												<span className="inline-flex items-center gap-1.5 text-sm font-medium text-foreground">
-													<CheckIcon
-														className="size-4 text-success"
-														aria-hidden="true"
-													/>
-													You&apos;re ready
-												</span>
-												<Button
-													type="button"
-													variant="outline"
-													size="lg"
-													onClick={handleToggleMyReady}
-													className="bg-background"
-												>
-													Undo ready
-												</Button>
-											</>
-										) : (
-											<Button
-												type="button"
-												size="lg"
-												onClick={handleToggleMyReady}
-											>
-												Mark ready
-											</Button>
-										)}
-										<Button
-											type="button"
-											size="lg"
-											onClick={handleFinalizeCutoffNow}
-										>
-											Lock &amp; join now
-											<ArrowRightIcon data-icon="inline-end" />
-										</Button>
-									</div>
-								</div>
+								<LobbyCountdownFooter
+									countdownSeconds={countdownSeconds}
+									isMyReady={isMyReady}
+									isUpdating={readinessMutation.isPending}
+									onToggleReady={() => handleToggleMyReady(lobby)}
+								/>
 							)}
 						</>
 					) : (
-						/* 02: Pre-Interview Lobby View */
 						<>
-							{/* 6-seat Participant Row */}
 							<div className="grid grid-cols-2 gap-x-4 gap-y-6 px-5 py-7 sm:grid-cols-3 sm:px-6 lg:grid-cols-6">
-								{activeRoom.members.map((member) => {
-									const participant = getParticipantById(member.participantId);
-									const ready = member.status === "ready";
+								{lobby.members.map((member) => {
+									const ready = member.lobbyStatus === "ready";
+									const firstName = getFirstName(member.fullName);
+									const label =
+										member.userId === currentUserId
+											? `${firstName} (You)`
+											: firstName;
 									return (
 										<div
-											key={member.participantId}
+											key={member.userId}
 											className="flex flex-col items-center text-center"
 										>
 											<ParticipantAvatar
-												src={participant.avatarUrl}
-												name={participant.fullName}
-												initials={participant.initials}
+												name={member.fullName}
 												size="lg"
 												grayscale={!ready}
 											/>
 											<p className="mt-3 text-sm font-semibold text-foreground">
-												{formatParticipantLabel(
-													member.participantId,
-													CURRENT_LEARNER_ID,
-													"with-you",
-												)}
+												{label}
 											</p>
 											<span className="mt-1 inline-flex items-center gap-1.5 text-xs text-muted-foreground">
 												<span
@@ -1034,14 +813,17 @@ export default function PeerMockInterviewsScreen() {
 														ready ? "bg-success" : "bg-muted-foreground/50",
 													)}
 												/>
-												{ready ? "Ready" : "Waiting"}
+												{member.lobbyStatus === "absent"
+													? "Absent"
+													: ready
+														? "Ready"
+														: "Waiting"}
 											</span>
 										</div>
 									);
 								})}
 							</div>
 
-							{/* Your Turns Preview */}
 							<div className="border-t px-5 py-5 sm:px-6">
 								<div className="mb-3 flex flex-wrap items-center justify-between gap-3">
 									<div className="flex items-center gap-2.5">
@@ -1052,7 +834,7 @@ export default function PeerMockInterviewsScreen() {
 											variant="secondary"
 											className="bg-muted text-muted-foreground"
 										>
-											{isFinalized ? "Final" : "Preview"}
+											{lobby.isFinalized ? "Final" : "Preview"}
 										</Badge>
 									</div>
 									<Button
@@ -1067,13 +849,16 @@ export default function PeerMockInterviewsScreen() {
 									</Button>
 								</div>
 
-								{myTurns.length > 0 ? (
+								{lobby.myTurns.length > 0 ? (
 									<div className="flex flex-col gap-2 text-sm">
-										{myTurns.map((turn) => {
+										{lobby.myTurns.map((turn) => {
 											const iAmInterviewer =
-												turn.interviewerId === CURRENT_LEARNER_ID;
-											const partner = getParticipantById(
-												iAmInterviewer ? turn.candidateId : turn.interviewerId,
+												turn.interviewerUserId === currentUserId;
+											const partnerId = iAmInterviewer
+												? turn.candidateUserId
+												: turn.interviewerUserId;
+											const partnerFirst = getFirstName(
+												nameByUserId[partnerId],
 											);
 											return (
 												<div key={turn.id} className="flex items-center gap-6">
@@ -1082,8 +867,8 @@ export default function PeerMockInterviewsScreen() {
 													</span>
 													<span className="text-foreground">
 														{iAmInterviewer
-															? `You interview ${partner.firstName}`
-															: `${partner.firstName} interviews you`}
+															? `You interview ${partnerFirst}`
+															: `${partnerFirst} interviews you`}
 													</span>
 												</div>
 											);
@@ -1098,8 +883,7 @@ export default function PeerMockInterviewsScreen() {
 								)}
 							</div>
 
-							{/* Bottom Countdown / Finalized Footer */}
-							{isFinalized ? (
+							{cutoffElapsed ? (
 								<div className="flex flex-wrap items-center justify-between gap-4 border-t px-5 py-4 sm:px-6">
 									<div className="flex items-center gap-2 text-sm text-muted-foreground">
 										<ShieldCheckIcon
@@ -1111,65 +895,40 @@ export default function PeerMockInterviewsScreen() {
 									<Button
 										type="button"
 										size="xl"
-										onClick={handleJoinLiveMeeting}
-										disabled={
-											lobbySchedule.status === "unscored_fallback" &&
-											!unscoredConsentChecked
+										disabled={!canJoinMeeting || enterRoomMutation.isPending}
+										onClick={() =>
+											enterRoomAndNavigate(
+												lobby.roomId,
+												lobby.scheduleStatus === "unscored_fallback"
+													? true
+													: undefined,
+											)
 										}
 									>
-										Join meeting
-										<ArrowRightIcon data-icon="inline-end" />
+										{enterRoomMutation.isPending ? (
+											<>
+												<Loader2Icon
+													className="size-4 animate-spin"
+													data-icon="inline-start"
+													aria-hidden="true"
+												/>
+												Entering room…
+											</>
+										) : (
+											<>
+												Join meeting
+												<ArrowRightIcon data-icon="inline-end" />
+											</>
+										)}
 									</Button>
 								</div>
 							) : (
-								<div className="flex flex-wrap items-center justify-between gap-4 border-t bg-secondary/65 px-5 py-4 sm:px-6">
-									<div className="flex items-start gap-3">
-										<ClockIcon
-											className="mt-0.5 size-5 shrink-0 text-primary"
-											aria-hidden="true"
-										/>
-										<div>
-											<p className="text-base font-bold text-primary tabular-nums">
-												Starts in {formatClockMmSs(countdownSeconds)}
-											</p>
-											<p className="text-xs text-muted-foreground">
-												If someone is absent, we&apos;ll update the turns before
-												you join.
-											</p>
-										</div>
-									</div>
-
-									<div className="flex flex-wrap items-center gap-3">
-										{isMyReady ? (
-											<>
-												<span className="inline-flex items-center gap-1.5 text-sm font-medium text-foreground">
-													<CheckIcon
-														className="size-4 text-success"
-														aria-hidden="true"
-													/>
-													You&apos;re ready
-												</span>
-												<Button
-													type="button"
-													variant="outline"
-													size="lg"
-													onClick={handleToggleMyReady}
-													className="bg-background"
-												>
-													Undo ready
-												</Button>
-											</>
-										) : (
-											<Button
-												type="button"
-												size="lg"
-												onClick={handleToggleMyReady}
-											>
-												Mark ready
-											</Button>
-										)}
-									</div>
-								</div>
+								<LobbyCountdownFooter
+									countdownSeconds={countdownSeconds}
+									isMyReady={isMyReady}
+									isUpdating={readinessMutation.isPending}
+									onToggleReady={() => handleToggleMyReady(lobby)}
+								/>
 							)}
 						</>
 					)}
@@ -1178,24 +937,31 @@ export default function PeerMockInterviewsScreen() {
 				<PeerInterviewHistorySheet
 					open={historyOpen}
 					onOpenChange={setHistoryOpen}
-					items={state.peerHistory}
-					onDisputeScorecard={handleDisputePeerScorecard}
+					enrollmentId={enrollmentId}
+					currentUserId={currentUserId}
+					topicNameById={topicNameById}
 				/>
 
 				<PrivatePracticeDialog
 					open={privateDialogOpen}
 					onOpenChange={setPrivateDialogOpen}
-					defaultTopicId={activeRoom.topicId}
-					onStartPrivateSession={handleStartPrivateSession}
+					enrollmentId={enrollmentId}
+					topics={privateTopics}
+					defaultTopicId={lobby.topicSkillNodeId}
+					batchLabel={batchName}
+					onEnterMatchedRoom={(roomId) => enterRoomAndNavigate(roomId)}
 				/>
 			</div>
 		);
 	}
 
-	// Render View A (01: Scheduled Peer Interview Rooms)
+	// View A: Scheduled Peer Interview Rooms (Screen 01)
+	const activeSessionRoom = roomsData?.activeSessionRoomId
+		? (rooms.find((r) => r.id === roomsData.activeSessionRoomId) ?? null)
+		: null;
+
 	return (
 		<div className="flex flex-col gap-7">
-			{/* Page Header matching Screen 01 */}
 			<div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
 				<div className="flex flex-col gap-1.5">
 					<div className="flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -1232,11 +998,31 @@ export default function PeerMockInterviewsScreen() {
 				</Button>
 			</div>
 
-			{/* Resume active live session banner if learner refreshed or stepped away */}
-			{hydrated &&
-			state.liveSession &&
-			!state.liveSession.endedReason &&
-			state.liveSession.mode !== "professional_mentor" ? (
+			{lateArrivalNotice ? (
+				<div
+					role="alert"
+					className="flex flex-col gap-3 border border-warning/40 bg-warning/10 p-4 sm:flex-row sm:items-center sm:justify-between"
+				>
+					<div className="flex items-start gap-2.5 text-sm text-foreground">
+						<InfoIcon
+							className="mt-0.5 size-4 shrink-0 text-warning"
+							aria-hidden="true"
+						/>
+						<p>{lateArrivalNotice}</p>
+					</div>
+					<Button
+						size="sm"
+						onClick={() => {
+							setLateArrivalNotice(null);
+							setPrivateDialogOpen(true);
+						}}
+					>
+						Private practice
+					</Button>
+				</div>
+			) : null}
+
+			{roomsData?.activeSessionRoomId ? (
 				<div className="flex flex-wrap items-center justify-between gap-3 border border-primary/25 bg-secondary px-4 py-3">
 					<div className="flex items-center gap-2.5 text-sm">
 						<span
@@ -1244,155 +1030,202 @@ export default function PeerMockInterviewsScreen() {
 							aria-hidden="true"
 						/>
 						<span className="font-medium text-foreground">
-							Active session in progress: {state.liveSession.roomLabel} ·{" "}
-							{state.liveSession.topic} (Turn{" "}
-							{state.liveSession.currentTurnIndex + 1} of{" "}
-							{state.liveSession.schedule.turns.length})
+							Active session ready
+							{activeSessionRoom
+								? `: ${activeSessionRoom.roomLabel} · ${activeSessionRoom.topicName}`
+								: ""}
 						</span>
 					</div>
 					<Button
 						size="sm"
+						disabled={enterRoomMutation.isPending}
 						onClick={() =>
-							router.push(
-								LEARNER_ROUTES.interviewRoom(
-									state.liveSession?.roomId ?? "room-01",
-								),
-							)
+							enterRoomAndNavigate(roomsData.activeSessionRoomId as string)
 						}
 					>
-						Rejoin live session
+						{enterRoomMutation.isPending ? "Joining…" : "Rejoin live session"}
 						<ArrowRightIcon data-icon="inline-end" />
 					</Button>
 				</div>
 			) : null}
 
-			{/* Scheduled Rooms Grid */}
+			{roomsData && roomsData.makeupOffers.length > 0 ? (
+				<div
+					role="status"
+					className="flex flex-col gap-2 border border-primary/25 bg-surface px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between"
+				>
+					<div>
+						<p className="font-semibold text-primary">
+							Make-up turn available ({roomsData.makeupOffers.length})
+						</p>
+						<p className="mt-0.5 text-muted-foreground">
+							{roomsData.makeupOffers[0]?.reason}
+						</p>
+					</div>
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						onClick={() => setPrivateDialogOpen(true)}
+					>
+						Book private make-up
+					</Button>
+				</div>
+			) : null}
+
 			<section aria-label="Scheduled rooms" className="flex flex-col gap-4">
 				<div className="flex flex-wrap items-baseline justify-between gap-2">
 					<h2 className="text-lg font-bold tracking-tight text-foreground">
 						Scheduled rooms
 					</h2>
-					<p className="text-sm text-muted-foreground">Batch 12 · Dhaka time</p>
+					<p className="text-sm text-muted-foreground">
+						{batchName ? `${batchName} · Dhaka time` : "Dhaka time"}
+					</p>
 				</div>
 
-				<div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
-					{state.rooms.map((room) => {
-						const memberCount = room.members.length;
-						const isFull = memberCount >= room.capacity;
-						const isJoined =
-							state.joinedRoomIds.includes(room.id) ||
-							room.members.some((m) => m.participantId === CURRENT_LEARNER_ID);
+				{rooms.length === 0 ? (
+					<div className="flex flex-col items-start gap-4 border border-dashed bg-card p-6 sm:flex-row sm:items-center sm:justify-between">
+						<div className="flex flex-col gap-1">
+							<p className="text-sm font-semibold text-foreground">
+								No open scheduled rooms right now
+							</p>
+							<p className="text-xs text-muted-foreground">
+								Request a private 1-on-1 match with a compatible learner from
+								your track while new scheduled slots open.
+							</p>
+						</div>
+						<Button
+							type="button"
+							size="lg"
+							onClick={() => setPrivateDialogOpen(true)}
+						>
+							Try private 1-on-1 practice
+							<ArrowRightIcon data-icon="inline-end" />
+						</Button>
+					</div>
+				) : (
+					<div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+						{rooms.map((room) => {
+							const statusLabel = room.isJoinedByMe
+								? room.status === "in_progress"
+									? "In progress"
+									: "Joined"
+								: room.isFull
+									? "Full"
+									: "Open";
 
-						const avatarMembers = room.members.map((m) => {
-							const p = getParticipantById(m.participantId);
-							return {
-								id: p.id,
-								name: p.fullName,
-								initials: p.initials,
-								avatarUrl: p.avatarUrl,
-							};
-						});
-
-						return (
-							<div
-								key={room.id}
-								className="flex flex-col justify-between gap-5 border bg-card p-5"
-							>
-								<div className="flex flex-col gap-3">
-									<div className="flex items-center justify-between gap-2">
-										<div className="flex items-center gap-2">
-											<DoorOpenIcon
-												className="size-5 text-primary"
-												aria-hidden="true"
-											/>
-											<h3 className="text-lg font-bold tracking-tight text-foreground">
-												{room.roomLabel}
-											</h3>
-										</div>
-										<span
-											className={cn(
-												"inline-flex items-center gap-1.5 text-sm font-medium",
-												isJoined
-													? "text-primary"
-													: isFull
-														? "text-muted-foreground"
-														: "text-foreground",
-											)}
-										>
+							return (
+								<div
+									key={room.id}
+									className="flex flex-col justify-between gap-5 border bg-card p-5"
+								>
+									<div className="flex flex-col gap-3">
+										<div className="flex items-center justify-between gap-2">
+											<div className="flex items-center gap-2">
+												<DoorOpenIcon
+													className="size-5 text-primary"
+													aria-hidden="true"
+												/>
+												<h3 className="text-lg font-bold tracking-tight text-foreground">
+													{room.roomLabel}
+												</h3>
+											</div>
 											<span
-												aria-hidden="true"
 												className={cn(
-													"size-2 rounded-full",
-													isJoined
-														? "bg-primary"
-														: isFull
-															? "bg-muted-foreground/45"
-															: "bg-success",
+													"inline-flex items-center gap-1.5 text-sm font-medium",
+													room.isJoinedByMe
+														? "text-primary"
+														: room.isFull
+															? "text-muted-foreground"
+															: "text-foreground",
 												)}
+											>
+												<span
+													aria-hidden="true"
+													className={cn(
+														"size-2 rounded-full",
+														room.isJoinedByMe
+															? "bg-primary"
+															: room.isFull
+																? "bg-muted-foreground/45"
+																: "bg-success",
+													)}
+												/>
+												{statusLabel}
+											</span>
+										</div>
+
+										<p className="text-xs font-medium text-foreground">
+											{room.topicName}
+										</p>
+
+										<div className="flex items-center gap-2 text-sm text-muted-foreground">
+											<ClockIcon
+												className="size-4 shrink-0"
+												aria-hidden="true"
 											/>
-											{isJoined ? "Joined" : isFull ? "Full" : "Open"}
-										</span>
+											<span>
+												{formatDhakaDateTimeLabel(room.scheduledStartAt)}
+											</span>
+										</div>
+
+										<div className="flex items-center gap-3 pt-1">
+											<RoomSeatStack
+												memberCount={room.memberCount}
+												capacity={room.capacity}
+											/>
+											<span className="text-sm text-muted-foreground tabular-nums">
+												{room.memberCount}/{room.capacity} members
+											</span>
+										</div>
 									</div>
 
-									<div className="flex items-center gap-2 text-sm text-muted-foreground">
-										<ClockIcon className="size-4 shrink-0" aria-hidden="true" />
-										<span>{room.timeLabel}</span>
-									</div>
-
-									<div className="flex items-center gap-3 pt-1">
-										<ParticipantAvatarStack
-											members={avatarMembers}
-											maxVisible={6}
-										/>
-										<span className="text-sm text-muted-foreground tabular-nums">
-											{memberCount}/{room.capacity} members
-										</span>
-									</div>
+									{room.isJoinedByMe ? (
+										<Button
+											type="button"
+											size="xl"
+											className="w-full"
+											disabled={enterRoomMutation.isPending}
+											onClick={() => handleRoomAction(room)}
+										>
+											{room.status === "in_progress"
+												? "Rejoin live room"
+												: "Return to lobby"}
+											<ArrowRightIcon data-icon="inline-end" />
+										</Button>
+									) : room.isFull ? (
+										<Button
+											type="button"
+											size="xl"
+											variant="secondary"
+											disabled
+											className="w-full bg-muted text-muted-foreground"
+										>
+											Room full
+										</Button>
+									) : (
+										<Button
+											type="button"
+											size="xl"
+											className="w-full"
+											onClick={() => handleRoomAction(room)}
+										>
+											Join room
+											<ArrowRightIcon data-icon="inline-end" />
+										</Button>
+									)}
 								</div>
-
-								{isJoined ? (
-									<Button
-										type="button"
-										size="xl"
-										className="w-full"
-										onClick={() => handleRoomAction(room)}
-									>
-										Return to lobby
-										<ArrowRightIcon data-icon="inline-end" />
-									</Button>
-								) : isFull ? (
-									<Button
-										type="button"
-										size="xl"
-										variant="secondary"
-										disabled
-										className="w-full bg-muted text-muted-foreground"
-									>
-										Room full
-									</Button>
-								) : (
-									<Button
-										type="button"
-										size="xl"
-										className="w-full"
-										onClick={() => handleRoomAction(room)}
-									>
-										Join room
-										<ArrowRightIcon data-icon="inline-end" />
-									</Button>
-								)}
-							</div>
-						);
-					})}
-				</div>
+							);
+						})}
+					</div>
+				)}
 			</section>
 
-			{/* Explicit Shared Observation Confirmation Dialog (per Turn-Rules) */}
 			<Dialog
 				open={Boolean(confirmRoom)}
 				onOpenChange={(next) => {
 					if (!next) {
-						setConfirmRoomId(null);
+						setConfirmRoom(null);
 						setConsentChecked(false);
 					}
 				}}
@@ -1406,7 +1239,7 @@ export default function PeerMockInterviewsScreen() {
 								</DialogTitle>
 								<DialogDescription>
 									Confirm the room details before taking seat{" "}
-									{confirmRoom.members.length + 1} of {confirmRoom.capacity}. A
+									{confirmRoom.memberCount + 1} of {confirmRoom.capacity}. A
 									seat does not mark you ready until you confirm in the lobby.
 								</DialogDescription>
 							</DialogHeader>
@@ -1415,25 +1248,14 @@ export default function PeerMockInterviewsScreen() {
 								<div className="flex justify-between gap-2">
 									<span className="text-muted-foreground">Topic</span>
 									<span className="font-medium text-foreground">
-										{confirmRoom.topic}
+										{confirmRoom.topicName}
 									</span>
 								</div>
 								<div className="flex justify-between gap-2">
 									<span className="text-muted-foreground">Time</span>
 									<span className="font-medium text-foreground">
-										{confirmRoom.timeLabel} (Dhaka time)
-									</span>
-								</div>
-								<div className="flex justify-between gap-2">
-									<span className="text-muted-foreground">
-										Expected duration
-									</span>
-									<span className="font-medium text-foreground">
-										Up to{" "}
-										{confirmRoom.capacity *
-											Math.round(confirmRoom.turnDurationSeconds / 60)}{" "}
-										min · {Math.round(confirmRoom.turnDurationSeconds / 60)} min
-										per turn
+										{formatDhakaDateTimeLabel(confirmRoom.scheduledStartAt)}{" "}
+										Dhaka time
 									</span>
 								</div>
 								<div className="flex justify-between gap-2">
@@ -1476,22 +1298,33 @@ export default function PeerMockInterviewsScreen() {
 									type="button"
 									variant="outline"
 									onClick={() => {
-										const topicId = confirmRoom.topicId;
-										setConfirmRoomId(null);
+										setConfirmRoom(null);
 										setConsentChecked(false);
 										setPrivateDialogOpen(true);
-										void topicId;
 									}}
 								>
 									Decline · Use private practice
 								</Button>
 								<Button
 									type="button"
-									disabled={!consentChecked}
+									disabled={!consentChecked || joinRoomMutation.isPending}
 									onClick={handleConfirmJoinRoom}
 								>
-									Confirm &amp; enter room
-									<ArrowRightIcon data-icon="inline-end" />
+									{joinRoomMutation.isPending ? (
+										<>
+											<Loader2Icon
+												className="size-4 animate-spin"
+												data-icon="inline-start"
+												aria-hidden="true"
+											/>
+											Joining…
+										</>
+									) : (
+										<>
+											Confirm &amp; enter room
+											<ArrowRightIcon data-icon="inline-end" />
+										</>
+									)}
 								</Button>
 							</DialogFooter>
 						</>
@@ -1502,15 +1335,80 @@ export default function PeerMockInterviewsScreen() {
 			<PeerInterviewHistorySheet
 				open={historyOpen}
 				onOpenChange={setHistoryOpen}
-				items={state.peerHistory}
-				onDisputeScorecard={handleDisputePeerScorecard}
+				enrollmentId={enrollmentId}
+				currentUserId={currentUserId}
+				topicNameById={topicNameById}
 			/>
 
 			<PrivatePracticeDialog
 				open={privateDialogOpen}
 				onOpenChange={setPrivateDialogOpen}
-				onStartPrivateSession={handleStartPrivateSession}
+				enrollmentId={enrollmentId}
+				topics={privateTopics}
+				batchLabel={batchName}
+				onEnterMatchedRoom={(roomId) => enterRoomAndNavigate(roomId)}
 			/>
+		</div>
+	);
+}
+
+function LobbyCountdownFooter({
+	countdownSeconds,
+	isMyReady,
+	isUpdating,
+	onToggleReady,
+}: {
+	countdownSeconds: number;
+	isMyReady: boolean;
+	isUpdating: boolean;
+	onToggleReady: () => void;
+}) {
+	return (
+		<div className="flex flex-wrap items-center justify-between gap-4 border-t bg-secondary/65 px-5 py-4 sm:px-6">
+			<div className="flex items-start gap-3">
+				<ClockIcon
+					className="mt-0.5 size-5 shrink-0 text-primary"
+					aria-hidden="true"
+				/>
+				<div>
+					<p className="text-base font-bold text-primary tabular-nums">
+						Starts in {formatClockMmSs(countdownSeconds)}
+					</p>
+					<p className="text-xs text-muted-foreground">
+						If someone is absent, we&apos;ll update the turns before you join.
+					</p>
+				</div>
+			</div>
+
+			<div className="flex flex-wrap items-center gap-3">
+				{isMyReady ? (
+					<>
+						<span className="inline-flex items-center gap-1.5 text-sm font-medium text-foreground">
+							<CheckIcon className="size-4 text-success" aria-hidden="true" />
+							You&apos;re ready
+						</span>
+						<Button
+							type="button"
+							variant="outline"
+							size="lg"
+							disabled={isUpdating}
+							onClick={onToggleReady}
+							className="bg-background"
+						>
+							Undo ready
+						</Button>
+					</>
+				) : (
+					<Button
+						type="button"
+						size="lg"
+						disabled={isUpdating}
+						onClick={onToggleReady}
+					>
+						Mark ready
+					</Button>
+				)}
+			</div>
 		</div>
 	);
 }

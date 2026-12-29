@@ -28,6 +28,47 @@ export type SkillFreshnessStatus =
 	| "decayed"
 	| "suspended";
 
+export type EffectiveFreshnessStatus = SkillFreshnessStatus | null;
+
+export type SkillTopicActionType = "review" | "practice" | "explore";
+
+export type RecommendedNextReasonSource =
+	| "targeted_review"
+	| "freshness_decay"
+	| "weak_skill"
+	| "diagnostic_priority"
+	| "next_unassessed"
+	| "reinforcement";
+
+export interface SkillProgressSummaryCounts {
+	totalSkillsCount: number;
+	assessedSkillsCount: number;
+	needsImprovementCount: number;
+	developingCount: number;
+	proficientCount: number;
+	masteredCount: number;
+	notAssessedCount: number;
+	dueReviewsCount: number;
+	decayedSkillsCount: number;
+}
+
+export interface SkillProgressRecommendedNext {
+	id: string;
+	skillNodeId: string;
+	skillName: string;
+	topicNodeId: string;
+	topicName: string;
+	title: string;
+	reason: string;
+	reasonSource: RecommendedNextReasonSource;
+	estimatedMinutes: number;
+	ctaLabel: "Start review" | "Start practice" | "Explore topic";
+	actionType: SkillTopicActionType;
+	missionId: string | null;
+	reviewItemId: string | null;
+	requiresGeneration: boolean;
+}
+
 export type MentorAssessmentLevel = "developing" | "proficient" | "job_ready";
 
 /** Aligned with backend `ledgerEventTypeEnum`. */
@@ -151,6 +192,16 @@ export interface SkillMapChapterSummary {
 	conceptCount: number;
 	completedMissions: number;
 	totalMissions: number;
+	status: SkillProficiencyStatus;
+	masteryPercent: number | null;
+	lastPracticedAt: string | null;
+	actionType: SkillTopicActionType;
+	missionId: string | null;
+	reviewItemId: string | null;
+	estimatedMinutes: number;
+	dueReviewsCount: number;
+	weakConceptNames: string[];
+	requiresGeneration: boolean;
 }
 
 /** Enriched live Skill Map node aligned with backend `SkillMapNodeEnrichedView`. */
@@ -162,10 +213,12 @@ export interface SkillProgress {
 	isMustHave: boolean;
 	status: SkillProficiencyStatus;
 	masteryScore: number;
+	masteryPercent: number | null;
 	baseMastery: number;
 	bestScore: number;
 	freshnessFactor: number;
 	freshnessStatus: SkillFreshnessStatus;
+	effectiveFreshnessStatus: EffectiveFreshnessStatus;
 	decayDays: number;
 	decaySuspended: boolean;
 	lastPracticedAt: string | null;
@@ -200,6 +253,8 @@ export interface SkillMapResponse {
 	requiredCheckpointsPassed: number;
 	requiredCheckpointsTotal: number;
 	decaySuspendedByPassExpiry: boolean;
+	summary: SkillProgressSummaryCounts;
+	recommendedNext: SkillProgressRecommendedNext | null;
 	skills: SkillProgress[];
 	strengths: Array<{
 		skillNodeId: string;
@@ -235,7 +290,7 @@ export interface EligibilityGateSummary {
 		checkpointsMet: boolean;
 		hasActivePaidPass: boolean;
 		missingRequirements: string[];
-		moduleAvailableInCurrentPhase: false;
+		moduleAvailableInCurrentPhase: boolean;
 		moduleAvailabilityNote: string;
 	};
 	readinessPassportGate: {
@@ -324,7 +379,7 @@ export interface ReadinessSummary {
 		peerPoints: number;
 		maxPeerPoints: number;
 		totalCompletedPeerInterviewsCount: number;
-		availableInCurrentPhase: false;
+		availableInCurrentPhase: boolean;
 	};
 	mentor: {
 		status: "pending" | "final";
@@ -335,7 +390,7 @@ export interface ReadinessSummary {
 		qualifyingInterviewsCount: number;
 		requiredInterviewsCount: number;
 		validUntil: string | null;
-		availableInCurrentPhase: false;
+		availableInCurrentPhase: boolean;
 	};
 	gates: EligibilityGateSummary;
 	dailyHistory: DailyScoreSnapshot[];
@@ -441,6 +496,27 @@ export interface ScoreLedgerListResponse {
 /* Backend Wire DTOs & Mappers                                                */
 /* -------------------------------------------------------------------------- */
 
+export interface BackendSkillMapChapter {
+	chapterNodeId: string;
+	name: string;
+	slug: string;
+	isCheckpointRequired: boolean;
+	checkpointPassed: boolean;
+	conceptCount: number;
+	completedMissions: number;
+	totalMissions: number;
+	status?: SkillProficiencyStatus;
+	masteryPercent?: number | null;
+	lastPracticedAt?: string | null;
+	actionType?: SkillTopicActionType;
+	missionId?: string | null;
+	reviewItemId?: string | null;
+	estimatedMinutes?: number;
+	dueReviewsCount?: number;
+	weakConceptNames?: string[];
+	requiresGeneration?: boolean;
+}
+
 export interface BackendEnrichedSkillMapResponse {
 	accessState: CareerQuestAccessState;
 	careerTrack: {
@@ -469,6 +545,8 @@ export interface BackendEnrichedSkillMapResponse {
 		currentStreak: number;
 		longestStreak: number;
 	};
+	summary?: SkillProgressSummaryCounts;
+	recommendedNext?: SkillProgressRecommendedNext | null;
 	skills: Array<{
 		skillNodeId: string;
 		name: string;
@@ -477,10 +555,12 @@ export interface BackendEnrichedSkillMapResponse {
 		isMustHave: boolean;
 		status: SkillProficiencyStatus;
 		masteryScore: number;
+		masteryPercent?: number | null;
 		baseMastery: number;
 		bestScore: number;
 		freshnessFactor: number;
 		freshnessStatus: SkillFreshnessStatus;
+		effectiveFreshnessStatus?: EffectiveFreshnessStatus;
 		decayDays: number;
 		lastPracticedAt: string | null;
 		assessmentsCount: number;
@@ -493,7 +573,7 @@ export interface BackendEnrichedSkillMapResponse {
 		unassessedConcepts: SkillMapUnassessedConcept[];
 		recommendedMission: MissionCatalogItem | null;
 		dueReviewsCount: number;
-		chapters: SkillMapChapterSummary[];
+		chapters: BackendSkillMapChapter[];
 	}>;
 	strengths: Array<{
 		skillNodeId: string;
@@ -702,39 +782,98 @@ export function mapBackendEnrichedSkillMap(
 	raw: BackendEnrichedSkillMapResponse,
 	enrollmentId: string,
 ): SkillMapResponse {
-	const skills: SkillProgress[] = (raw.skills ?? []).map((skill) => ({
-		skillNodeId: skill.skillNodeId,
-		name: skill.name,
-		slug: skill.slug,
-		weight: skill.weight,
-		isMustHave: skill.isMustHave,
-		status: skill.status,
-		masteryScore: skill.masteryScore,
-		baseMastery: skill.baseMastery,
-		bestScore: skill.bestScore,
-		freshnessFactor: skill.freshnessFactor,
-		freshnessStatus: skill.freshnessStatus,
-		decayDays: skill.decayDays,
-		decaySuspended: skill.freshnessStatus === "suspended",
-		lastPracticedAt: skill.lastPracticedAt,
-		assessmentsCount: skill.assessmentsCount,
-		checkpointPassed: skill.checkpointPassed,
-		requiredCheckpointTopicsCount: skill.requiredCheckpointTopicsCount,
-		passedCheckpointTopicsCount: skill.passedCheckpointTopicsCount,
-		completedMissionsCount: skill.completedMissions,
-		totalMissionsCount: skill.totalMissions,
-		dueReviewsCount: skill.dueReviewsCount,
-		weakConcepts: Array.isArray(skill.weakConcepts) ? skill.weakConcepts : [],
-		unassessedConcepts: Array.isArray(skill.unassessedConcepts)
-			? skill.unassessedConcepts
-			: [],
-		recommendedMission: skill.recommendedMission ?? null,
-		chapters: Array.isArray(skill.chapters) ? skill.chapters : [],
-	}));
+	const skills: SkillProgress[] = (raw.skills ?? []).map((skill) => {
+		const isAssessed = skill.status !== "not_assessed";
+		const chapters: SkillMapChapterSummary[] = Array.isArray(skill.chapters)
+			? skill.chapters.map((chapter) => ({
+					chapterNodeId: chapter.chapterNodeId,
+					name: chapter.name,
+					slug: chapter.slug,
+					isCheckpointRequired: chapter.isCheckpointRequired,
+					checkpointPassed: chapter.checkpointPassed,
+					conceptCount: chapter.conceptCount,
+					completedMissions: chapter.completedMissions,
+					totalMissions: chapter.totalMissions,
+					status: chapter.status ?? "not_assessed",
+					masteryPercent:
+						chapter.masteryPercent !== undefined
+							? chapter.masteryPercent
+							: null,
+					lastPracticedAt: chapter.lastPracticedAt ?? null,
+					actionType: chapter.actionType ?? "explore",
+					missionId: chapter.missionId ?? null,
+					reviewItemId: chapter.reviewItemId ?? null,
+					estimatedMinutes: chapter.estimatedMinutes ?? 15,
+					dueReviewsCount: chapter.dueReviewsCount ?? 0,
+					weakConceptNames: Array.isArray(chapter.weakConceptNames)
+						? chapter.weakConceptNames
+						: [],
+					requiresGeneration:
+						chapter.requiresGeneration ?? chapter.missionId == null,
+				}))
+			: [];
+
+		return {
+			skillNodeId: skill.skillNodeId,
+			name: skill.name,
+			slug: skill.slug,
+			weight: skill.weight,
+			isMustHave: skill.isMustHave,
+			status: skill.status,
+			masteryScore: skill.masteryScore,
+			masteryPercent:
+				skill.masteryPercent !== undefined
+					? skill.masteryPercent
+					: isAssessed
+						? Math.round(skill.masteryScore)
+						: null,
+			baseMastery: skill.baseMastery,
+			bestScore: skill.bestScore,
+			freshnessFactor: skill.freshnessFactor,
+			freshnessStatus: skill.freshnessStatus,
+			effectiveFreshnessStatus:
+				skill.effectiveFreshnessStatus !== undefined
+					? skill.effectiveFreshnessStatus
+					: isAssessed
+						? skill.freshnessStatus
+						: null,
+			decayDays: skill.decayDays,
+			decaySuspended: skill.freshnessStatus === "suspended",
+			lastPracticedAt: skill.lastPracticedAt,
+			assessmentsCount: skill.assessmentsCount,
+			checkpointPassed: skill.checkpointPassed,
+			requiredCheckpointTopicsCount: skill.requiredCheckpointTopicsCount,
+			passedCheckpointTopicsCount: skill.passedCheckpointTopicsCount,
+			completedMissionsCount: skill.completedMissions,
+			totalMissionsCount: skill.totalMissions,
+			dueReviewsCount: skill.dueReviewsCount,
+			weakConcepts: Array.isArray(skill.weakConcepts) ? skill.weakConcepts : [],
+			unassessedConcepts: Array.isArray(skill.unassessedConcepts)
+				? skill.unassessedConcepts
+				: [],
+			recommendedMission: skill.recommendedMission ?? null,
+			chapters,
+		};
+	});
 
 	const assessedSkillsCount = skills.filter(
 		(s) => s.status !== "not_assessed",
 	).length;
+	const summary: SkillProgressSummaryCounts = raw.summary ?? {
+		totalSkillsCount: skills.length,
+		assessedSkillsCount,
+		needsImprovementCount: skills.filter(
+			(s) => s.status === "needs_improvement",
+		).length,
+		developingCount: skills.filter((s) => s.status === "developing").length,
+		proficientCount: skills.filter((s) => s.status === "proficient").length,
+		masteredCount: skills.filter((s) => s.status === "mastered").length,
+		notAssessedCount: skills.filter((s) => s.status === "not_assessed").length,
+		dueReviewsCount: skills.reduce((sum, s) => sum + s.dueReviewsCount, 0),
+		decayedSkillsCount: skills.filter(
+			(s) => s.status !== "not_assessed" && s.freshnessStatus === "decayed",
+		).length,
+	};
 
 	return {
 		enrollmentId,
@@ -744,11 +883,13 @@ export function mapBackendEnrichedSkillMap(
 		packId: raw.careerTrack.activePackId,
 		packVersion: raw.careerTrack.activePackVersion,
 		overallMastery: raw.overview.overallMastery,
-		assessedSkillsCount,
-		totalSkillsCount: skills.length,
+		assessedSkillsCount: summary.assessedSkillsCount,
+		totalSkillsCount: summary.totalSkillsCount,
 		requiredCheckpointsPassed: raw.overview.requiredCheckpointsPassed,
 		requiredCheckpointsTotal: raw.overview.requiredCheckpointsTotal,
 		decaySuspendedByPassExpiry: raw.accessState.isPassExpired,
+		summary,
+		recommendedNext: raw.recommendedNext ?? null,
 		skills,
 		strengths: Array.isArray(raw.strengths) ? raw.strengths : [],
 		weaknesses: Array.isArray(raw.weaknesses) ? raw.weaknesses : [],
@@ -832,11 +973,11 @@ export function mapBackendReadinessResponse(
 		consistency: raw.consistency,
 		peer: {
 			...raw.peer,
-			availableInCurrentPhase: false,
+			availableInCurrentPhase: true,
 		},
 		mentor: {
 			...raw.mentor,
-			availableInCurrentPhase: false,
+			availableInCurrentPhase: true,
 		},
 		gates: {
 			mockInterviewUnlocked: raw.gates.mockInterviewUnlocked,
@@ -844,9 +985,10 @@ export function mapBackendReadinessResponse(
 			verifiedJobsEverUnlocked: raw.gates.verifiedJobsEverUnlocked,
 			mockInterviewGate: {
 				...raw.gates.mockInterviewGate,
-				moduleAvailableInCurrentPhase: false,
-				moduleAvailabilityNote:
-					"Professional Mock Interviews launch in an upcoming Pathvani phase. Your live eligibility status is tracked automatically.",
+				moduleAvailableInCurrentPhase: true,
+				moduleAvailabilityNote: raw.gates.mockInterviewGate.unlocked
+					? "Professional Mock Interviews are unlocked. Book your weekly 10-minute session under Interviews."
+					: "Complete the requirements above to unlock weekly 10-minute Professional Mock Interviews.",
 			},
 			readinessPassportGate: raw.gates.readinessPassportGate,
 			verifiedJobsGate: raw.gates.verifiedJobsGate,

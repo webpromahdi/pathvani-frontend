@@ -229,7 +229,7 @@ export default function ReadinessView() {
 										? "Weighted at 0 points under the active Pre-Peer configuration (60 / 0 / 40)."
 										: peer.totalCompletedPeerInterviewsCount > 0
 											? `${peer.totalCompletedPeerInterviewsCount} verified peer scorecard(s) · Composite ${peer.compositeScore.toFixed(1)}/100`
-											: "Peer Mock Interviews launch in an upcoming phase."}
+											: "No verified peer scorecards yet. Join a Peer Mock Interview to build peer evidence."}
 								</p>
 							</div>
 							<dd className="font-mono font-medium text-foreground">
@@ -389,15 +389,22 @@ export default function ReadinessView() {
 					</li>
 				</ul>
 
-				{/* Clearly distinguish eligibility status from Phase 04 module availability */}
+				{/* Eligibility status + direct navigation to Professional Mock Interviews or Checkpoints */}
 				<div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
 					<p className="text-xs/relaxed text-muted-foreground">
 						<strong className="font-medium text-foreground">
-							Module availability:
+							Interview availability:
 						</strong>{" "}
 						{mockGate.moduleAvailabilityNote}
 					</p>
-					{!mockGate.checkpointsMet ? (
+					{mockGate.unlocked ? (
+						<Button asChild size="sm" className="w-fit shrink-0">
+							<AppLink href={LEARNER_ROUTES.proInterviews}>
+								Book Professional Mock Interview
+								<ArrowRightIcon data-icon="inline-end" />
+							</AppLink>
+						</Button>
+					) : !mockGate.checkpointsMet ? (
 						<Button
 							asChild
 							variant="outline"

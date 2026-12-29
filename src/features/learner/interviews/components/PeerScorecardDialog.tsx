@@ -3,6 +3,10 @@
 import { LockIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import type {
+	PeerScorecardDraftPayload,
+	ScoringLevel,
+} from "@/api/contracts/learner/interview";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -22,7 +26,6 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import type { PeerScorecardDraft, ScoringLevel } from "../data/types";
 
 const SCORING_OPTIONS: Array<{ value: ScoringLevel; label: string }> = [
 	{ value: "developing", label: "Developing" },
@@ -34,59 +37,84 @@ const SCORING_OPTIONS: Array<{ value: ScoringLevel; label: string }> = [
 interface PeerScorecardDialogProps {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
+	turnId: string;
 	candidateName: string;
 	topic: string;
-	draft: PeerScorecardDraft;
-	onSaveDraft: (draft: PeerScorecardDraft) => void;
-	onSubmit: (draft: PeerScorecardDraft) => void;
+	draft: PeerScorecardDraftPayload;
+	onSaveDraft: (turnId: string, payload: PeerScorecardDraftPayload) => void;
+	onSubmit: (
+		turnId: string,
+		payload: PeerScorecardDraftPayload,
+	) => Promise<void> | void;
 	alreadySubmitted?: boolean;
+	isSubmitting?: boolean;
 }
 
 /**
  * Private four-level interviewer scorecard offered after a completed interviewer turn.
- * Draft is saved automatically if closed or if the next turn starts so it never blocks the room.
+ * Draft is saved automatically to the backend if closed or if the next turn starts so
+ * it never blocks the live room.
  */
 export default function PeerScorecardDialog({
 	open,
 	onOpenChange,
+	turnId,
 	candidateName,
 	topic,
 	draft,
 	onSaveDraft,
 	onSubmit,
 	alreadySubmitted = false,
+	isSubmitting = false,
 }: PeerScorecardDialogProps) {
-	const [form, setForm] = useState<PeerScorecardDraft>(draft);
-	const [isSubmitting, setIsSubmitting] = useState(false);
+	const [form, setForm] = useState<PeerScorecardDraftPayload>(draft);
+	const [conceptsText, setConceptsText] = useState(
+		draft.recommendedConcepts.join(", "),
+	);
 
 	useEffect(() => {
 		setForm(draft);
+		setConceptsText(draft.recommendedConcepts.join(", "));
 	}, [draft]);
 
-	const updateField = <K extends keyof PeerScorecardDraft>(
+	const buildPayload = (
+		nextForm: PeerScorecardDraftPayload,
+		nextConceptsText: string,
+	): PeerScorecardDraftPayload => ({
+		...nextForm,
+		recommendedConcepts: nextConceptsText
+			.split(",")
+			.map((s) => s.trim())
+			.filter(Boolean)
+			.slice(0, 12),
+	});
+
+	const updateField = <K extends keyof PeerScorecardDraftPayload>(
 		key: K,
-		value: PeerScorecardDraft[K],
+		value: PeerScorecardDraftPayload[K],
 	) => {
 		const next = { ...form, [key]: value };
 		setForm(next);
-		onSaveDraft(next);
+		onSaveDraft(turnId, buildPayload(next, conceptsText));
 	};
 
-	const handleSubmit = (e: React.FormEvent) => {
+	const handleConceptsChange = (nextText: string) => {
+		setConceptsText(nextText);
+		onSaveDraft(turnId, buildPayload(form, nextText));
+	};
+
+	const handleSubmit = async (e: React.FormEvent) => {
 		e.preventDefault();
 		if (isSubmitting || alreadySubmitted) return;
-		if (form.strength.trim().length < 5) {
+		if (form.strength.trim().length < 2) {
 			toast.error("Please add at least one specific strength.");
 			return;
 		}
-		if (form.improvement.trim().length < 5) {
+		if (form.improvement.trim().length < 2) {
 			toast.error("Please add at least one constructive improvement point.");
 			return;
 		}
-		setIsSubmitting(true);
-		onSubmit(form);
-		setIsSubmitting(false);
-		onOpenChange(false);
+		await onSubmit(turnId, buildPayload(form, conceptsText));
 	};
 
 	return (
@@ -107,7 +135,9 @@ export default function PeerScorecardDialog({
 				</DialogHeader>
 
 				<form
-					onSubmit={handleSubmit}
+					onSubmit={(e) => {
+						void handleSubmit(e);
+					}}
 					className="flex flex-col gap-4"
 					noValidate
 				>
@@ -125,7 +155,7 @@ export default function PeerScorecardDialog({
 								<Select
 									value={form[key]}
 									onValueChange={(val) => updateField(key, val as ScoringLevel)}
-									disabled={alreadySubmitted}
+									disabled={alreadySubmitted || isSubmitting}
 								>
 									<SelectTrigger id={`sc-${key}`}>
 										<SelectValue />
@@ -149,7 +179,7 @@ export default function PeerScorecardDialog({
 							onValueChange={(val) =>
 								updateField("overallLevel", val as ScoringLevel)
 							}
-							disabled={alreadySubmitted}
+							disabled={alreadySubmitted || isSubmitting}
 						>
 							<SelectTrigger id="sc-overall">
 								<SelectValue />
@@ -170,8 +200,8 @@ export default function PeerScorecardDialog({
 							id="sc-strength"
 							value={form.strength}
 							onChange={(e) => updateField("strength", e.target.value)}
-							placeholder="e.g., Connected false-positive cost clearly to spam filtering"
-							disabled={alreadySubmitted}
+							placeholder="e.g., Connected false-positive cost clearly to user impact"
+							disabled={alreadySubmitted || isSubmitting}
 						/>
 					</div>
 
@@ -182,7 +212,7 @@ export default function PeerScorecardDialog({
 							value={form.improvement}
 							onChange={(e) => updateField("improvement", e.target.value)}
 							placeholder="e.g., Mention how threshold tuning impacts recall alongside precision"
-							disabled={alreadySubmitted}
+							disabled={alreadySubmitted || isSubmitting}
 						/>
 					</div>
 
@@ -194,7 +224,7 @@ export default function PeerScorecardDialog({
 							onChange={(e) => updateField("note", e.target.value)}
 							placeholder="Brief, constructive note for the candidate..."
 							rows={3}
-							disabled={alreadySubmitted}
+							disabled={alreadySubmitted || isSubmitting}
 						/>
 					</div>
 
@@ -204,12 +234,10 @@ export default function PeerScorecardDialog({
 						</Label>
 						<Input
 							id="sc-concepts"
-							value={form.recommendedConceptsText}
-							onChange={(e) =>
-								updateField("recommendedConceptsText", e.target.value)
-							}
+							value={conceptsText}
+							onChange={(e) => handleConceptsChange(e.target.value)}
 							placeholder="Precision-Recall curve, Probability calibration"
-							disabled={alreadySubmitted}
+							disabled={alreadySubmitted || isSubmitting}
 						/>
 					</div>
 
@@ -219,10 +247,14 @@ export default function PeerScorecardDialog({
 							variant="outline"
 							onClick={() => onOpenChange(false)}
 						>
-							Save draft & close
+							Save draft &amp; close
 						</Button>
 						<Button type="submit" disabled={isSubmitting || alreadySubmitted}>
-							{alreadySubmitted ? "Submitted (read-only)" : "Submit scorecard"}
+							{alreadySubmitted
+								? "Submitted (read-only)"
+								: isSubmitting
+									? "Submitting…"
+									: "Submit scorecard"}
 						</Button>
 					</DialogFooter>
 				</form>

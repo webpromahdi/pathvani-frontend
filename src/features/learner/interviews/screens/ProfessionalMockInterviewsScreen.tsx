@@ -8,14 +8,20 @@ import {
 	CheckCircle2Icon,
 	CircleIcon,
 	ClockIcon,
-	FlaskConicalIcon,
+	Loader2Icon,
 	LockIcon,
 	ShieldCheckIcon,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
+import type {
+	AvailableMentorView,
+	BackendMockInterview,
+} from "@/api/contracts/learner/interview";
+import { getErrorMessage } from "@/api/errors";
 import AppLink from "@/components/shared/AppLink";
+import { ErrorState, LoadingState } from "@/components/shared/QueryState";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -26,263 +32,238 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuLabel,
-	DropdownMenuSeparator,
-	DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { Progress } from "@/components/ui/progress";
-import { env } from "@/config/env";
 import { LEARNER_ROUTES } from "@/config/routes";
+import {
+	useReadinessSummary,
+	useSkillMap,
+} from "@/features/learner/scoring/hooks/use-scoring";
+import { useLearnerJourney } from "@/features/learner/shared/hooks/use-learner-queries";
 import { cn } from "@/lib/utils";
 import { ProfessionalInterviewHistorySheet } from "../components/InterviewHistorySheet";
 import ParticipantAvatar from "../components/ParticipantAvatar";
-import { CURRENT_LEARNER_ID } from "../data/participants";
 import {
-	getMentorById,
-	PRO_ELIGIBILITY_PRESETS,
-	PRO_REFERENCE_DHAKA_DATE,
-	PROFESSIONAL_MENTORS,
-	type ProScenarioKey,
-	SAMPLE_BOOKED_SESSION,
-} from "../data/professional-fixtures";
-import type {
-	ActiveLiveSession,
-	ProfessionalBooking,
-	ProfessionalMentor,
-} from "../data/types";
+	useBookProfessionalInterview,
+	useCancelProfessionalBooking,
+	useJoinProfessionalInterview,
+	useProfessionalOverview,
+} from "../hooks/use-interviews";
 import {
 	evaluateProfessionalEligibility,
-	evaluateWeeklyMentorAllowance,
+	formatDhakaDateTimeLabel,
+	formatDhakaWeekRangeLabel,
+	formatNextMondayLabel,
 } from "../lib/eligibility";
-import { useInterviewPrototypeStore } from "../lib/interview-store";
+import { setRoomEntryHandoff } from "../lib/livekit-handoff";
 
 /**
- * Professional Mock Interviews experience covering:
- * - 03: Locked (3-step readiness gate) & Permission-Lost state
- * - 04: Eligible Available Mentors, Slot Booking Dialog, Booked State,
- *       Completed This Week (Dhaka Monday weekly boundary), and Interview History Sheet.
+ * Live Backend-Integrated Professional Mock Interviews experience covering:
+ * - 03: Locked (3-step readiness gate evaluated strictly on unrounded Pre-Mentor Score) & Permission-Lost state
+ * - 04: Eligible Available Calibrated Mentors, Slot Booking Dialog, Booked State,
+ *       Completed This Week (Dhaka Monday boundary), and Interview History Sheet.
  */
 export default function ProfessionalMockInterviewsScreen() {
 	const router = useRouter();
-	const { state, hydrated, updateState } = useInterviewPrototypeStore();
+	const journey = useLearnerJourney();
+	const enrollment = journey.data?.enrollment ?? null;
+	const enrollmentId = enrollment?.id ?? journey.data?.enrollmentId ?? null;
+	const hasEnrollment = Boolean(enrollmentId);
+
+	const overviewQuery = useProfessionalOverview(enrollmentId, hasEnrollment);
+	const readinessQuery = useReadinessSummary(enrollmentId, 5, hasEnrollment);
+	const skillMapQuery = useSkillMap(enrollmentId, {}, hasEnrollment);
+
+	const bookMutation = useBookProfessionalInterview();
+	const cancelMutation = useCancelProfessionalBooking();
+	const joinMutation = useJoinProfessionalInterview();
 
 	const [historyOpen, setHistoryOpen] = useState(false);
-	const [bookingMentor, setBookingMentor] = useState<ProfessionalMentor | null>(
-		null,
-	);
+	const [bookingMentor, setBookingMentor] =
+		useState<AvailableMentorView | null>(null);
 	const [selectedSlotId, setSelectedSlotId] = useState<string>("");
 
-	const eligibility = useMemo(
-		() => evaluateProfessionalEligibility(state.proEligibility),
-		[state.proEligibility],
-	);
+	const overview = overviewQuery.data ?? null;
 
-	const weeklyAllowance = useMemo(
-		() =>
-			evaluateWeeklyMentorAllowance(
-				state.proBookings,
-				state.proReferenceDhakaDate,
-			),
-		[state.proBookings, state.proReferenceDhakaDate],
-	);
+	const mentorByUserId = useMemo(() => {
+		const map: Record<string, AvailableMentorView> = {};
+		for (const mentor of overview?.availableMentors ?? []) {
+			map[mentor.userId] = mentor;
+		}
+		return map;
+	}, [overview?.availableMentors]);
 
-	const activeBookedMentor = useMemo(() => {
-		if (!weeklyAllowance.activeBookingThisWeek) return null;
+	const topicNameById = useMemo(() => {
+		const map: Record<string, string> = {};
+		for (const skill of skillMapQuery.data?.skills ?? []) {
+			for (const ch of skill.chapters) {
+				map[ch.chapterNodeId] = ch.name;
+			}
+		}
+		return map;
+	}, [skillMapQuery.data]);
+
+	if (journey.isPending || (hasEnrollment && overviewQuery.isPending)) {
+		return <LoadingState label="Loading Professional Mock Interviews" />;
+	}
+
+	if (journey.isError) {
+		return <ErrorState onRetry={() => journey.refetch()} />;
+	}
+
+	if (!enrollment || !enrollmentId) {
 		return (
-			getMentorById(weeklyAllowance.activeBookingThisWeek.mentorId) ?? null
+			<div className="flex max-w-xl flex-col gap-5 py-4">
+				<h1 className="text-page font-bold tracking-tight text-foreground">
+					Professional Mock Interviews
+				</h1>
+				<p className="text-sm text-muted-foreground">
+					Select a Career Track and complete your preparation milestones to
+					unlock 1-on-1 interviews with verified industry mentors.
+				</p>
+				<Button asChild size="xl" className="w-fit">
+					<AppLink href={LEARNER_ROUTES.onboardingTrack}>
+						Select Career Track
+						<ArrowRightIcon data-icon="inline-end" />
+					</AppLink>
+				</Button>
+			</div>
 		);
-	}, [weeklyAllowance.activeBookingThisWeek]);
+	}
 
-	const completedMentorThisWeek = useMemo(() => {
-		if (!weeklyAllowance.completedBookingThisWeek) return null;
+	if (overviewQuery.isError) {
 		return (
-			getMentorById(weeklyAllowance.completedBookingThisWeek.mentorId) ?? null
+			<ErrorState
+				description={getErrorMessage(overviewQuery.error)}
+				onRetry={() => overviewQuery.refetch()}
+			/>
 		);
-	}, [weeklyAllowance.completedBookingThisWeek]);
+	}
 
-	const openBookingDialog = (mentor: ProfessionalMentor) => {
+	if (!overview) return null;
+
+	const preMentorMax = readinessQuery.data?.scores.preMentorMaxPoints ?? 60;
+	const checkpointsPassed =
+		readinessQuery.data?.mastery.requiredCheckpointsPassed ??
+		overview.eligibility.checkpointsPassed;
+	const checkpointsRequired =
+		readinessQuery.data?.mastery.requiredCheckpointsTotal ??
+		overview.eligibility.checkpointsRequired;
+
+	const eligibility = evaluateProfessionalEligibility({
+		preMentorScoreUnrounded: overview.eligibility.preMentorScoreUnrounded,
+		preMentorMax,
+		unlockThreshold: overview.eligibility.unlockThreshold,
+		checkpointsPassed,
+		checkpointsRequired,
+		passActive: overview.eligibility.passActive,
+		permissionLost: overview.eligibility.permissionLost,
+		backendUnlocked: overview.eligibility.unlocked,
+	});
+
+	const { weeklyAllowance, availableMentors } = overview;
+	const weekRangeLabel = formatDhakaWeekRangeLabel(
+		weeklyAllowance.currentWeekStart,
+		weeklyAllowance.currentWeekEnd,
+	);
+	const nextMondayLabel = formatNextMondayLabel(weeklyAllowance.nextMondayDate);
+	const activeBookedMentor = weeklyAllowance.activeBookingThisWeek
+		? (mentorByUserId[
+				weeklyAllowance.activeBookingThisWeek.interviewerUserId
+			] ?? null)
+		: null;
+	const completedMentorThisWeek = weeklyAllowance.completedBookingThisWeek
+		? (mentorByUserId[
+				weeklyAllowance.completedBookingThisWeek.interviewerUserId
+			] ?? null)
+		: null;
+	const passQuotaExhausted =
+		weeklyAllowance.completedInPassCount >=
+		weeklyAllowance.maxProInterviewsTotal;
+
+	const passLabel = overview.eligibility.passActive
+		? "Active"
+		: enrollment.status === "expired"
+			? "Expired"
+			: "Not active";
+
+	const openBookingDialog = (mentor: AvailableMentorView) => {
 		if (!eligibility.isUnlocked) return;
 		if (!weeklyAllowance.canBookThisWeek) {
 			toast.error(
-				`Weekly limit reached. Next booking opens ${weeklyAllowance.nextMondayLabel}.`,
+				passQuotaExhausted
+					? `You have used all ${weeklyAllowance.maxProInterviewsTotal} professional interviews in this 3-Month Pass.`
+					: `Weekly limit reached. Next booking opens ${nextMondayLabel}.`,
 			);
 			return;
 		}
+		if (mentor.openSlots.length === 0) {
+			toast.info("This mentor has no open slots remaining this week.");
+			return;
+		}
 		setBookingMentor(mentor);
-		setSelectedSlotId(mentor.slots[0]?.id ?? "");
+		setSelectedSlotId(mentor.openSlots[0]?.id ?? "");
 	};
 
 	const handleConfirmBooking = () => {
-		if (!bookingMentor || !selectedSlotId) return;
-		const slot = bookingMentor.slots.find((s) => s.id === selectedSlotId);
-		if (!slot) return;
-
-		const newBooking: ProfessionalBooking = {
-			id: `pro-booking-${weeklyAllowance.currentWeekStart}-${bookingMentor.id}`,
-			mentorId: bookingMentor.id,
-			slotId: slot.id,
-			weekStartDate: weeklyAllowance.currentWeekStart,
-			dhakaDate: slot.dhakaDate,
-			timeLabel: slot.fullLabel,
-			focusCriteria: bookingMentor.focusCriteria,
-			status: "booked",
-		};
-
-		updateState((prev) => ({
-			...prev,
-			proBookings: [
-				...prev.proBookings.filter(
-					(b) =>
-						!(
-							b.weekStartDate === weeklyAllowance.currentWeekStart &&
-							b.status === "booked"
-						),
-				),
-				newBooking,
-			],
-		}));
-
-		setBookingMentor(null);
-		toast.success(
-			`Interview booked with ${bookingMentor.name} for ${slot.fullLabel} Dhaka time.`,
+		if (!bookingMentor || !selectedSlotId || bookMutation.isPending) return;
+		const slot = bookingMentor.openSlots.find((s) => s.id === selectedSlotId);
+		bookMutation.mutate(
+			{
+				enrollmentId,
+				input: {
+					slotId: selectedSlotId,
+					...(bookingMentor.focusCriteria.length > 0
+						? { focusCriteria: bookingMentor.focusCriteria }
+						: {}),
+				},
+			},
+			{
+				onSuccess: () => {
+					setBookingMentor(null);
+					toast.success(
+						`Interview booked with ${bookingMentor.fullName}${slot ? ` for ${formatDhakaDateTimeLabel(slot.slotStartAt)} Dhaka time` : ""}.`,
+					);
+				},
+				onError: (err) => {
+					toast.error(getErrorMessage(err));
+				},
+			},
 		);
 	};
 
-	const handleCancelBooking = (bookingId: string) => {
-		updateState((prev) => ({
-			...prev,
-			proBookings: prev.proBookings.map((b) =>
-				b.id === bookingId ? { ...b, status: "cancelled" } : b,
-			),
-		}));
-		toast.info("Booking cancelled. Your weekly slot is open again.");
-	};
-
-	const handleJoinMentorSession = (booking: ProfessionalBooking) => {
-		const mentor = getMentorById(booking.mentorId);
-		if (!mentor) return;
-
-		const session: ActiveLiveSession = {
-			sessionId: `mentor-session-${booking.id}`,
-			mode: "professional_mentor",
-			roomId: `mentor-${booking.id}`,
-			roomLabel: `Mentor · ${mentor.name}`,
-			topic: "Professional Mock Interview",
-			topicId: "model-evaluation",
-			turnDurationSeconds: 600, // 10-minute professional mentor interview
-			reconnectWindowSeconds: 60,
-			schedule: {
-				revision: 1,
-				status: "ready",
-				attendeeIds: [mentor.id, CURRENT_LEARNER_ID],
-				turns: [
-					{
-						id: `mentor-turn-${booking.id}`,
-						turnNumber: 1,
-						interviewerId: mentor.id,
-						candidateId: CURRENT_LEARNER_ID,
-						questionId: "me-q1",
-						status: "active",
-						isScored: true,
-						isFinalTurn: true,
-					},
-				],
-				speakingMinutes: 10,
-				isScored: true,
-				announcement: null,
-				makeupOffers: [],
+	const handleCancelBooking = (interviewId: string) => {
+		if (cancelMutation.isPending) return;
+		cancelMutation.mutate(
+			{ enrollmentId, interviewId },
+			{
+				onSuccess: () => {
+					toast.info("Booking cancelled. Your weekly slot is open again.");
+				},
+				onError: (err) => {
+					toast.error(getErrorMessage(err));
+				},
 			},
-			currentTurnIndex: 0,
-			turnRemainingSeconds: 600,
-			questionOffsetsByTurnId: {},
-			participantLiveStatus: {
-				[mentor.id]: "connected",
-				[CURRENT_LEARNER_ID]: "connected",
+		);
+	};
+
+	const handleJoinMentorSession = (booking: BackendMockInterview) => {
+		if (joinMutation.isPending) return;
+		joinMutation.mutate(
+			{ enrollmentId, interviewId: booking.id },
+			{
+				onSuccess: (res) => {
+					setRoomEntryHandoff(booking.id, {
+						livekit: res.livekit,
+						professionalInterview: res.interview,
+					});
+					router.push(
+						`${LEARNER_ROUTES.interviewRoom(booking.id)}?type=professional`,
+					);
+				},
+				onError: (err) => {
+					toast.error(getErrorMessage(err));
+				},
 			},
-			reconnectState: null,
-			observerNotes: "",
-			scorecardDrafts: {},
-			submittedScorecards: {},
-			mentorSession: {
-				bookingId: booking.id,
-				mentorId: mentor.id,
-				focusCriteria: booking.focusCriteria,
-				completed: false,
-				privateNotes: "",
-			},
-			endedReason: null,
-			statusNotice: null,
-		};
-
-		updateState((prev) => ({
-			...prev,
-			liveSession: session,
-		}));
-
-		router.push(LEARNER_ROUTES.interviewRoom(`mentor-${booking.id}`));
-	};
-
-	const handleDisputeMentorScorecard = (
-		historyItemId: string,
-		reason: string,
-	) => {
-		updateState((prev) => ({
-			...prev,
-			proHistory: prev.proHistory.map((item) =>
-				item.id === historyItemId && item.scorecard
-					? {
-							...item,
-							scorecard: {
-								...item.scorecard,
-								disputeStatus: "submitted",
-								disputeReason: reason,
-							},
-						}
-					: item,
-			),
-		}));
-	};
-
-	// Dev-only scenario switcher for verifying every state in Turn-Rules check #7
-	const applyDevScenario = (scenario: ProScenarioKey) => {
-		const preset = { ...PRO_ELIGIBILITY_PRESETS[scenario] };
-		updateState((prev) => {
-			if (scenario === "booked") {
-				return {
-					...prev,
-					proReferenceDhakaDate: PRO_REFERENCE_DHAKA_DATE,
-					proEligibility: preset,
-					proBookings: [{ ...SAMPLE_BOOKED_SESSION, status: "booked" }],
-				};
-			}
-			if (scenario === "completed") {
-				return {
-					...prev,
-					proReferenceDhakaDate: PRO_REFERENCE_DHAKA_DATE,
-					proEligibility: preset,
-					proBookings: [{ ...SAMPLE_BOOKED_SESSION, status: "completed" }],
-				};
-			}
-			return {
-				...prev,
-				proReferenceDhakaDate: PRO_REFERENCE_DHAKA_DATE,
-				proEligibility: preset,
-				proBookings: [],
-			};
-		});
-	};
-
-	const advanceToNextDhakaMonday = () => {
-		updateState((prev) => ({
-			...prev,
-			proReferenceDhakaDate: weeklyAllowance.nextMondayDate,
-		}));
-		toast.success(
-			`Simulated Dhaka Monday boundary (${weeklyAllowance.nextMondayDate}). New weekly slot opened.`,
 		);
 	};
 
@@ -296,70 +277,26 @@ export default function ProfessionalMockInterviewsScreen() {
 					</h1>
 					{eligibility.isUnlocked ? (
 						<p className="text-sm text-muted-foreground">
-							Choose a mentor for this week&apos;s 10-minute interview.
+							Choose a mentor for this week&apos;s{" "}
+							{weeklyAllowance.interviewDurationMinutes}-minute interview.
 						</p>
 					) : null}
 				</div>
 
-				<div className="flex flex-wrap items-center gap-2">
-					{env.enableDevTools ? (
-						<DropdownMenu>
-							<DropdownMenuTrigger asChild>
-								<Button variant="outline" size="sm" className="gap-1.5">
-									<FlaskConicalIcon className="size-3.5 text-primary" />
-									Test states
-								</Button>
-							</DropdownMenuTrigger>
-							<DropdownMenuContent align="end" className="w-64">
-								<DropdownMenuLabel>
-									Professional interview states
-								</DropdownMenuLabel>
-								<DropdownMenuSeparator />
-								<DropdownMenuItem onClick={() => applyDevScenario("locked")}>
-									Locked (46/60 · Screen 03)
-								</DropdownMenuItem>
-								<DropdownMenuItem onClick={() => applyDevScenario("eligible")}>
-									Eligible (Available mentors · Screen 04)
-								</DropdownMenuItem>
-								<DropdownMenuItem onClick={() => applyDevScenario("booked")}>
-									Booked (Active this week)
-								</DropdownMenuItem>
-								<DropdownMenuItem onClick={() => applyDevScenario("completed")}>
-									Completed (Weekly limit used)
-								</DropdownMenuItem>
-								<DropdownMenuItem
-									onClick={() => applyDevScenario("permission_lost")}
-								>
-									Permission lost (49.2/60)
-								</DropdownMenuItem>
-								<DropdownMenuItem
-									onClick={() => applyDevScenario("unrounded_borderline")}
-								>
-									Unrounded borderline (50.96/60 · locked)
-								</DropdownMenuItem>
-								<DropdownMenuSeparator />
-								<DropdownMenuItem onClick={advanceToNextDhakaMonday}>
-									Cross Dhaka Monday boundary ({weeklyAllowance.nextMondayDate})
-								</DropdownMenuItem>
-							</DropdownMenuContent>
-						</DropdownMenu>
-					) : null}
-
-					<Button
-						type="button"
-						variant="ghost"
-						size="sm"
-						onClick={() => setHistoryOpen(true)}
-						className="gap-1.5 text-sm font-medium text-primary hover:text-primary"
-					>
-						<CalendarCheck2Icon className="size-4" aria-hidden="true" />
-						Interview history
-					</Button>
-				</div>
+				<Button
+					type="button"
+					variant="ghost"
+					size="sm"
+					onClick={() => setHistoryOpen(true)}
+					className="w-fit gap-1.5 text-sm font-medium text-primary hover:text-primary"
+				>
+					<CalendarCheck2Icon className="size-4" aria-hidden="true" />
+					Interview history
+				</Button>
 			</div>
 
 			{/* Screen 03: Locked or Permission-Lost Gate */}
-			{!hydrated || !eligibility.isUnlocked ? (
+			{!eligibility.isUnlocked ? (
 				<section
 					aria-label="Unlock professional interviews"
 					className="mx-auto mt-2 w-full max-w-xl border bg-card p-6 sm:p-8"
@@ -376,7 +313,7 @@ export default function ProfessionalMockInterviewsScreen() {
 							</h2>
 							<p className="text-sm text-muted-foreground">
 								{eligibility.isPermissionLost
-									? "Restore your Pre-Mentor Score to 51 to book a new mentor session. Your past results remain in Interview history."
+									? `Restore your Pre-Mentor Score to ${overview.eligibility.unlockThreshold} to book a new mentor session. Your past results remain in Interview history.`
 									: "Complete these three steps to book a session with a mentor."}
 							</p>
 						</div>
@@ -403,8 +340,7 @@ export default function ProfessionalMockInterviewsScreen() {
 									</span>
 								</div>
 								<span className="text-sm font-bold tabular-nums text-foreground">
-									{eligibility.displayScore} /{" "}
-									{state.proEligibility.preMentorMax}
+									{eligibility.displayScore} / {preMentorMax}
 								</span>
 							</div>
 							<div className="pl-8">
@@ -414,8 +350,8 @@ export default function ProfessionalMockInterviewsScreen() {
 								/>
 								<p className="mt-2 text-xs text-muted-foreground">
 									{eligibility.scoreMet
-										? `Threshold reached (${state.proEligibility.unlockThreshold} / ${state.proEligibility.preMentorMax}).`
-										: `${eligibility.pointsNeeded} more ${eligibility.pointsNeeded === 1 ? "point" : "points"} to reach ${state.proEligibility.unlockThreshold}.`}
+										? `Threshold reached (${overview.eligibility.unlockThreshold} / ${preMentorMax}).`
+										: `${eligibility.pointsNeeded} more ${eligibility.pointsNeeded === 1 ? "point" : "points"} to reach ${overview.eligibility.unlockThreshold}.`}
 								</p>
 							</div>
 						</div>
@@ -439,8 +375,7 @@ export default function ProfessionalMockInterviewsScreen() {
 								</span>
 							</div>
 							<span className="text-sm font-semibold tabular-nums text-foreground">
-								{state.proEligibility.checkpointsPassed} /{" "}
-								{state.proEligibility.checkpointsRequired} passed
+								{checkpointsPassed} / {checkpointsRequired} passed
 							</span>
 						</div>
 
@@ -470,14 +405,22 @@ export default function ProfessionalMockInterviewsScreen() {
 										: "text-muted-foreground",
 								)}
 							>
-								{state.proEligibility.passLabel}
+								{passLabel}
 							</span>
 						</div>
 					</div>
 
 					<Button asChild size="xl" className="mt-8 w-full">
-						<AppLink href={LEARNER_ROUTES.careerQuest}>
-							Continue preparation
+						<AppLink
+							href={
+								eligibility.passMet
+									? LEARNER_ROUTES.careerQuest
+									: LEARNER_ROUTES.subscription
+							}
+						>
+							{eligibility.passMet
+								? "Continue preparation"
+								: "Activate 3-Month Pass"}
 							<ArrowRightIcon data-icon="inline-end" />
 						</AppLink>
 					</Button>
@@ -485,53 +428,66 @@ export default function ProfessionalMockInterviewsScreen() {
 			) : (
 				/* Screen 04: Eligible Mentors + Booked / Completed Weekly States */
 				<>
-					{/* Active booking banner for this week */}
-					{weeklyAllowance.activeBookingThisWeek && activeBookedMentor ? (
+					{weeklyAllowance.activeBookingThisWeek ? (
 						<section
 							aria-label="Upcoming mentor interview"
 							className="flex flex-col gap-4 border border-primary/25 bg-secondary/50 p-5 sm:flex-row sm:items-center sm:justify-between"
 						>
 							<div className="flex items-center gap-4">
 								<ParticipantAvatar
-									src={activeBookedMentor.avatarUrl}
-									name={activeBookedMentor.name}
-									initials={activeBookedMentor.initials}
+									src={activeBookedMentor?.avatarUrl}
+									name={activeBookedMentor?.fullName ?? "Verified Mentor"}
 									size="md"
 								/>
 								<div className="flex flex-col gap-0.5">
 									<div className="flex flex-wrap items-center gap-2">
 										<Badge variant="default">Booked for this week</Badge>
 										<span className="text-xs text-muted-foreground">
-											10-minute 1-on-1 · Not recorded
+											{weeklyAllowance.interviewDurationMinutes}-minute 1-on-1 ·
+											Not recorded
 										</span>
 									</div>
 									<p className="text-base font-bold text-foreground">
-										{activeBookedMentor.name} ·{" "}
-										{weeklyAllowance.activeBookingThisWeek.timeLabel} Dhaka time
+										{activeBookedMentor?.fullName ?? "Verified Mentor"} ·{" "}
+										{formatDhakaDateTimeLabel(
+											weeklyAllowance.activeBookingThisWeek.scheduledStartAt,
+										)}{" "}
+										Dhaka time
 									</p>
-									<p className="text-xs text-muted-foreground">
-										{activeBookedMentor.title}, {activeBookedMentor.company}
-									</p>
+									{activeBookedMentor?.title || activeBookedMentor?.company ? (
+										<p className="text-xs text-muted-foreground">
+											{[activeBookedMentor.title, activeBookedMentor.company]
+												.filter(Boolean)
+												.join(", ")}
+										</p>
+									) : null}
 								</div>
 							</div>
 
 							<div className="flex flex-wrap items-center gap-2">
+								{weeklyAllowance.activeBookingThisWeek.status ===
+								"scheduled" ? (
+									<Button
+										type="button"
+										variant="outline"
+										size="lg"
+										disabled={cancelMutation.isPending}
+										onClick={() => {
+											if (weeklyAllowance.activeBookingThisWeek) {
+												handleCancelBooking(
+													weeklyAllowance.activeBookingThisWeek.id,
+												);
+											}
+										}}
+										className="bg-background"
+									>
+										{cancelMutation.isPending ? "Cancelling…" : "Cancel"}
+									</Button>
+								) : null}
 								<Button
 									type="button"
-									variant="outline"
 									size="lg"
-									onClick={() =>
-										handleCancelBooking(
-											weeklyAllowance.activeBookingThisWeek?.id ?? "",
-										)
-									}
-									className="bg-background"
-								>
-									Cancel
-								</Button>
-								<Button
-									type="button"
-									size="lg"
+									disabled={joinMutation.isPending}
 									onClick={() => {
 										if (weeklyAllowance.activeBookingThisWeek) {
 											handleJoinMentorSession(
@@ -540,16 +496,27 @@ export default function ProfessionalMockInterviewsScreen() {
 										}
 									}}
 								>
-									Join live interview
-									<ArrowRightIcon data-icon="inline-end" />
+									{joinMutation.isPending ? (
+										<>
+											<Loader2Icon
+												className="size-4 animate-spin"
+												data-icon="inline-start"
+												aria-hidden="true"
+											/>
+											Joining…
+										</>
+									) : (
+										<>
+											Join live interview
+											<ArrowRightIcon data-icon="inline-end" />
+										</>
+									)}
 								</Button>
 							</div>
 						</section>
 					) : null}
 
-					{/* Completed weekly session banner */}
-					{weeklyAllowance.completedBookingThisWeek &&
-					completedMentorThisWeek ? (
+					{weeklyAllowance.completedBookingThisWeek ? (
 						<section
 							aria-label="Weekly interview completed"
 							className="flex flex-col gap-3 border border-success/35 bg-success/10 p-5 sm:flex-row sm:items-center sm:justify-between"
@@ -561,14 +528,20 @@ export default function ProfessionalMockInterviewsScreen() {
 								/>
 								<div className="flex flex-col gap-1">
 									<p className="text-sm font-semibold text-foreground">
-										This week&apos;s professional mock interview with{" "}
-										{completedMentorThisWeek.name} is complete.
+										This week&apos;s professional mock interview
+										{completedMentorThisWeek
+											? ` with ${completedMentorThisWeek.fullName}`
+											: ""}{" "}
+										is complete.
 									</p>
 									<p className="text-xs text-muted-foreground">
-										Maximum 1 professional interview per Dhaka Monday–Sunday
-										week. Next booking opens{" "}
+										Maximum {weeklyAllowance.maxProInterviewsPerWeek}{" "}
+										professional interview per Dhaka Monday–Sunday week (
+										{weeklyAllowance.completedInPassCount}/
+										{weeklyAllowance.maxProInterviewsTotal} used in pass). Next
+										booking opens{" "}
 										<strong className="font-medium text-foreground">
-											{weeklyAllowance.nextMondayLabel}
+											{nextMondayLabel}
 										</strong>
 										.
 									</p>
@@ -583,6 +556,15 @@ export default function ProfessionalMockInterviewsScreen() {
 							>
 								View scorecard
 							</Button>
+						</section>
+					) : passQuotaExhausted ? (
+						<section
+							role="status"
+							className="border border-border bg-surface p-5 text-sm text-muted-foreground"
+						>
+							You have completed all {weeklyAllowance.maxProInterviewsTotal}{" "}
+							professional mock interviews included in this 3-Month Pass. Review
+							your Mentor Scorecards anytime in Interview history.
 						</section>
 					) : null}
 
@@ -600,86 +582,113 @@ export default function ProfessionalMockInterviewsScreen() {
 									className="size-4 text-primary"
 									aria-hidden="true"
 								/>
-								<span>{weeklyAllowance.weekRangeLabel}</span>
+								<span>{weekRangeLabel}</span>
 							</div>
 						</div>
 
-						<div className="grid grid-cols-1 gap-5 md:grid-cols-3">
-							{PROFESSIONAL_MENTORS.map((mentor) => {
-								const isBookedWithThisMentor =
-									weeklyAllowance.activeBookingThisWeek?.mentorId === mentor.id;
-								const disabled = !weeklyAllowance.canBookThisWeek;
+						{availableMentors.length === 0 ? (
+							<div className="border border-dashed bg-card p-8 text-center">
+								<p className="text-sm font-semibold text-foreground">
+									No calibrated mentors available for this track right now
+								</p>
+								<p className="mt-1 text-xs text-muted-foreground">
+									New weekly availability slots appear as mentors publish times
+									for {weekRangeLabel}.
+								</p>
+							</div>
+						) : (
+							<div className="grid grid-cols-1 gap-5 md:grid-cols-3">
+								{availableMentors.map((mentor) => {
+									const isBookedWithThisMentor =
+										weeklyAllowance.activeBookingThisWeek?.interviewerUserId ===
+										mentor.userId;
+									const nextSlot = mentor.openSlots[0] ?? null;
+									const noOpenSlots = !nextSlot;
+									const disabled =
+										!weeklyAllowance.canBookThisWeek || noOpenSlots;
 
-								return (
-									<article
-										key={mentor.id}
-										className="flex flex-col items-center border bg-card p-6 text-center"
-									>
-										<ParticipantAvatar
-											src={mentor.avatarUrl}
-											name={mentor.name}
-											initials={mentor.initials}
-											size="xl"
-										/>
-
-										<div className="mt-4 flex items-center justify-center gap-1.5">
-											<h3 className="text-lg font-bold tracking-tight text-foreground">
-												{mentor.name}
-											</h3>
-											{mentor.verified ? (
-												<BadgeCheckIcon
-													className="size-5 shrink-0 fill-primary text-primary-foreground"
-													aria-label="Verified mentor"
-												/>
-											) : null}
-										</div>
-										<p className="mt-1 text-sm text-muted-foreground">
-											{mentor.title}
-										</p>
-										<p className="text-sm text-muted-foreground">
-											{mentor.company}
-										</p>
-
-										<div className="my-5 h-px w-full bg-border" />
-
-										<div className="flex w-full items-center gap-3 text-left">
-											<CalendarIcon
-												className="size-5 shrink-0 text-muted-foreground"
-												aria-hidden="true"
-											/>
-											<div className="min-w-0">
-												<p className="text-xs text-muted-foreground">
-													Next available
-												</p>
-												<p className="truncate text-sm font-semibold text-foreground">
-													{mentor.nextAvailableLabel}
-												</p>
-											</div>
-										</div>
-
-										<Button
-											type="button"
-											size="xl"
-											disabled={disabled}
-											variant={isBookedWithThisMentor ? "secondary" : "default"}
-											className="mt-5 w-full"
-											onClick={() => openBookingDialog(mentor)}
+									return (
+										<article
+											key={mentor.userId}
+											className="flex flex-col items-center border bg-card p-6 text-center"
 										>
-											{isBookedWithThisMentor ? (
-												"Booked this week"
-											) : disabled ? (
-												"Weekly limit used"
-											) : (
-												<>
-													Book interview
-													<ArrowRightIcon data-icon="inline-end" />
-												</>
-											)}
-										</Button>
-									</article>
-								);
-							})}
-						</div>
+											<ParticipantAvatar
+												src={mentor.avatarUrl}
+												name={mentor.fullName}
+												size="xl"
+											/>
+
+											<div className="mt-4 flex items-center justify-center gap-1.5">
+												<h3 className="text-lg font-bold tracking-tight text-foreground">
+													{mentor.fullName}
+												</h3>
+												{mentor.isCalibrated ? (
+													<BadgeCheckIcon
+														className="size-5 shrink-0 fill-primary text-primary-foreground"
+														aria-label="Verified calibrated mentor"
+													/>
+												) : null}
+											</div>
+											{mentor.title ? (
+												<p className="mt-1 text-sm text-muted-foreground">
+													{mentor.title}
+												</p>
+											) : null}
+											{mentor.company ? (
+												<p className="text-sm text-muted-foreground">
+													{mentor.company}
+												</p>
+											) : null}
+
+											<div className="my-5 h-px w-full bg-border" />
+
+											<div className="flex w-full items-center gap-3 text-left">
+												<CalendarIcon
+													className="size-5 shrink-0 text-muted-foreground"
+													aria-hidden="true"
+												/>
+												<div className="min-w-0">
+													<p className="text-xs text-muted-foreground">
+														Next available
+													</p>
+													<p className="truncate text-sm font-semibold text-foreground">
+														{nextSlot
+															? formatDhakaDateTimeLabel(nextSlot.slotStartAt)
+															: "No open slots this week"}
+													</p>
+												</div>
+											</div>
+
+											<Button
+												type="button"
+												size="xl"
+												disabled={disabled}
+												variant={
+													isBookedWithThisMentor ? "secondary" : "default"
+												}
+												className="mt-5 w-full"
+												onClick={() => openBookingDialog(mentor)}
+											>
+												{isBookedWithThisMentor ? (
+													"Booked this week"
+												) : passQuotaExhausted ? (
+													"Pass quota used"
+												) : !weeklyAllowance.canBookThisWeek ? (
+													"Weekly limit used"
+												) : noOpenSlots ? (
+													"No slots open"
+												) : (
+													<>
+														Book interview
+														<ArrowRightIcon data-icon="inline-end" />
+													</>
+												)}
+											</Button>
+										</article>
+									);
+								})}
+							</div>
+						)}
 					</section>
 				</>
 			)}
@@ -696,11 +705,15 @@ export default function ProfessionalMockInterviewsScreen() {
 						<>
 							<DialogHeader>
 								<DialogTitle className="text-base font-semibold">
-									Book 10-minute interview
+									Book {weeklyAllowance.interviewDurationMinutes}-minute
+									interview
 								</DialogTitle>
 								<DialogDescription>
-									Private 1-on-1 assessment with {bookingMentor.name} (
-									{bookingMentor.title}, {bookingMentor.company}).
+									Private 1-on-1 assessment with {bookingMentor.fullName}
+									{bookingMentor.title || bookingMentor.company
+										? ` (${[bookingMentor.title, bookingMentor.company].filter(Boolean).join(", ")})`
+										: ""}
+									.
 								</DialogDescription>
 							</DialogHeader>
 
@@ -708,26 +721,27 @@ export default function ProfessionalMockInterviewsScreen() {
 								<div className="flex items-center gap-3 border bg-surface p-3">
 									<ParticipantAvatar
 										src={bookingMentor.avatarUrl}
-										name={bookingMentor.name}
-										initials={bookingMentor.initials}
+										name={bookingMentor.fullName}
 										size="md"
 									/>
 									<div className="min-w-0">
 										<p className="text-sm font-semibold text-foreground">
-											{bookingMentor.name}
+											{bookingMentor.fullName}
 										</p>
-										<p className="text-xs text-muted-foreground">
-											{bookingMentor.bio}
-										</p>
+										{bookingMentor.bio || bookingMentor.headline ? (
+											<p className="text-xs text-muted-foreground">
+												{bookingMentor.bio || bookingMentor.headline}
+											</p>
+										) : null}
 									</div>
 								</div>
 
 								<div className="flex flex-col gap-2">
 									<p className="text-xs font-medium text-foreground">
-										Select a Dhaka time slot ({weeklyAllowance.weekRangeLabel})
+										Select a Dhaka time slot ({weekRangeLabel})
 									</p>
 									<div className="grid gap-2">
-										{bookingMentor.slots.map((slot) => {
+										{bookingMentor.openSlots.map((slot) => {
 											const selected = selectedSlotId === slot.id;
 											return (
 												<button
@@ -746,10 +760,10 @@ export default function ProfessionalMockInterviewsScreen() {
 															className="size-3.5"
 															aria-hidden="true"
 														/>
-														{slot.fullLabel}
+														{formatDhakaDateTimeLabel(slot.slotStartAt)}
 													</span>
 													<span className="text-[11px] text-muted-foreground">
-														10 min
+														{weeklyAllowance.interviewDurationMinutes} min
 													</span>
 												</button>
 											);
@@ -757,22 +771,24 @@ export default function ProfessionalMockInterviewsScreen() {
 									</div>
 								</div>
 
-								<div className="flex flex-col gap-1.5 border p-3 text-xs">
-									<p className="font-medium text-foreground">
-										Evaluation criteria
-									</p>
-									<div className="flex flex-wrap gap-1.5">
-										{bookingMentor.focusCriteria.map((criterion) => (
-											<Badge
-												key={criterion}
-												variant="outline"
-												className="text-[11px]"
-											>
-												{criterion}
-											</Badge>
-										))}
+								{bookingMentor.focusCriteria.length > 0 ? (
+									<div className="flex flex-col gap-1.5 border p-3 text-xs">
+										<p className="font-medium text-foreground">
+											Evaluation criteria
+										</p>
+										<div className="flex flex-wrap gap-1.5">
+											{bookingMentor.focusCriteria.map((criterion) => (
+												<Badge
+													key={criterion}
+													variant="outline"
+													className="text-[11px]"
+												>
+													{criterion}
+												</Badge>
+											))}
+										</div>
 									</div>
-								</div>
+								) : null}
 
 								<div className="flex items-center gap-2 border bg-surface px-3 py-2 text-xs text-muted-foreground">
 									<ShieldCheckIcon
@@ -794,11 +810,21 @@ export default function ProfessionalMockInterviewsScreen() {
 									Cancel
 								</Button>
 								<Button
-									disabled={!selectedSlotId}
+									disabled={!selectedSlotId || bookMutation.isPending}
 									onClick={handleConfirmBooking}
 								>
-									Confirm booking
-									<ArrowRightIcon data-icon="inline-end" />
+									{bookMutation.isPending ? (
+										<>
+											<Loader2Icon
+												className="size-4 animate-spin"
+												data-icon="inline-start"
+												aria-hidden="true"
+											/>
+											Booking…
+										</>
+									) : (
+										"Confirm booking"
+									)}
 								</Button>
 							</DialogFooter>
 						</>
@@ -809,8 +835,9 @@ export default function ProfessionalMockInterviewsScreen() {
 			<ProfessionalInterviewHistorySheet
 				open={historyOpen}
 				onOpenChange={setHistoryOpen}
-				items={state.proHistory}
-				onDisputeScorecard={handleDisputeMentorScorecard}
+				enrollmentId={enrollmentId}
+				mentorByUserId={mentorByUserId}
+				topicNameById={topicNameById}
 			/>
 		</div>
 	);

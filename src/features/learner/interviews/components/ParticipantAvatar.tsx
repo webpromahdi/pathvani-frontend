@@ -1,12 +1,13 @@
 "use client";
 
-import Image from "next/image";
+import { useState } from "react";
+import { getInitialsFromName } from "@/api/contracts/learner/interview";
 import { cn } from "@/lib/utils";
 
 interface ParticipantAvatarProps {
-	src: string;
+	src?: string | null;
 	name: string;
-	initials: string;
+	initials?: string;
 	size?: "sm" | "md" | "lg" | "xl";
 	grayscale?: boolean;
 	className?: string;
@@ -14,18 +15,17 @@ interface ParticipantAvatarProps {
 
 const SIZE_CLASSES: Record<
 	NonNullable<ParticipantAvatarProps["size"]>,
-	{ box: string; px: number; text: string }
+	{ box: string; text: string }
 > = {
-	sm: { box: "size-9", px: 36, text: "text-xs" },
-	md: { box: "size-11", px: 44, text: "text-xs" },
-	lg: { box: "size-20 sm:size-24", px: 96, text: "text-base" },
-	xl: { box: "size-28 sm:size-32", px: 128, text: "text-xl" },
+	sm: { box: "size-9", text: "text-xs" },
+	md: { box: "size-11", text: "text-xs" },
+	lg: { box: "size-20 sm:size-24", text: "text-lg" },
+	xl: { box: "size-28 sm:size-32", text: "text-2xl" },
 };
 
 /**
- * Circular portrait avatar used across Scheduled Rooms, Lobby, and Mentor Cards.
- * Note: circular avatars are an explicit intentional contrast from the reference designs
- * while surrounding cards, buttons, and panels maintain Pathvani's sharp Lyra geometry.
+ * Circular portrait or initials avatar used across Scheduled Rooms, Lobby, and Mentor Cards.
+ * Falls back cleanly to high-contrast initials whenever no external `avatarUrl` is set.
  */
 export default function ParticipantAvatar({
 	src,
@@ -35,62 +35,86 @@ export default function ParticipantAvatar({
 	grayscale = false,
 	className,
 }: ParticipantAvatarProps) {
+	const [imgFailed, setImgFailed] = useState(false);
 	const cfg = SIZE_CLASSES[size];
+	const resolvedInitials = initials ?? getInitialsFromName(name);
+	const showImage = Boolean(src?.trim()) && !imgFailed;
 
 	return (
 		<div
 			className={cn(
-				"relative shrink-0 overflow-hidden rounded-full bg-muted ring-2 ring-background",
+				"relative flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-secondary font-mono font-semibold text-primary ring-2 ring-background",
 				cfg.box,
+				cfg.text,
+				grayscale && "opacity-75 grayscale",
 				className,
 			)}
 		>
-			<Image
-				src={src}
-				alt={name}
-				width={cfg.px}
-				height={cfg.px}
-				className={cn(
-					"size-full object-cover object-top transition-all",
-					grayscale && "grayscale opacity-80",
-				)}
-			/>
-			<span className="sr-only">{initials}</span>
+			{showImage && src ? (
+				// biome-ignore lint/performance/noImgElement: Mentor profile avatarUrl can be an arbitrary external HTTPS URL outside next.config remotePatterns.
+				<img
+					src={src}
+					alt={name}
+					onError={() => setImgFailed(true)}
+					className="size-full object-cover object-top transition-all"
+				/>
+			) : (
+				<span aria-hidden="true">{resolvedInitials}</span>
+			)}
+			<span className="sr-only">{name}</span>
 		</div>
 	);
 }
 
-interface AvatarStackProps {
-	members: Array<{
-		id: string;
-		name: string;
-		initials: string;
-		avatarUrl: string;
-	}>;
+interface SeatCountStackProps {
+	memberCount: number;
+	capacity: number;
 	maxVisible?: number;
 }
 
-export function ParticipantAvatarStack({
-	members,
+/**
+ * Displays occupied-seat indicators on Scheduled Room summary cards when the room
+ * list endpoint provides seat counts prior to entering the lobby roster.
+ */
+const SEAT_POSITIONS = [1, 2, 3, 4, 5, 6] as const;
+
+export function RoomSeatStack({
+	memberCount,
+	capacity,
 	maxVisible = 6,
-}: AvatarStackProps) {
-	const visible = members.slice(0, maxVisible);
-	const overflow = Math.max(0, members.length - visible.length);
+}: SeatCountStackProps) {
+	const occupied = Math.min(
+		Math.max(0, memberCount),
+		Math.min(capacity, maxVisible, SEAT_POSITIONS.length),
+	);
+	const overflow = Math.max(0, memberCount - occupied);
+
+	if (occupied === 0) {
+		return (
+			<span className="inline-flex size-9 items-center justify-center rounded-full border border-dashed border-border bg-surface font-mono text-xs text-muted-foreground">
+				0
+			</span>
+		);
+	}
 
 	return (
-		<div className="flex items-center -space-x-2">
-			{visible.map((member) => (
-				<ParticipantAvatar
-					key={member.id}
-					src={member.avatarUrl}
-					name={member.name}
-					initials={member.initials}
-					size="sm"
-				/>
+		<div
+			role="img"
+			className="flex items-center -space-x-2"
+			aria-label={`${memberCount} of ${capacity} seats occupied`}
+		>
+			{SEAT_POSITIONS.slice(0, occupied).map((seatNumber) => (
+				<span
+					key={seatNumber}
+					aria-hidden="true"
+					className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary font-mono text-xs font-semibold text-primary ring-2 ring-background"
+				>
+					P{seatNumber}
+				</span>
 			))}
 			{overflow > 0 ? (
 				<span
-					className="relative inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary font-mono text-xs font-semibold text-primary ring-2 ring-background"
+					className="relative inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-muted font-mono text-xs font-semibold text-foreground ring-2 ring-background"
 					title={`${overflow} more members`}
 				>
 					<span aria-hidden="true">+{overflow}</span>
