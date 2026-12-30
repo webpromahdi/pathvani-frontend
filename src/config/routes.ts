@@ -53,9 +53,17 @@ export const MENTOR_ROUTES = {
 
 export const ADMIN_ROUTES = {
 	home: "/admin",
+	users: "/admin/users",
+	batches: "/admin/batches",
+	batchDetail: (batchId: string) => `/admin/batches/${batchId}`,
+	interviews: "/admin/interviews",
+	tracks: "/admin/tracks",
+	trackDetail: (trackId: string) => `/admin/tracks/${trackId}`,
+	reviews: "/admin/reviews",
+	payments: "/admin/payments",
 	settings: "/admin/settings",
-	profile: "/admin/settings?tab=profile",
-	settingsTab: (tab: "profile" | "appearance" | "security") =>
+	profile: "/admin/settings?tab=scoring",
+	settingsTab: (tab: "scoring" | "preparation" | "permissions" | "audit") =>
 		`/admin/settings?tab=${tab}`,
 } as const;
 

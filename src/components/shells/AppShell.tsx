@@ -11,7 +11,9 @@ import type { UserAccount } from "@/api/contracts/auth";
 import AppLink from "@/components/shared/AppLink";
 import BrandLogo from "@/components/shared/BrandLogo";
 import ModeToggle from "@/components/shared/ModeToggle";
-import NotificationMenu from "@/components/shells/components/NotificationMenu";
+import NotificationMenu, {
+	type NotificationItem,
+} from "@/components/shells/components/NotificationMenu";
 import SidebarAccount from "@/components/shells/components/SidebarAccount";
 import WorkspaceSidebarNav from "@/components/shells/components/WorkspaceSidebarNav";
 import {
@@ -55,6 +57,8 @@ export interface AppShellProps {
 	homeLabel: string;
 	navLabel: string;
 	navGroups: WorkspaceNavGroup[];
+	/** Optional navigation items pinned at the bottom of the sidebar above the account footer. */
+	bottomNavItems?: WorkspaceNavItem[];
 	isLocked?: (item: WorkspaceNavItem) => boolean;
 	onItemPrefetch?: (item: WorkspaceNavItem) => void;
 	title: string;
@@ -65,6 +69,7 @@ export interface AppShellProps {
 	subscriptionHref?: string;
 	settingsHref?: string;
 	headerRight?: ReactNode;
+	notifications?: NotificationItem[];
 	/** Optional compact slot rendered inside the mobile drawer (e.g. Career Track link). */
 	mobileNavHeader?: (close: () => void) => ReactNode;
 	footer?: ReactNode;
@@ -85,6 +90,7 @@ export default function AppShell({
 	homeLabel,
 	navLabel,
 	navGroups,
+	bottomNavItems,
 	isLocked,
 	onItemPrefetch,
 	title,
@@ -95,6 +101,7 @@ export default function AppShell({
 	subscriptionHref,
 	settingsHref,
 	headerRight,
+	notifications,
 	mobileNavHeader,
 	footer,
 	children,
@@ -120,6 +127,17 @@ export default function AppShell({
 
 	const closeMobile = () => setMobileOpen(false);
 	const closeTablet = () => setTabletExpanded(false);
+
+	const bottomNavGroups: WorkspaceNavGroup[] =
+		bottomNavItems && bottomNavItems.length > 0
+			? [
+					{
+						id: "bottom-nav",
+						label: bottomNavItems[0]?.label ?? "Settings",
+						items: bottomNavItems,
+					},
+				]
+			: [];
 
 	const renderSidebarHeader = ({
 		collapsed,
@@ -200,6 +218,23 @@ export default function AppShell({
 						label={navLabel}
 					/>
 				</ScrollArea>
+				{bottomNavGroups.length > 0 ? (
+					<div
+						className={cn(
+							"shrink-0 pb-2",
+							desktopCollapsed ? "px-2" : "px-2.5",
+						)}
+					>
+						<WorkspaceSidebarNav
+							groups={bottomNavGroups}
+							pathname={pathname}
+							isLocked={isLocked}
+							onItemPrefetch={onItemPrefetch}
+							collapsed={desktopCollapsed}
+							label="Secondary navigation"
+						/>
+					</div>
+				) : null}
 				<SidebarAccount
 					user={user}
 					subtitle={accountSubtitle}
@@ -232,6 +267,18 @@ export default function AppShell({
 						label={navLabel}
 					/>
 				</ScrollArea>
+				{bottomNavGroups.length > 0 ? (
+					<div className="shrink-0 px-2 pb-2">
+						<WorkspaceSidebarNav
+							groups={bottomNavGroups}
+							pathname={pathname}
+							isLocked={isLocked}
+							onItemPrefetch={onItemPrefetch}
+							collapsed
+							label="Secondary navigation"
+						/>
+					</div>
+				) : null}
 				<SidebarAccount
 					user={user}
 					subtitle={accountSubtitle}
@@ -276,6 +323,19 @@ export default function AppShell({
 								label={navLabel}
 							/>
 						</ScrollArea>
+						{bottomNavGroups.length > 0 ? (
+							<div className="shrink-0 px-2.5 pb-2">
+								<WorkspaceSidebarNav
+									groups={bottomNavGroups}
+									pathname={pathname}
+									isLocked={isLocked}
+									onNavigate={closeTablet}
+									onItemPrefetch={onItemPrefetch}
+									collapsed={false}
+									label="Secondary navigation"
+								/>
+							</div>
+						) : null}
 						<SidebarAccount
 							user={user}
 							subtitle={accountSubtitle}
@@ -360,6 +420,19 @@ export default function AppShell({
 											label={navLabel}
 										/>
 									</ScrollArea>
+									{bottomNavGroups.length > 0 ? (
+										<div className="shrink-0 px-2.5 pb-2">
+											<WorkspaceSidebarNav
+												groups={bottomNavGroups}
+												pathname={pathname}
+												isLocked={isLocked}
+												onNavigate={closeMobile}
+												onItemPrefetch={onItemPrefetch}
+												collapsed={false}
+												label="Secondary navigation"
+											/>
+										</div>
+									) : null}
 
 									<SidebarAccount
 										user={user}
@@ -410,7 +483,7 @@ export default function AppShell({
 						<div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
 							{headerRight}
 							<ModeToggle className="size-9" />
-							<NotificationMenu className="size-9" />
+							<NotificationMenu items={notifications} className="size-9" />
 						</div>
 					</div>
 				</header>

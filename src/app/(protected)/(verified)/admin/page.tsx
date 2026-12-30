@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
-import WorkspacePlaceholderView from "@/features/workspace/screens/WorkspacePlaceholderScreen";
+import AdminOverviewScreen from "@/features/admin/overview/screens/AdminOverviewScreen";
 
 export const metadata: Metadata = {
-	title: "Platform Admin Workspace",
+	title: "Overview · Platform Admin",
 };
 
 export default function AdminHomePage() {
-	return <WorkspacePlaceholderView segment="admin" />;
+	return <AdminOverviewScreen />;
 }
