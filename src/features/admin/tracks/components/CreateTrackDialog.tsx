@@ -1,7 +1,10 @@
 "use client";
 
+import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
+import { adminClient } from "@/api/clients/admin.client";
+import { getErrorMessage } from "@/api/errors";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -26,8 +29,15 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import type { AdminCareerTrack } from "@/features/admin/data/types";
-import { useAdminStore } from "@/features/admin/store/admin-store";
+import { useInvalidateAdmin } from "@/features/admin/shared/hooks/use-admin-queries";
+
+function slugifyTrack(name: string): string {
+	return name
+		.toLowerCase()
+		.trim()
+		.replace(/[^a-z0-9]+/g, "-")
+		.replace(/^-+|-+$/g, "");
+}
 
 export default function CreateTrackDialog({
 	open,
@@ -38,26 +48,45 @@ export default function CreateTrackDialog({
 	onOpenChange: (open: boolean) => void;
 	onCreated?: (trackId: string) => void;
 }) {
-	const { createCareerTrack } = useAdminStore();
+	const invalidate = useInvalidateAdmin();
 	const [name, setName] = useState("");
 	const [category, setCategory] = useState("Software Engineering");
-	const [iconKey, setIconKey] = useState<AdminCareerTrack["iconKey"]>("layout");
+	const [icon, setIcon] = useState("layout");
 	const [description, setDescription] = useState("");
 	const [error, setError] = useState<string | null>(null);
 
+	const createMutation = useMutation({
+		mutationFn: () =>
+			adminClient.createCareerTrack({
+				name: name.trim(),
+				slug: slugifyTrack(name),
+				category,
+				description: description.trim(),
+				icon,
+				isActive: false,
+			}),
+		onSuccess: (created) => {
+			toast.success(`Created draft Career Track "${created.name}".`);
+			setName("");
+			setDescription("");
+			setError(null);
+			invalidate.tracks();
+			onOpenChange(false);
+			onCreated?.(created.id);
+		},
+		onError: (err) => setError(getErrorMessage(err)),
+	});
+
 	const handleSubmit = (event: React.FormEvent) => {
 		event.preventDefault();
-		if (!name.trim() || !description.trim()) {
-			setError("Enter a Career Track name and concise role description.");
+		if (name.trim().length < 2 || description.trim().length < 10) {
+			setError(
+				"Enter a Career Track name (≥ 2 chars) and role description (≥ 10 chars).",
+			);
 			return;
 		}
-		const created = createCareerTrack({ name, category, description, iconKey });
-		toast.success(`Created draft Career Track "${created.name}".`);
-		setName("");
-		setDescription("");
 		setError(null);
-		onOpenChange(false);
-		onCreated?.(created.id);
+		createMutation.mutate();
 	};
 
 	return (
@@ -66,8 +95,8 @@ export default function CreateTrackDialog({
 				<DialogHeader>
 					<DialogTitle>Create Career Track</DialogTitle>
 					<DialogDescription>
-						New Career Tracks start in Draft with an initial Role Knowledge Pack
-						and Curriculum scaffold.
+						New Career Tracks start in Draft (inactive) until you attach skills,
+						chapters, and an approved Role Knowledge Pack.
 					</DialogDescription>
 				</DialogHeader>
 				<form
@@ -111,12 +140,7 @@ export default function CreateTrackDialog({
 							</Field>
 							<Field className="gap-1.5">
 								<FieldLabel htmlFor="trk-icon">Track Icon</FieldLabel>
-								<Select
-									value={iconKey}
-									onValueChange={(v) =>
-										setIconKey(v as AdminCareerTrack["iconKey"])
-									}
-								>
+								<Select value={icon} onValueChange={setIcon}>
 									<SelectTrigger id="trk-icon" className="h-9 w-full text-xs">
 										<SelectValue />
 									</SelectTrigger>
@@ -152,7 +176,9 @@ export default function CreateTrackDialog({
 						>
 							Cancel
 						</Button>
-						<Button type="submit">Create Draft Track</Button>
+						<Button type="submit" disabled={createMutation.isPending}>
+							{createMutation.isPending ? "Creating..." : "Create Draft Track"}
+						</Button>
 					</DialogFooter>
 				</form>
 			</DialogContent>

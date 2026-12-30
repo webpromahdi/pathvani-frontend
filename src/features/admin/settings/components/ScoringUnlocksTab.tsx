@@ -1,8 +1,13 @@
 "use client";
 
+import { useMutation } from "@tanstack/react-query";
 import { HistoryIcon, SaveIcon, ShieldAlertIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { adminClient } from "@/api/clients/admin.client";
+import type { AdminConfigVersionHistoryItem } from "@/api/contracts/admin";
+import { getErrorMessage } from "@/api/errors";
+import { ErrorState, LoadingState } from "@/components/shared/QueryState";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -37,55 +42,149 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/ui/table";
-import { Textarea } from "@/components/ui/textarea";
-import type { ScoringConfigVersion } from "@/features/admin/data/types";
-import { useAdminStore } from "@/features/admin/store/admin-store";
+import {
+	useAdminConfigVersionHistory,
+	useAdminScoringSettings,
+	useAdminThresholdSettings,
+	useInvalidateAdmin,
+} from "@/features/admin/shared/hooks/use-admin-queries";
 import { formatIsoTimestampInDhaka } from "@/lib/dhaka-date";
 
 export default function ScoringUnlocksTab() {
-	const { scoringVersions, publishScoringConfig } = useAdminStore();
-	const active = scoringVersions.find((v) => v.isActive) ?? scoringVersions[0];
+	const invalidate = useInvalidateAdmin();
+	const scoringQuery = useAdminScoringSettings();
+	const thresholdsQuery = useAdminThresholdSettings();
+	const historyQuery = useAdminConfigVersionHistory({ page: 1, limit: 15 });
+
+	const weightsCfg = scoringQuery.data?.scoringWeights;
+	const thresholdsCfg = thresholdsQuery.data?.unlockThresholds;
 
 	const [preset, setPreset] = useState<"full_45_15_40" | "pre_peer_60_0_40">(
-		active?.preset ?? "full_45_15_40",
+		"full_45_15_40",
 	);
-	const [practiceWeight, setPracticeWeight] = useState(
-		String(active?.practiceWeight ?? 45),
-	);
-	const [peerWeight, setPeerWeight] = useState(
-		String(active?.peerWeight ?? 15),
-	);
-	const [mentorWeight, setMentorWeight] = useState(
-		String(active?.mentorWeight ?? 40),
-	);
-	const [proUnlock, setProUnlock] = useState(
-		String(active?.proInterviewUnlockThreshold ?? 51),
-	);
-	const [jobsInitial, setJobsInitial] = useState(
-		String(active?.verifiedJobsInitialThreshold ?? 95),
-	);
-	const [jobsContinued, setJobsContinued] = useState(
-		String(active?.verifiedJobsContinuedThreshold ?? 90),
-	);
-	const [minMentors, setMinMentors] = useState(
-		String(active?.minQualifyingMentorInterviews ?? 3),
-	);
-	const [checkpointsMandatory, setCheckpointsMandatory] = useState(
-		active?.requiredCheckpointsMandatory ?? true,
-	);
-	const [calMonths, setCalMonths] = useState(
-		String(active?.mentorCalibrationValidityMonths ?? 6),
-	);
-	const [calMinAgreement, setCalMinAgreement] = useState(
-		String(active?.mentorCalibrationMinAgreement ?? 85),
-	);
+	const [practiceWeight, setPracticeWeight] = useState("45");
+	const [peerWeight, setPeerWeight] = useState("15");
+	const [mentorWeight, setMentorWeight] = useState("40");
+	const [proUnlock, setProUnlock] = useState("51");
+	const [jobsInitial, setJobsInitial] = useState("95");
+	const [jobsContinued, setJobsContinued] = useState("90");
+	const [minMentors, setMinMentors] = useState("3");
+	const [checkpointsMandatory, setCheckpointsMandatory] = useState(true);
+	const [mentorValidityMonths, setMentorValidityMonths] = useState("12");
 
 	const [confirmOpen, setConfirmOpen] = useState(false);
-	const [changeReason, setChangeReason] = useState("");
 	const [snapshotVersion, setSnapshotVersion] =
-		useState<ScoringConfigVersion | null>(null);
+		useState<AdminConfigVersionHistoryItem | null>(null);
 
-	if (!active) return null;
+	useEffect(() => {
+		if (weightsCfg?.payload) {
+			const p = weightsCfg.payload;
+			setPreset(p.mode);
+			setPracticeWeight(String(p.practiceWeight));
+			setPeerWeight(String(p.peerWeight));
+			setMentorWeight(String(p.mentorWeight));
+		}
+	}, [weightsCfg]);
+
+	useEffect(() => {
+		if (thresholdsCfg?.payload) {
+			const t = thresholdsCfg.payload;
+			setProUnlock(String(t.mockInterviewMinPreMentorScore));
+			setJobsInitial(String(t.verifiedJobsInitialReadinessScore));
+			setJobsContinued(String(t.verifiedJobsContinuedReadinessScore));
+			setMinMentors(String(t.passportMinQualifyingInterviews));
+			setCheckpointsMandatory(t.mockInterviewRequireAllCheckpoints);
+			setMentorValidityMonths(String(t.mentorScoreValidityMonths));
+		}
+	}, [thresholdsCfg]);
+
+	const publishMutation = useMutation({
+		mutationFn: async () => {
+			if (!weightsCfg?.payload || !thresholdsCfg?.payload) {
+				throw new Error("Configuration not loaded.");
+			}
+			const wPractice = Number(practiceWeight);
+			const wPeer = Number(peerWeight);
+			const wMentor = Number(mentorWeight);
+
+			const weightsChanged =
+				preset !== weightsCfg.payload.mode ||
+				wPractice !== weightsCfg.payload.practiceWeight ||
+				wPeer !== weightsCfg.payload.peerWeight ||
+				wMentor !== weightsCfg.payload.mentorWeight;
+
+			const thresholdsChanged =
+				Number(proUnlock) !==
+					thresholdsCfg.payload.mockInterviewMinPreMentorScore ||
+				Number(jobsInitial) !==
+					thresholdsCfg.payload.verifiedJobsInitialReadinessScore ||
+				Number(jobsContinued) !==
+					thresholdsCfg.payload.verifiedJobsContinuedReadinessScore ||
+				Number(minMentors) !==
+					thresholdsCfg.payload.passportMinQualifyingInterviews ||
+				checkpointsMandatory !==
+					thresholdsCfg.payload.mockInterviewRequireAllCheckpoints ||
+				Number(mentorValidityMonths) !==
+					thresholdsCfg.payload.mentorScoreValidityMonths;
+
+			if (weightsChanged) {
+				await adminClient.updateScoringSettings({
+					careerTrackId: null,
+					scoringWeights: {
+						...weightsCfg.payload,
+						mode: preset,
+						practiceWeight: wPractice,
+						peerWeight: wPeer,
+						mentorWeight: wMentor,
+					},
+				});
+			}
+
+			if (thresholdsChanged) {
+				const minQual = Number(minMentors) || 3;
+				await adminClient.updateThresholdSettings({
+					careerTrackId: null,
+					unlockThresholds: {
+						...thresholdsCfg.payload,
+						mockInterviewMinPreMentorScore: Number(proUnlock) || 51,
+						mockInterviewRequireAllCheckpoints: checkpointsMandatory,
+						passportMinQualifyingInterviews: minQual,
+						verifiedJobsMinQualifyingInterviews: minQual,
+						verifiedJobsInitialReadinessScore: Number(jobsInitial) || 95,
+						verifiedJobsContinuedReadinessScore: Number(jobsContinued) || 90,
+						mentorScoreValidityMonths: Number(mentorValidityMonths) || 12,
+					},
+				});
+			}
+		},
+		onSuccess: () => {
+			toast.success("Published new versioned scoring configuration.");
+			setConfirmOpen(false);
+			invalidate.settings();
+		},
+		onError: (err) => toast.error(getErrorMessage(err)),
+	});
+
+	if (scoringQuery.isLoading || thresholdsQuery.isLoading) {
+		return <LoadingState label="Loading scoring & unlock settings..." />;
+	}
+
+	if (scoringQuery.isError || thresholdsQuery.isError) {
+		return (
+			<ErrorState
+				title="Unable to load scoring settings"
+				description={getErrorMessage(
+					scoringQuery.error ?? thresholdsQuery.error,
+				)}
+				onRetry={() => {
+					void scoringQuery.refetch();
+					void thresholdsQuery.refetch();
+				}}
+			/>
+		);
+	}
+
+	if (!weightsCfg?.payload || !thresholdsCfg?.payload) return null;
 
 	const wPractice = Number(practiceWeight) || 0;
 	const wPeer = Number(peerWeight) || 0;
@@ -94,17 +193,22 @@ export default function ScoringUnlocksTab() {
 	const weightsValid = weightSum === 100;
 
 	const isDirty =
-		preset !== active.preset ||
-		wPractice !== active.practiceWeight ||
-		wPeer !== active.peerWeight ||
-		wMentor !== active.mentorWeight ||
-		Number(proUnlock) !== active.proInterviewUnlockThreshold ||
-		Number(jobsInitial) !== active.verifiedJobsInitialThreshold ||
-		Number(jobsContinued) !== active.verifiedJobsContinuedThreshold ||
-		Number(minMentors) !== active.minQualifyingMentorInterviews ||
-		checkpointsMandatory !== active.requiredCheckpointsMandatory ||
-		Number(calMonths) !== active.mentorCalibrationValidityMonths ||
-		Number(calMinAgreement) !== active.mentorCalibrationMinAgreement;
+		preset !== weightsCfg.payload.mode ||
+		wPractice !== weightsCfg.payload.practiceWeight ||
+		wPeer !== weightsCfg.payload.peerWeight ||
+		wMentor !== weightsCfg.payload.mentorWeight ||
+		Number(proUnlock) !==
+			thresholdsCfg.payload.mockInterviewMinPreMentorScore ||
+		Number(jobsInitial) !==
+			thresholdsCfg.payload.verifiedJobsInitialReadinessScore ||
+		Number(jobsContinued) !==
+			thresholdsCfg.payload.verifiedJobsContinuedReadinessScore ||
+		Number(minMentors) !==
+			thresholdsCfg.payload.passportMinQualifyingInterviews ||
+		checkpointsMandatory !==
+			thresholdsCfg.payload.mockInterviewRequireAllCheckpoints ||
+		Number(mentorValidityMonths) !==
+			thresholdsCfg.payload.mentorScoreValidityMonths;
 
 	const applyPreset = (next: "full_45_15_40" | "pre_peer_60_0_40") => {
 		setPreset(next);
@@ -120,18 +224,29 @@ export default function ScoringUnlocksTab() {
 	};
 
 	const resetForm = () => {
-		setPreset(active.preset);
-		setPracticeWeight(String(active.practiceWeight));
-		setPeerWeight(String(active.peerWeight));
-		setMentorWeight(String(active.mentorWeight));
-		setProUnlock(String(active.proInterviewUnlockThreshold));
-		setJobsInitial(String(active.verifiedJobsInitialThreshold));
-		setJobsContinued(String(active.verifiedJobsContinuedThreshold));
-		setMinMentors(String(active.minQualifyingMentorInterviews));
-		setCheckpointsMandatory(active.requiredCheckpointsMandatory);
-		setCalMonths(String(active.mentorCalibrationValidityMonths));
-		setCalMinAgreement(String(active.mentorCalibrationMinAgreement));
+		setPreset(weightsCfg.payload.mode);
+		setPracticeWeight(String(weightsCfg.payload.practiceWeight));
+		setPeerWeight(String(weightsCfg.payload.peerWeight));
+		setMentorWeight(String(weightsCfg.payload.mentorWeight));
+		setProUnlock(String(thresholdsCfg.payload.mockInterviewMinPreMentorScore));
+		setJobsInitial(
+			String(thresholdsCfg.payload.verifiedJobsInitialReadinessScore),
+		);
+		setJobsContinued(
+			String(thresholdsCfg.payload.verifiedJobsContinuedReadinessScore),
+		);
+		setMinMentors(
+			String(thresholdsCfg.payload.passportMinQualifyingInterviews),
+		);
+		setCheckpointsMandatory(
+			thresholdsCfg.payload.mockInterviewRequireAllCheckpoints,
+		);
+		setMentorValidityMonths(
+			String(thresholdsCfg.payload.mentorScoreValidityMonths),
+		);
 	};
+
+	const historyItems = historyQuery.data?.items ?? [];
 
 	return (
 		<div className="flex flex-col gap-8">
@@ -147,7 +262,7 @@ export default function ScoringUnlocksTab() {
 						active when they were recorded.
 					</p>
 					<Badge variant="secondary" className="mt-3 font-mono">
-						Active {active.version}
+						Active v{weightsCfg.version}
 					</Badge>
 				</div>
 
@@ -235,6 +350,9 @@ export default function ScoringUnlocksTab() {
 						Evaluated strictly on unrounded floats prior to 2-decimal display
 						rounding.
 					</p>
+					<Badge variant="outline" className="mt-3 font-mono">
+						Thresholds v{thresholdsCfg.version}
+					</Badge>
 				</div>
 
 				<div className="lg:col-span-8">
@@ -246,7 +364,7 @@ export default function ScoringUnlocksTab() {
 							<Input
 								id="th-pro"
 								type="number"
-								min={30}
+								min={0}
 								max={60}
 								value={proUnlock}
 								onChange={(e) => setProUnlock(e.target.value)}
@@ -263,7 +381,7 @@ export default function ScoringUnlocksTab() {
 							<Input
 								id="th-jobs-init"
 								type="number"
-								min={70}
+								min={0}
 								max={100}
 								value={jobsInitial}
 								onChange={(e) => setJobsInitial(e.target.value)}
@@ -280,7 +398,7 @@ export default function ScoringUnlocksTab() {
 							<Input
 								id="th-jobs-cont"
 								type="number"
-								min={65}
+								min={0}
 								max={100}
 								value={jobsContinued}
 								onChange={(e) => setJobsContinued(e.target.value)}
@@ -293,15 +411,15 @@ export default function ScoringUnlocksTab() {
 				</div>
 			</section>
 
-			{/* Section 3: Checkpoints & Mentor Calibration */}
+			{/* Section 3: Checkpoints & Mentor Validity */}
 			<section className="grid grid-cols-1 gap-6 border border-border bg-card p-6 lg:grid-cols-12">
 				<div className="lg:col-span-4">
 					<h2 className="text-sm font-bold text-foreground">
-						Checkpoints &amp; Mentor Calibration
+						Checkpoints &amp; Verification Policy
 					</h2>
 					<p className="mt-1 text-xs/relaxed text-muted-foreground">
-						Controls mandatory Chapter Checkpoints and mentor rubric agreement
-						validity windows.
+						Controls mandatory Chapter Checkpoints and qualifying mentor
+						assessment requirements.
 					</p>
 				</div>
 
@@ -323,7 +441,7 @@ export default function ScoringUnlocksTab() {
 						</label>
 					</div>
 
-					<div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+					<div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
 						<Field className="gap-1.5">
 							<FieldLabel htmlFor="min-mentors">
 								Min Qualifying Mentor Interviews
@@ -332,35 +450,22 @@ export default function ScoringUnlocksTab() {
 								id="min-mentors"
 								type="number"
 								min={1}
-								max={10}
+								max={20}
 								value={minMentors}
 								onChange={(e) => setMinMentors(e.target.value)}
 							/>
 						</Field>
 						<Field className="gap-1.5">
 							<FieldLabel htmlFor="cal-months">
-								Calibration Validity (Months)
+								Mentor Score Validity (Months)
 							</FieldLabel>
 							<Input
 								id="cal-months"
 								type="number"
 								min={1}
-								max={24}
-								value={calMonths}
-								onChange={(e) => setCalMonths(e.target.value)}
-							/>
-						</Field>
-						<Field className="gap-1.5">
-							<FieldLabel htmlFor="cal-min">
-								Min Rubric Agreement (%)
-							</FieldLabel>
-							<Input
-								id="cal-min"
-								type="number"
-								min={60}
-								max={100}
-								value={calMinAgreement}
-								onChange={(e) => setCalMinAgreement(e.target.value)}
+								max={36}
+								value={mentorValidityMonths}
+								onChange={(e) => setMentorValidityMonths(e.target.value)}
 							/>
 						</Field>
 					</div>
@@ -376,15 +481,15 @@ export default function ScoringUnlocksTab() {
 								Unpublished Configuration Diff Preview
 							</p>
 							<p className="mt-1 text-xs text-foreground">
-								Weights: {active.practiceWeight}/{active.peerWeight}/
-								{active.mentorWeight} →{" "}
+								Weights: {weightsCfg.payload.practiceWeight}/
+								{weightsCfg.payload.peerWeight}/
+								{weightsCfg.payload.mentorWeight} →{" "}
 								<strong>
 									{wPractice}/{wPeer}/{wMentor}
 								</strong>{" "}
-								· Pro Unlock: {active.proInterviewUnlockThreshold} →{" "}
-								<strong>{proUnlock}</strong> · Calibration Agreement:{" "}
-								{active.mentorCalibrationMinAgreement}% →{" "}
-								<strong>{calMinAgreement}%</strong>
+								· Pro Unlock:{" "}
+								{thresholdsCfg.payload.mockInterviewMinPreMentorScore} →{" "}
+								<strong>{proUnlock}</strong>
 							</p>
 						</div>
 						<div className="flex items-center gap-2">
@@ -399,7 +504,7 @@ export default function ScoringUnlocksTab() {
 							<Button
 								type="button"
 								size="sm"
-								disabled={!weightsValid}
+								disabled={!weightsValid || publishMutation.isPending}
 								onClick={() => setConfirmOpen(true)}
 							>
 								<SaveIcon data-icon="inline-start" />
@@ -427,59 +532,62 @@ export default function ScoringUnlocksTab() {
 						Configuration Version History
 					</h3>
 				</div>
-				<Table>
-					<TableHeader className="bg-surface/70">
-						<TableRow>
-							<TableHead className="px-4">Version</TableHead>
-							<TableHead className="px-4">Weights (P/Peer/M)</TableHead>
-							<TableHead className="px-4">Unlocks</TableHead>
-							<TableHead className="px-4">Published</TableHead>
-							<TableHead className="px-4">Change Reason</TableHead>
-							<TableHead className="px-4 text-right">Snapshot</TableHead>
-						</TableRow>
-					</TableHeader>
-					<TableBody>
-						{scoringVersions.map((ver) => (
-							<TableRow key={ver.version}>
-								<TableCell className="px-4 py-3">
-									<div className="flex items-center gap-2">
-										<span className="font-mono font-bold text-foreground">
-											{ver.version}
-										</span>
-										{ver.isActive ? (
-											<Badge variant="success">Active</Badge>
-										) : (
-											<Badge variant="outline">Archived</Badge>
-										)}
-									</div>
-								</TableCell>
-								<TableCell className="px-4 py-3 font-mono text-foreground">
-									{ver.practiceWeight} / {ver.peerWeight} / {ver.mentorWeight}
-								</TableCell>
-								<TableCell className="px-4 py-3 font-mono text-muted-foreground">
-									Pro ≥{ver.proInterviewUnlockThreshold} · Jobs ≥
-									{ver.verifiedJobsInitialThreshold}
-								</TableCell>
-								<TableCell className="px-4 py-3 font-mono text-muted-foreground">
-									{formatIsoTimestampInDhaka(ver.publishedAt)}
-								</TableCell>
-								<TableCell className="max-w-xs px-4 py-3 whitespace-normal text-muted-foreground">
-									{ver.changeReason}
-								</TableCell>
-								<TableCell className="px-4 py-3 text-right">
-									<Button
-										type="button"
-										variant="outline"
-										size="xs"
-										onClick={() => setSnapshotVersion(ver)}
-									>
-										Inspect
-									</Button>
-								</TableCell>
+				{historyQuery.isLoading ? (
+					<LoadingState className="py-6" label="Loading version history..." />
+				) : historyItems.length === 0 ? (
+					<p className="p-5 text-xs text-muted-foreground">
+						No versioned configurations recorded yet.
+					</p>
+				) : (
+					<Table>
+						<TableHeader className="bg-surface/70">
+							<TableRow>
+								<TableHead className="px-4">Config Type</TableHead>
+								<TableHead className="px-4">Version</TableHead>
+								<TableHead className="px-4">Published By</TableHead>
+								<TableHead className="px-4">Effective From</TableHead>
+								<TableHead className="px-4 text-right">Snapshot</TableHead>
 							</TableRow>
-						))}
-					</TableBody>
-				</Table>
+						</TableHeader>
+						<TableBody>
+							{historyItems.map((ver) => (
+								<TableRow key={ver.id}>
+									<TableCell className="px-4 py-3 font-mono text-xs text-foreground">
+										{ver.configType}
+									</TableCell>
+									<TableCell className="px-4 py-3">
+										<div className="flex items-center gap-2">
+											<span className="font-mono font-bold text-foreground">
+												v{ver.version}
+											</span>
+											{ver.isActive ? (
+												<Badge variant="success">Active</Badge>
+											) : (
+												<Badge variant="outline">Archived</Badge>
+											)}
+										</div>
+									</TableCell>
+									<TableCell className="px-4 py-3 text-xs text-muted-foreground">
+										{ver.createdByUser?.fullName ?? "System Seed"}
+									</TableCell>
+									<TableCell className="px-4 py-3 font-mono text-xs text-muted-foreground">
+										{formatIsoTimestampInDhaka(ver.effectiveFrom)}
+									</TableCell>
+									<TableCell className="px-4 py-3 text-right">
+										<Button
+											type="button"
+											variant="outline"
+											size="xs"
+											onClick={() => setSnapshotVersion(ver)}
+										>
+											Inspect
+										</Button>
+									</TableCell>
+								</TableRow>
+							))}
+						</TableBody>
+					</Table>
+				)}
 			</section>
 
 			{/* Sensitive Confirmation Dialog */}
@@ -491,23 +599,11 @@ export default function ScoringUnlocksTab() {
 							Confirm Sensitive Scoring Configuration Change
 						</DialogTitle>
 						<DialogDescription>
-							Publishing creates a new immutable version and preserves{" "}
-							{active.version} for historical assessment traceability.
+							Publishing creates a new immutable version in the backend
+							configuration registry and preserves previous versions for
+							historical assessment traceability.
 						</DialogDescription>
 					</DialogHeader>
-					<Field className="gap-1.5">
-						<FieldLabel htmlFor="score-reason">
-							Change Reason (Recorded in Audit Log)
-						</FieldLabel>
-						<Textarea
-							id="score-reason"
-							rows={3}
-							value={changeReason}
-							onChange={(e) => setChangeReason(e.target.value)}
-							placeholder="Explain governance rationale for updating scoring weights or unlock thresholds..."
-							className="text-xs"
-						/>
-					</Field>
 					<DialogFooter>
 						<Button
 							type="button"
@@ -518,28 +614,12 @@ export default function ScoringUnlocksTab() {
 						</Button>
 						<Button
 							type="button"
-							disabled={!changeReason.trim()}
-							onClick={() => {
-								publishScoringConfig({
-									preset,
-									practiceWeight: wPractice,
-									peerWeight: wPeer,
-									mentorWeight: wMentor,
-									proInterviewUnlockThreshold: Number(proUnlock) || 51,
-									verifiedJobsInitialThreshold: Number(jobsInitial) || 95,
-									verifiedJobsContinuedThreshold: Number(jobsContinued) || 90,
-									minQualifyingMentorInterviews: Number(minMentors) || 3,
-									requiredCheckpointsMandatory: checkpointsMandatory,
-									mentorCalibrationValidityMonths: Number(calMonths) || 6,
-									mentorCalibrationMinAgreement: Number(calMinAgreement) || 85,
-									changeReason: changeReason.trim(),
-								});
-								toast.success("Published new versioned scoring configuration.");
-								setChangeReason("");
-								setConfirmOpen(false);
-							}}
+							disabled={publishMutation.isPending}
+							onClick={() => publishMutation.mutate()}
 						>
-							Confirm &amp; Publish
+							{publishMutation.isPending
+								? "Publishing..."
+								: "Confirm & Publish"}
 						</Button>
 					</DialogFooter>
 				</DialogContent>
@@ -552,18 +632,20 @@ export default function ScoringUnlocksTab() {
 					if (!open) setSnapshotVersion(null);
 				}}
 			>
-				<DialogContent className="sm:max-w-md">
+				<DialogContent className="sm:max-w-lg">
 					<DialogHeader>
 						<DialogTitle>
-							Scoring Configuration Snapshot · {snapshotVersion?.version}
+							Configuration Snapshot · {snapshotVersion?.configType} v
+							{snapshotVersion?.version}
 						</DialogTitle>
 						<DialogDescription>
-							Published by {snapshotVersion?.publishedBy}
+							Published by{" "}
+							{snapshotVersion?.createdByUser?.fullName ?? "System Seed"}
 						</DialogDescription>
 					</DialogHeader>
 					{snapshotVersion ? (
 						<pre className="max-h-72 overflow-auto border border-border bg-surface p-3 font-mono text-[11px] text-foreground">
-							{JSON.stringify(snapshotVersion, null, 2)}
+							{JSON.stringify(snapshotVersion.payload, null, 2)}
 						</pre>
 					) : null}
 					<DialogFooter showCloseButton />

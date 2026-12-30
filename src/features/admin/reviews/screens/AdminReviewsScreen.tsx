@@ -1,16 +1,30 @@
 "use client";
 
-import {
-	ArrowDownIcon,
-	ArrowUpIcon,
-	ClipboardListIcon,
-	LockIcon,
-	SearchIcon,
-} from "lucide-react";
+import { useMutation } from "@tanstack/react-query";
+import { ClipboardListIcon, SearchIcon, ShieldOffIcon } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useState } from "react";
+import { toast } from "sonner";
+import { adminClient } from "@/api/clients/admin.client";
+import type {
+	AdminCentralReviewItem,
+	AdminPassportItem,
+	BackendReviewRequestStatus,
+	BackendReviewRequestType,
+} from "@/api/contracts/admin";
+import { getErrorMessage } from "@/api/errors";
+import { ErrorState, LoadingState } from "@/components/shared/QueryState";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/components/ui/dialog";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
 	Select,
@@ -28,36 +42,47 @@ import {
 	TableRow,
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
 import { ADMIN_ROUTES } from "@/config/routes";
-import type {
-	AdminReviewRecord,
-	ReviewPriority,
-} from "@/features/admin/data/types";
 import ReviewDetailSheet, {
-	REVIEW_CATEGORY_LABELS,
+	REVIEW_TYPE_LABELS,
 } from "@/features/admin/reviews/components/ReviewDetailSheet";
 import AdminEmptyState from "@/features/admin/shared/components/AdminEmptyState";
 import AdminPageHeader from "@/features/admin/shared/components/AdminPageHeader";
 import AdminPagination from "@/features/admin/shared/components/AdminPagination";
 import AdminStatusBadge from "@/features/admin/shared/components/AdminStatusBadge";
-import { useAdminStore } from "@/features/admin/store/admin-store";
+import {
+	useAdminCentralReviews,
+	useAdminOverviewSummary,
+	useAdminPassports,
+	useInvalidateAdmin,
+} from "@/features/admin/shared/hooks/use-admin-queries";
 import { formatIsoTimestampInDhaka } from "@/lib/dhaka-date";
 
 const PAGE_SIZE = 8;
 
 type ReviewTab = "open" | "in_review" | "resolved";
 
-const PRIORITY_RANK: Record<ReviewPriority, number> = {
-	urgent: 0,
-	high: 1,
-	medium: 2,
-	low: 3,
+const CATEGORY_TO_BACKEND: Record<
+	string,
+	BackendReviewRequestType | undefined
+> = {
+	interview_dispute: "score_dispute",
+	score_dispute: "score_dispute",
+	technical_issue: "technical_issue",
+	extended_pause: "extended_pause",
+	content_moderation: "content_moderation",
+	fraud_suspicious: "fraud_investigation",
+	fraud_investigation: "fraud_investigation",
+	mentor_screening: "mentor_screening",
+	payment_risk_review: "payment_risk_review",
+	subscription_extension: "subscription_extension",
 };
 
 export default function AdminReviewsScreen() {
 	const router = useRouter();
 	const searchParams = useSearchParams();
-	const { reviews, pendingReviewCount } = useAdminStore();
+	const invalidate = useInvalidateAdmin();
 
 	const urlTab = searchParams.get("tab");
 	const activeTab: ReviewTab =
@@ -67,67 +92,62 @@ export default function AdminReviewsScreen() {
 	const [categoryFilter, setCategoryFilter] = useState(
 		searchParams.get("category") ?? "all",
 	);
-	const [priorityFilter, setPriorityFilter] = useState("all");
-	const [dateFilter, setDateFilter] = useState("all");
-	const [prioritySortDir, setPrioritySortDir] = useState<"desc" | "asc">(
-		"desc",
-	);
 	const [page, setPage] = useState(1);
 
-	const [selectedReviewId, setSelectedReviewId] = useState<string | null>(null);
+	const [selectedReview, setSelectedReview] =
+		useState<AdminCentralReviewItem | null>(null);
+	const [revokeTarget, setRevokeTarget] = useState<AdminPassportItem | null>(
+		null,
+	);
+	const [revokeReason, setRevokeReason] = useState("");
 
-	const selectedReview: AdminReviewRecord | null = useMemo(
-		() => reviews.find((r) => r.id === selectedReviewId) ?? null,
-		[reviews, selectedReviewId],
+	const isPassportsView = categoryFilter === "credential_revocation";
+	const mappedRequestType = CATEGORY_TO_BACKEND[categoryFilter];
+	const statusQueryParam: BackendReviewRequestStatus | undefined =
+		activeTab === "open"
+			? "open"
+			: activeTab === "in_review"
+				? "in_review"
+				: "resolved";
+
+	const summaryQuery = useAdminOverviewSummary();
+	const reviewsQuery = useAdminCentralReviews({
+		page,
+		limit: PAGE_SIZE,
+		status: statusQueryParam,
+		requestType: mappedRequestType,
+		search: search.trim() || undefined,
+	});
+	const passportsQuery = useAdminPassports(
+		{
+			page,
+			limit: PAGE_SIZE,
+			search: search.trim() || undefined,
+		},
+		isPassportsView,
 	);
 
-	const openCount = reviews.filter((r) => r.status === "open").length;
-	const inReviewCount = reviews.filter((r) => r.status === "in_review").length;
-	const resolvedCount = reviews.filter((r) => r.status === "resolved").length;
+	const revokeMutation = useMutation({
+		mutationFn: () => {
+			if (!revokeTarget) throw new Error("Missing passport.");
+			return adminClient.revokePassport(revokeTarget.id, {
+				revocationReason: revokeReason.trim(),
+			});
+		},
+		onSuccess: () => {
+			toast.success("Readiness Passport revoked with audit log entry.");
+			setRevokeTarget(null);
+			setRevokeReason("");
+			invalidate.reviews();
+		},
+		onError: (err) => toast.error(getErrorMessage(err)),
+	});
 
-	const filtered = useMemo(() => {
-		const q = search.trim().toLowerCase();
-		const list = reviews.filter((r) => {
-			if (r.status !== activeTab) return false;
-			if (categoryFilter !== "all" && r.category !== categoryFilter)
-				return false;
-			if (priorityFilter !== "all" && r.priority !== priorityFilter)
-				return false;
-			if (dateFilter === "today" && !r.submittedAt.startsWith("2026-12-30")) {
-				return false;
-			}
-			if (dateFilter === "7d" && r.submittedAt < "2026-12-23T00:00:00+06:00") {
-				return false;
-			}
-			if (
-				q &&
-				!r.title.toLowerCase().includes(q) &&
-				!r.submittedBy.toLowerCase().includes(q) &&
-				!r.relatedRecordLabel.toLowerCase().includes(q)
-			) {
-				return false;
-			}
-			return true;
-		});
-
-		return [...list].sort((a, b) => {
-			const diff = PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority];
-			if (diff !== 0) {
-				return prioritySortDir === "desc" ? diff : -diff;
-			}
-			return b.submittedAt.localeCompare(a.submittedAt);
-		});
-	}, [
-		activeTab,
-		categoryFilter,
-		dateFilter,
-		priorityFilter,
-		prioritySortDir,
-		reviews,
-		search,
-	]);
-
-	const paged = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+	const items = reviewsQuery.data?.items ?? [];
+	const totalItems = reviewsQuery.data?.meta.total ?? 0;
+	const pendingCount = summaryQuery.data?.pendingReviews ?? 0;
+	const passports = passportsQuery.data?.items ?? [];
+	const passportsTotal = passportsQuery.data?.meta.total ?? 0;
 
 	const handleTabChange = (next: string) => {
 		setPage(1);
@@ -143,10 +163,10 @@ export default function AdminReviewsScreen() {
 						variant="secondary"
 						className="h-6 border-primary/15 px-2.5 font-mono text-xs font-semibold text-primary"
 					>
-						{pendingReviewCount} pending
+						{pendingCount} pending
 					</Badge>
 				}
-				description="Review flagged activity, disputes and approval requests."
+				description="Review flagged activity, disputes, extended pauses, fraud investigations, and credential revocations."
 			/>
 
 			<Tabs value={activeTab} onValueChange={handleTabChange} className="gap-5">
@@ -158,19 +178,19 @@ export default function AdminReviewsScreen() {
 						value="open"
 						className="h-10 flex-none px-0 text-sm after:bottom-0 after:bg-primary data-active:font-semibold data-active:text-primary"
 					>
-						Open ({openCount})
+						Open
 					</TabsTrigger>
 					<TabsTrigger
 						value="in_review"
 						className="h-10 flex-none px-0 text-sm after:bottom-0 after:bg-primary data-active:font-semibold data-active:text-primary"
 					>
-						In Review ({inReviewCount})
+						In Review
 					</TabsTrigger>
 					<TabsTrigger
 						value="resolved"
 						className="h-10 flex-none px-0 text-sm after:bottom-0 after:bg-primary data-active:font-semibold data-active:text-primary"
 					>
-						Resolved ({resolvedCount})
+						Resolved
 					</TabsTrigger>
 				</TabsList>
 
@@ -187,7 +207,11 @@ export default function AdminReviewsScreen() {
 								setSearch(e.target.value);
 								setPage(1);
 							}}
-							placeholder="Search request title, user, or record ID..."
+							placeholder={
+								isPassportsView
+									? "Search verification code or learner..."
+									: "Search reason or target type..."
+							}
 							className="h-9 pl-9 text-xs"
 						/>
 					</div>
@@ -200,13 +224,12 @@ export default function AdminReviewsScreen() {
 								setPage(1);
 							}}
 						>
-							<SelectTrigger className="h-9 w-48 text-xs">
+							<SelectTrigger className="h-9 w-56 text-xs">
 								<SelectValue placeholder="All Categories" />
 							</SelectTrigger>
 							<SelectContent position="popper">
 								<SelectItem value="all">All Categories</SelectItem>
-								<SelectItem value="ai_content">AI-Generated Content</SelectItem>
-								<SelectItem value="interview_dispute">
+								<SelectItem value="score_dispute">
 									Interview Disputes
 								</SelectItem>
 								<SelectItem value="technical_issue">
@@ -218,186 +241,81 @@ export default function AdminReviewsScreen() {
 								<SelectItem value="content_moderation">
 									Content Moderation
 								</SelectItem>
-								<SelectItem value="fraud_suspicious">
+								<SelectItem value="fraud_investigation">
 									Fraud &amp; Suspicious Activity
 								</SelectItem>
-								<SelectItem value="credential_revocation">
-									Credential Revocation (Feature 8)
+								<SelectItem value="payment_risk_review">
+									Payment Risk Review
 								</SelectItem>
-							</SelectContent>
-						</Select>
-
-						<Select
-							value={priorityFilter}
-							onValueChange={(v) => {
-								setPriorityFilter(v);
-								setPage(1);
-							}}
-						>
-							<SelectTrigger className="h-9 w-36 text-xs">
-								<SelectValue placeholder="All Priorities" />
-							</SelectTrigger>
-							<SelectContent position="popper">
-								<SelectItem value="all">All Priorities</SelectItem>
-								<SelectItem value="urgent">Urgent</SelectItem>
-								<SelectItem value="high">High</SelectItem>
-								<SelectItem value="medium">Medium</SelectItem>
-								<SelectItem value="low">Low</SelectItem>
-							</SelectContent>
-						</Select>
-
-						<Select
-							value={dateFilter}
-							onValueChange={(v) => {
-								setDateFilter(v);
-								setPage(1);
-							}}
-						>
-							<SelectTrigger className="h-9 w-32 text-xs">
-								<SelectValue placeholder="All Dates" />
-							</SelectTrigger>
-							<SelectContent position="popper">
-								<SelectItem value="all">All Dates</SelectItem>
-								<SelectItem value="today">Today</SelectItem>
-								<SelectItem value="7d">Last 7 days</SelectItem>
+								<SelectItem value="mentor_screening">
+									Mentor Screening
+								</SelectItem>
+								<SelectItem value="credential_revocation">
+									Readiness Passports &amp; Revocation
+								</SelectItem>
 							</SelectContent>
 						</Select>
 					</div>
 				</div>
 
-				{/* Feature 8 gated category notice */}
-				{categoryFilter === "credential_revocation" ? (
-					<div className="flex items-start gap-3 border border-border bg-surface p-5 text-xs">
-						<LockIcon className="mt-0.5 size-4 shrink-0 text-primary" />
-						<div>
-							<p className="font-semibold text-foreground">
-								Credential Revocation activates with Feature 8 (Readiness
-								Passport)
-							</p>
-							<p className="mt-1 text-muted-foreground">
-								Once Readiness Passports are enabled, revocation requests for
-								fraudulent or invalidated credentials will route directly into
-								this unified Reviews queue with full cryptographic audit trails.
-							</p>
-						</div>
-					</div>
-				) : null}
-
-				<TabsContent value={activeTab} className="mt-0">
-					{filtered.length === 0 ? (
+				{/* Passports Revocation Directory */}
+				{isPassportsView ? (
+					passportsQuery.isLoading ? (
+						<LoadingState label="Loading Readiness Passports..." />
+					) : passportsQuery.isError ? (
+						<ErrorState
+							title="Unable to load Readiness Passports"
+							description={getErrorMessage(passportsQuery.error)}
+							onRetry={() => void passportsQuery.refetch()}
+						/>
+					) : passports.length === 0 ? (
 						<AdminEmptyState
-							icon={ClipboardListIcon}
-							title={
-								activeTab === "open"
-									? "No open review requests"
-									: activeTab === "in_review"
-										? "No items currently in review"
-										: "No resolved requests match"
-							}
-							description="Adjust your search, category, priority, or date filter."
+							icon={ShieldOffIcon}
+							title="No Readiness Passports issued"
+							description="Passports issued to qualified learners appear here for audit and revocation governance."
 						/>
 					) : (
 						<div className="border border-border bg-card">
 							<Table>
 								<TableHeader className="bg-surface/80">
 									<TableRow className="hover:bg-transparent">
-										<TableHead className="px-4 font-semibold text-foreground">
-											Request
-										</TableHead>
-										<TableHead className="px-4 font-semibold text-foreground">
-											Category
-										</TableHead>
-										<TableHead className="px-4 font-semibold text-foreground">
-											Submitted By
-										</TableHead>
-										<TableHead className="px-4 font-semibold text-foreground">
-											Date
-										</TableHead>
-										<TableHead className="px-4 font-semibold text-foreground">
-											<button
-												type="button"
-												onClick={() =>
-													setPrioritySortDir((prev) =>
-														prev === "desc" ? "asc" : "desc",
-													)
-												}
-												className="inline-flex cursor-pointer items-center gap-1 font-semibold text-foreground hover:text-primary"
-											>
-												Priority
-												{prioritySortDir === "desc" ? (
-													<ArrowDownIcon
-														className="size-3.5"
-														aria-hidden="true"
-													/>
-												) : (
-													<ArrowUpIcon
-														className="size-3.5"
-														aria-hidden="true"
-													/>
-												)}
-											</button>
-										</TableHead>
-										<TableHead className="px-4 font-semibold text-foreground">
-											Status
-										</TableHead>
-										<TableHead className="px-4 text-right font-semibold text-foreground">
-											Actions
-										</TableHead>
+										<TableHead className="px-4">Verification Code</TableHead>
+										<TableHead className="px-4">Assessment Level</TableHead>
+										<TableHead className="px-4">Issued</TableHead>
+										<TableHead className="px-4">Status</TableHead>
+										<TableHead className="px-4 text-right">Actions</TableHead>
 									</TableRow>
 								</TableHeader>
 								<TableBody>
-									{paged.map((item) => (
-										<TableRow
-											key={item.id}
-											className="cursor-pointer"
-											onClick={() => setSelectedReviewId(item.id)}
-										>
-											<TableCell className="max-w-sm px-4 py-3.5 whitespace-normal">
-												<p className="text-[13px] font-semibold text-foreground">
-													{item.title}
-												</p>
-												<p className="mt-0.5 text-xs text-muted-foreground">
-													{item.relatedRecordLabel}
-												</p>
+									{passports.map((passport) => (
+										<TableRow key={passport.id}>
+											<TableCell className="px-4 py-3 font-mono text-xs font-semibold text-foreground">
+												{passport.verificationCode}
 											</TableCell>
-											<TableCell className="px-4 py-3.5">
-												<Badge
-													variant="outline"
-													className="h-6 px-2.5 text-[11px] font-medium"
-												>
-													{REVIEW_CATEGORY_LABELS[item.category]}
-												</Badge>
+											<TableCell className="px-4 py-3 text-xs text-foreground capitalize">
+												{passport.assessmentLevel.replace(/_/g, " ")}
 											</TableCell>
-											<TableCell className="px-4 py-3.5">
-												<p className="text-[13px] font-medium text-foreground">
-													{item.submittedBy}
-												</p>
-												<p className="text-xs text-muted-foreground">
-													{item.submittedByRole}
-												</p>
+											<TableCell className="px-4 py-3 font-mono text-xs text-muted-foreground">
+												{formatIsoTimestampInDhaka(passport.issuedAt)}
 											</TableCell>
-											<TableCell className="px-4 py-3.5 font-mono text-xs text-muted-foreground">
-												{formatIsoTimestampInDhaka(item.submittedAt)}
+											<TableCell className="px-4 py-3">
+												<AdminStatusBadge status={passport.status} />
 											</TableCell>
-											<TableCell className="px-4 py-3.5">
-												<AdminStatusBadge status={item.priority} />
-											</TableCell>
-											<TableCell className="px-4 py-3.5">
-												<AdminStatusBadge status={item.status} />
-											</TableCell>
-											<TableCell
-												className="px-4 py-3.5 text-right"
-												onClick={(e) => e.stopPropagation()}
-											>
-												<Button
-													type="button"
-													variant="outline"
-													size="sm"
-													className="h-7 px-3 text-xs font-medium"
-													onClick={() => setSelectedReviewId(item.id)}
-												>
-													Review
-												</Button>
+											<TableCell className="px-4 py-3 text-right">
+												{passport.status !== "revoked" ? (
+													<Button
+														type="button"
+														variant="destructive"
+														size="xs"
+														onClick={() => setRevokeTarget(passport)}
+													>
+														Revoke
+													</Button>
+												) : (
+													<span className="text-xs text-muted-foreground">
+														Revoked
+													</span>
+												)}
 											</TableCell>
 										</TableRow>
 									))}
@@ -405,22 +323,186 @@ export default function AdminReviewsScreen() {
 							</Table>
 							<AdminPagination
 								page={page}
-								totalItems={filtered.length}
+								totalItems={passportsTotal}
 								pageSize={PAGE_SIZE}
 								onPageChange={setPage}
 							/>
 						</div>
-					)}
-				</TabsContent>
+					)
+				) : (
+					<TabsContent value={activeTab} className="mt-0">
+						{reviewsQuery.isLoading ? (
+							<LoadingState label="Loading review queue..." />
+						) : reviewsQuery.isError ? (
+							<ErrorState
+								title="Unable to load review requests"
+								description={getErrorMessage(reviewsQuery.error)}
+								onRetry={() => void reviewsQuery.refetch()}
+							/>
+						) : items.length === 0 ? (
+							<AdminEmptyState
+								icon={ClipboardListIcon}
+								title={
+									activeTab === "open"
+										? "No open review requests"
+										: activeTab === "in_review"
+											? "No items currently in review"
+											: "No resolved requests match"
+								}
+								description="Adjust your search or category filter."
+							/>
+						) : (
+							<div className="border border-border bg-card">
+								<Table>
+									<TableHeader className="bg-surface/80">
+										<TableRow className="hover:bg-transparent">
+											<TableHead className="px-4 font-semibold text-foreground">
+												Request
+											</TableHead>
+											<TableHead className="px-4 font-semibold text-foreground">
+												Category
+											</TableHead>
+											<TableHead className="px-4 font-semibold text-foreground">
+												Submitted By
+											</TableHead>
+											<TableHead className="px-4 font-semibold text-foreground">
+												Date
+											</TableHead>
+											<TableHead className="px-4 font-semibold text-foreground">
+												Status
+											</TableHead>
+											<TableHead className="px-4 text-right font-semibold text-foreground">
+												Actions
+											</TableHead>
+										</TableRow>
+									</TableHeader>
+									<TableBody>
+										{items.map((item) => (
+											<TableRow
+												key={item.id}
+												className="cursor-pointer"
+												onClick={() => setSelectedReview(item)}
+											>
+												<TableCell className="max-w-sm px-4 py-3.5 whitespace-normal">
+													<p className="line-clamp-2 text-[13px] font-semibold text-foreground">
+														{item.reason}
+													</p>
+													<p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+														{item.targetType} · {item.targetId.slice(0, 8)}
+													</p>
+												</TableCell>
+												<TableCell className="px-4 py-3.5">
+													<Badge
+														variant="outline"
+														className="h-6 px-2.5 text-[11px] font-medium"
+													>
+														{REVIEW_TYPE_LABELS[item.requestType] ??
+															item.requestType}
+													</Badge>
+												</TableCell>
+												<TableCell className="px-4 py-3.5">
+													<p className="text-[13px] font-medium text-foreground">
+														{item.submittedBy.fullName}
+													</p>
+													<p className="text-xs text-muted-foreground">
+														{item.submittedBy.email ?? "—"}
+													</p>
+												</TableCell>
+												<TableCell className="px-4 py-3.5 font-mono text-xs text-muted-foreground">
+													{formatIsoTimestampInDhaka(item.createdAt)}
+												</TableCell>
+												<TableCell className="px-4 py-3.5">
+													<AdminStatusBadge status={item.status} />
+												</TableCell>
+												<TableCell
+													className="px-4 py-3.5 text-right"
+													onClick={(e) => e.stopPropagation()}
+												>
+													<Button
+														type="button"
+														variant="outline"
+														size="sm"
+														className="h-7 px-3 text-xs font-medium"
+														onClick={() => setSelectedReview(item)}
+													>
+														Review
+													</Button>
+												</TableCell>
+											</TableRow>
+										))}
+									</TableBody>
+								</Table>
+								<AdminPagination
+									page={page}
+									totalItems={totalItems}
+									pageSize={PAGE_SIZE}
+									onPageChange={setPage}
+								/>
+							</div>
+						)}
+					</TabsContent>
+				)}
 			</Tabs>
 
 			<ReviewDetailSheet
 				review={selectedReview}
 				open={Boolean(selectedReview)}
 				onOpenChange={(open) => {
-					if (!open) setSelectedReviewId(null);
+					if (!open) setSelectedReview(null);
 				}}
 			/>
+
+			<Dialog
+				open={Boolean(revokeTarget)}
+				onOpenChange={(open) => {
+					if (!open) {
+						setRevokeTarget(null);
+						setRevokeReason("");
+					}
+				}}
+			>
+				<DialogContent className="sm:max-w-md">
+					<DialogHeader>
+						<DialogTitle>
+							Revoke Passport · {revokeTarget?.verificationCode}
+						</DialogTitle>
+						<DialogDescription>
+							Passports are permanently revoked, never deleted. Provide a clear
+							audit reason (minimum 10 characters).
+						</DialogDescription>
+					</DialogHeader>
+					<Field className="gap-1.5">
+						<FieldLabel htmlFor="revoke-reason">Revocation Reason</FieldLabel>
+						<Textarea
+							id="revoke-reason"
+							rows={3}
+							value={revokeReason}
+							onChange={(e) => setRevokeReason(e.target.value)}
+							placeholder="Document confirmed fraud or invalidated assessment evidence..."
+							className="text-xs"
+						/>
+					</Field>
+					<DialogFooter>
+						<Button
+							type="button"
+							variant="outline"
+							onClick={() => setRevokeTarget(null)}
+						>
+							Cancel
+						</Button>
+						<Button
+							type="button"
+							variant="destructive"
+							disabled={
+								revokeReason.trim().length < 10 || revokeMutation.isPending
+							}
+							onClick={() => revokeMutation.mutate()}
+						>
+							{revokeMutation.isPending ? "Revoking..." : "Confirm Revocation"}
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
 		</div>
 	);
 }

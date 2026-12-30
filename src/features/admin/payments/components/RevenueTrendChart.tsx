@@ -2,12 +2,16 @@
 
 import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import {
+	type AdminRevenueSeriesBucket,
+	poishaToBdt,
+} from "@/api/contracts/admin";
+import {
 	type ChartConfig,
 	ChartContainer,
 	ChartTooltip,
 	ChartTooltipContent,
 } from "@/components/ui/chart";
-import type { DailyActivationPoint } from "@/features/admin/data/types";
+import { formatShortMonthDay } from "@/lib/dhaka-date";
 
 const revenueChartConfig = {
 	settledBdt: {
@@ -24,33 +28,40 @@ export default function RevenueTrendChart({
 	series,
 	rangeDays,
 }: {
-	series: DailyActivationPoint[];
+	series: AdminRevenueSeriesBucket[];
 	rangeDays: 7 | 30 | 90;
 }) {
-	const sliced = series.slice(-rangeDays).map((point) => ({
-		date: point.date,
-		label: point.label,
-		settledBdt: point.settledBdt,
-		refundsBdt: point.refundsBdt,
+	const mapped = series.map((point) => ({
+		date: point.bucketDate,
+		label: formatShortMonthDay(point.bucketDate.slice(0, 10)),
+		settledBdt: poishaToBdt(point.grossPassPoisha),
+		refundsBdt: poishaToBdt(point.refundedPoisha),
 	}));
 
+	if (mapped.length === 0) {
+		return (
+			<div className="flex h-[156px] items-center justify-center border border-dashed border-border text-xs text-muted-foreground">
+				No settled payment activity in the selected window.
+			</div>
+		);
+	}
+
 	const customTicks =
-		rangeDays === 30 && sliced.length >= 30
+		rangeDays === 30 && mapped.length >= 25
 			? [
-					sliced[0]?.label,
-					sliced[6]?.label,
-					sliced[12]?.label,
-					sliced[18]?.label,
-					sliced[24]?.label,
-					sliced[29]?.label,
+					mapped[0]?.label,
+					mapped[Math.floor(mapped.length * 0.25)]?.label,
+					mapped[Math.floor(mapped.length * 0.5)]?.label,
+					mapped[Math.floor(mapped.length * 0.75)]?.label,
+					mapped[mapped.length - 1]?.label,
 				].filter((v): v is string => Boolean(v))
-			: rangeDays === 90 && sliced.length >= 90
+			: rangeDays === 90 && mapped.length >= 60
 				? [
-						sliced[0]?.label,
-						sliced[22]?.label,
-						sliced[45]?.label,
-						sliced[67]?.label,
-						sliced[89]?.label,
+						mapped[0]?.label,
+						mapped[Math.floor(mapped.length * 0.25)]?.label,
+						mapped[Math.floor(mapped.length * 0.5)]?.label,
+						mapped[Math.floor(mapped.length * 0.75)]?.label,
+						mapped[mapped.length - 1]?.label,
 					].filter((v): v is string => Boolean(v))
 				: undefined;
 
@@ -58,7 +69,7 @@ export default function RevenueTrendChart({
 		<figure className="flex flex-col">
 			<ChartContainer config={revenueChartConfig} className="h-[156px] w-full">
 				<AreaChart
-					data={sliced}
+					data={mapped}
 					margin={{ top: 6, right: 12, left: 0, bottom: 0 }}
 					accessibilityLayer
 				>
@@ -90,8 +101,7 @@ export default function RevenueTrendChart({
 						tickMargin={6}
 					/>
 					<YAxis
-						domain={[0, 180000]}
-						ticks={[0, 45000, 90000, 135000, 180000]}
+						domain={[0, "auto"]}
 						tickLine={false}
 						axisLine={false}
 						fontSize={11}

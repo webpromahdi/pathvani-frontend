@@ -1,8 +1,4 @@
 import { ADMIN_ROUTES } from "@/config/routes";
-import type {
-	AdminBatchRecord,
-	AdminCareerTrack,
-} from "@/features/admin/data/types";
 
 export interface AdminRouteHandle {
 	title: string;
@@ -11,10 +7,15 @@ export interface AdminRouteHandle {
 	showTrackFilter?: boolean;
 }
 
+export interface AdminBreadcrumbLookup {
+	id: string;
+	name: string;
+}
+
 export function getAdminRouteHandle(
 	pathname: string,
-	batches: AdminBatchRecord[],
-	tracks: AdminCareerTrack[],
+	batches: readonly AdminBreadcrumbLookup[],
+	tracks: readonly AdminBreadcrumbLookup[],
 ): AdminRouteHandle {
 	const normalized =
 		pathname.endsWith("/") && pathname.length > 1

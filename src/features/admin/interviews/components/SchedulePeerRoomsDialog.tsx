@@ -1,8 +1,11 @@
 "use client";
 
+import { useMutation } from "@tanstack/react-query";
 import { CalendarPlusIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { adminClient } from "@/api/clients/admin.client";
+import { getErrorMessage } from "@/api/errors";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -27,8 +30,13 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
-import { ADMIN_REFERENCE_TODAY } from "@/features/admin/data/seed";
-import { useAdminStore } from "@/features/admin/store/admin-store";
+import {
+	useAdminBatchesList,
+	useAdminTrackChapters,
+	useAdminTracksList,
+	useInvalidateAdmin,
+} from "@/features/admin/shared/hooks/use-admin-queries";
+import { toDhakaDateString } from "@/lib/dhaka-date";
 
 interface SchedulePeerRoomsDialogProps {
 	open: boolean;
@@ -37,40 +45,59 @@ interface SchedulePeerRoomsDialogProps {
 	initialBatchId?: string;
 }
 
+const TIME_SLOTS = [
+	{ label: "7:00 PM BST", hhmm: "19:00" },
+	{ label: "7:30 PM BST", hhmm: "19:30" },
+	{ label: "8:00 PM BST", hhmm: "20:00" },
+	{ label: "8:30 PM BST", hhmm: "20:30" },
+	{ label: "9:00 PM BST", hhmm: "21:00" },
+	{ label: "9:30 PM BST", hhmm: "21:30" },
+] as const;
+
 export default function SchedulePeerRoomsDialog({
 	open,
 	onOpenChange,
 	initialTrackId,
 	initialBatchId,
 }: SchedulePeerRoomsDialogProps) {
-	const { tracks, batches, scheduleBulkPeerRooms } = useAdminStore();
+	const invalidate = useInvalidateAdmin();
+	const tracksQuery = useAdminTracksList();
+	const batchesQuery = useAdminBatchesList({ limit: 100 });
 
-	const [trackId, setTrackId] = useState(
-		initialTrackId || tracks[0]?.id || "trk-frontend",
-	);
-	const compatibleBatches = useMemo(
-		() => batches.filter((b) => b.trackId === trackId && b.status !== "closed"),
-		[batches, trackId],
-	);
-	const [batchId, setBatchId] = useState(
-		initialBatchId || compatibleBatches[0]?.id || "",
-	);
+	const tracks = (tracksQuery.data?.items ?? []).filter((t) => t.isActive);
+	const batches = batchesQuery.data?.items ?? [];
 
-	const selectedTrack = tracks.find((t) => t.id === trackId);
-	const availableTopics = useMemo(() => {
-		if (!selectedTrack) return [];
-		return selectedTrack.skills.flatMap((s) => s.chapters.map((c) => c.title));
-	}, [selectedTrack]);
-
-	const [topic, setTopic] = useState(availableTopics[0] ?? "");
-	const [scheduledDate, setScheduledDate] = useState(ADMIN_REFERENCE_TODAY);
-	const [startTime, setStartTime] = useState("8:00 PM");
+	const [trackId, setTrackId] = useState(initialTrackId ?? "");
+	const [batchId, setBatchId] = useState(initialBatchId ?? "");
+	const [topicSkillNodeId, setTopicSkillNodeId] = useState("");
+	const [difficulty, setDifficulty] = useState<
+		"beginner" | "intermediate" | "advanced"
+	>("intermediate");
+	const [scheduledDate, setScheduledDate] = useState(() =>
+		toDhakaDateString(new Date()),
+	);
+	const [startHhmm, setStartHhmm] = useState("20:00");
 	const [roomCount, setRoomCount] = useState("3");
 	const [error, setError] = useState<string | null>(null);
 
 	useEffect(() => {
-		if (initialTrackId) setTrackId(initialTrackId);
-	}, [initialTrackId]);
+		if (initialTrackId) {
+			setTrackId(initialTrackId);
+		} else if (!trackId && tracks[0]) {
+			setTrackId(tracks[0].id);
+		}
+	}, [initialTrackId, trackId, tracks]);
+
+	const compatibleBatches = useMemo(
+		() =>
+			batches.filter(
+				(b) =>
+					b.careerTrackId === trackId &&
+					b.status !== "archived" &&
+					b.status !== "completed",
+			),
+		[batches, trackId],
+	);
 
 	useEffect(() => {
 		if (initialBatchId) {
@@ -80,45 +107,68 @@ export default function SchedulePeerRoomsDialog({
 		}
 	}, [batchId, compatibleBatches, initialBatchId]);
 
-	useEffect(() => {
-		if (!availableTopics.includes(topic)) {
-			setTopic(availableTopics[0] ?? "Technical Fundamentals");
-		}
-	}, [availableTopics, topic]);
+	const chaptersQuery = useAdminTrackChapters(trackId);
+	const chapters = chaptersQuery.data?.chapters ?? [];
 
-	const parsedRoomCount = Math.min(8, Math.max(1, Number(roomCount) || 1));
+	useEffect(() => {
+		if (
+			chapters.length > 0 &&
+			!chapters.some((c) => c.topicNodeId === topicSkillNodeId)
+		) {
+			setTopicSkillNodeId(chapters[0]?.topicNodeId ?? "");
+		}
+	}, [chapters, topicSkillNodeId]);
+
+	const parsedRoomCount = Math.min(20, Math.max(1, Number(roomCount) || 1));
 	const batchObj = batches.find((b) => b.id === batchId);
 
 	const previewRooms = useMemo(() => {
-		const prefix = batchObj
-			? batchObj.name.replace("Batch ", "").slice(0, 10)
-			: "Track";
+		const prefix = batchObj ? `${batchObj.code} Squad Room` : "Squad Room";
+		const slotLabel =
+			TIME_SLOTS.find((s) => s.hhmm === startHhmm)?.label ?? startHhmm;
 		return Array.from({ length: parsedRoomCount }, (_, i) => ({
-			name: `${prefix} Squad Room ${String.fromCharCode(65 + i)}${i + 1}`,
+			name: `${prefix} #${i + 1}`,
 			seats: 6,
-			slot: `${scheduledDate} · ${startTime} (45 min)`,
+			slot: `${scheduledDate} · ${slotLabel}`,
 		}));
-	}, [batchObj, parsedRoomCount, scheduledDate, startTime]);
+	}, [batchObj, parsedRoomCount, scheduledDate, startHhmm]);
+
+	const scheduleMutation = useMutation({
+		mutationFn: () => {
+			const startAtIso = `${scheduledDate}T${startHhmm}:00+06:00`;
+			const prefix = batchObj ? `${batchObj.code} Squad Room` : "Squad Room";
+			return adminClient.bulkSchedulePeerRooms({
+				careerTrackId: trackId,
+				...(batchId ? { batchId } : {}),
+				topicSkillNodeId,
+				difficulty,
+				startAt: startAtIso,
+				roomCount: parsedRoomCount,
+				intervalMinutes: 60,
+				cutoffLeadMinutes: 2,
+				capacity: 6,
+				roomLabelPrefix: prefix.slice(0, 60),
+			});
+		},
+		onSuccess: (created) => {
+			toast.success(
+				`Scheduled ${created.length} six-seat Peer Squad ${created.length === 1 ? "Room" : "Rooms"}.`,
+			);
+			setError(null);
+			invalidate.interviews();
+			onOpenChange(false);
+		},
+		onError: (err) => setError(getErrorMessage(err)),
+	});
 
 	const handleSubmit = (event: React.FormEvent) => {
 		event.preventDefault();
-		if (!batchId || !topic.trim() || !scheduledDate) {
-			setError("Select a Career Track, Batch, topic, and schedule date.");
+		if (!trackId || !topicSkillNodeId || !scheduledDate) {
+			setError("Select a Career Track, topic chapter, and schedule date.");
 			return;
 		}
-		const created = scheduleBulkPeerRooms({
-			trackId,
-			batchId,
-			topic,
-			scheduledDate,
-			startTime,
-			roomCount: parsedRoomCount,
-		});
-		toast.success(
-			`Scheduled ${created.length} six-seat Peer Squad ${created.length === 1 ? "Room" : "Rooms"} for ${batchObj?.name ?? "batch"}.`,
-		);
 		setError(null);
-		onOpenChange(false);
+		scheduleMutation.mutate();
 	};
 
 	return (
@@ -143,7 +193,7 @@ export default function SchedulePeerRoomsDialog({
 								<FieldLabel htmlFor="pr-track">Career Track</FieldLabel>
 								<Select value={trackId} onValueChange={setTrackId}>
 									<SelectTrigger id="pr-track" className="h-9 w-full text-xs">
-										<SelectValue />
+										<SelectValue placeholder="Select track" />
 									</SelectTrigger>
 									<SelectContent position="popper">
 										{tracks.map((t) => (
@@ -156,15 +206,21 @@ export default function SchedulePeerRoomsDialog({
 							</Field>
 
 							<Field className="gap-1.5">
-								<FieldLabel htmlFor="pr-batch">Target Batch</FieldLabel>
-								<Select value={batchId} onValueChange={setBatchId}>
+								<FieldLabel htmlFor="pr-batch">
+									Target Batch (Optional)
+								</FieldLabel>
+								<Select
+									value={batchId || "none"}
+									onValueChange={(v) => setBatchId(v === "none" ? "" : v)}
+								>
 									<SelectTrigger id="pr-batch" className="h-9 w-full text-xs">
-										<SelectValue placeholder="Select batch" />
+										<SelectValue placeholder="Any active batch" />
 									</SelectTrigger>
 									<SelectContent position="popper">
+										<SelectItem value="none">Track-wide (Any Batch)</SelectItem>
 										{compatibleBatches.map((b) => (
 											<SelectItem key={b.id} value={b.id}>
-												{b.name} ({b.memberCount}/{b.capacity})
+												{b.name} ({b.enrolledCount}/{b.capacity})
 											</SelectItem>
 										))}
 									</SelectContent>
@@ -172,21 +228,45 @@ export default function SchedulePeerRoomsDialog({
 							</Field>
 						</div>
 
-						<Field className="gap-1.5">
-							<FieldLabel htmlFor="pr-topic">Interview Topic</FieldLabel>
-							<Select value={topic} onValueChange={setTopic}>
-								<SelectTrigger id="pr-topic" className="h-9 w-full text-xs">
-									<SelectValue placeholder="Select topic" />
-								</SelectTrigger>
-								<SelectContent position="popper">
-									{availableTopics.map((t) => (
-										<SelectItem key={t} value={t}>
-											{t}
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-						</Field>
+						<div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+							<Field className="gap-1.5 sm:col-span-2">
+								<FieldLabel htmlFor="pr-topic">Interview Topic</FieldLabel>
+								<Select
+									value={topicSkillNodeId}
+									onValueChange={setTopicSkillNodeId}
+								>
+									<SelectTrigger id="pr-topic" className="h-9 w-full text-xs">
+										<SelectValue placeholder="Select topic chapter" />
+									</SelectTrigger>
+									<SelectContent position="popper">
+										{chapters.map((c) => (
+											<SelectItem key={c.topicNodeId} value={c.topicNodeId}>
+												{c.name}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							</Field>
+
+							<Field className="gap-1.5">
+								<FieldLabel htmlFor="pr-diff">Difficulty</FieldLabel>
+								<Select
+									value={difficulty}
+									onValueChange={(v) =>
+										setDifficulty(v as "beginner" | "intermediate" | "advanced")
+									}
+								>
+									<SelectTrigger id="pr-diff" className="h-9 w-full text-xs">
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent position="popper">
+										<SelectItem value="beginner">Beginner</SelectItem>
+										<SelectItem value="intermediate">Intermediate</SelectItem>
+										<SelectItem value="advanced">Advanced</SelectItem>
+									</SelectContent>
+								</Select>
+							</Field>
+						</div>
 
 						<div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
 							<Field className="gap-1.5">
@@ -200,29 +280,26 @@ export default function SchedulePeerRoomsDialog({
 							</Field>
 							<Field className="gap-1.5">
 								<FieldLabel htmlFor="pr-time">Start Time</FieldLabel>
-								<Select value={startTime} onValueChange={setStartTime}>
+								<Select value={startHhmm} onValueChange={setStartHhmm}>
 									<SelectTrigger id="pr-time" className="h-9 w-full text-xs">
 										<SelectValue />
 									</SelectTrigger>
 									<SelectContent position="popper">
-										<SelectItem value="7:00 PM">7:00 PM BST</SelectItem>
-										<SelectItem value="7:30 PM">7:30 PM BST</SelectItem>
-										<SelectItem value="8:00 PM">8:00 PM BST</SelectItem>
-										<SelectItem value="8:30 PM">8:30 PM BST</SelectItem>
-										<SelectItem value="9:00 PM">9:00 PM BST</SelectItem>
-										<SelectItem value="9:30 PM">9:30 PM BST</SelectItem>
+										{TIME_SLOTS.map((slot) => (
+											<SelectItem key={slot.hhmm} value={slot.hhmm}>
+												{slot.label}
+											</SelectItem>
+										))}
 									</SelectContent>
 								</Select>
 							</Field>
 							<Field className="gap-1.5">
-								<FieldLabel htmlFor="pr-count">
-									Rooms to create (1–8)
-								</FieldLabel>
+								<FieldLabel htmlFor="pr-count">Rooms (1–20)</FieldLabel>
 								<Input
 									id="pr-count"
 									type="number"
 									min={1}
-									max={8}
+									max={20}
 									value={roomCount}
 									onChange={(e) => setRoomCount(e.target.value)}
 								/>
@@ -266,10 +343,11 @@ export default function SchedulePeerRoomsDialog({
 						>
 							Cancel
 						</Button>
-						<Button type="submit">
+						<Button type="submit" disabled={scheduleMutation.isPending}>
 							<CalendarPlusIcon data-icon="inline-start" />
-							Create {parsedRoomCount}{" "}
-							{parsedRoomCount === 1 ? "Room" : "Rooms"}
+							{scheduleMutation.isPending
+								? "Scheduling..."
+								: `Create ${parsedRoomCount} ${parsedRoomCount === 1 ? "Room" : "Rooms"}`}
 						</Button>
 					</DialogFooter>
 				</form>

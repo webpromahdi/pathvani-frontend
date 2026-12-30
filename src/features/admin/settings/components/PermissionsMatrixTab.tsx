@@ -1,11 +1,9 @@
 "use client";
 
-import { LockIcon, SaveIcon } from "lucide-react";
-import { useState } from "react";
-import { toast } from "sonner";
+import { LockIcon } from "lucide-react";
+import { getErrorMessage } from "@/api/errors";
+import { ErrorState, LoadingState } from "@/components/shared/QueryState";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
 	Table,
 	TableBody,
@@ -14,137 +12,106 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/ui/table";
-import type {
-	AdminSubRole,
-	RolePermissionMatrixRow,
-} from "@/features/admin/data/types";
-import AdminConfirmDialog from "@/features/admin/shared/components/AdminConfirmDialog";
-import { useAdminStore } from "@/features/admin/store/admin-store";
-
-const ROLE_COLUMNS: { key: AdminSubRole; label: string }[] = [
-	{ key: "super_admin", label: "Super Admin" },
-	{ key: "operations_admin", label: "Operations Admin" },
-	{ key: "content_curator", label: "Content Curator" },
-	{ key: "finance_support", label: "Finance & Support" },
-];
+import { useAdminRolesPermissions } from "@/features/admin/shared/hooks/use-admin-queries";
 
 export default function PermissionsMatrixTab() {
-	const { permissionMatrix, savePermissionMatrix } = useAdminStore();
-	const [draft, setDraft] =
-		useState<RolePermissionMatrixRow[]>(permissionMatrix);
-	const [confirmOpen, setConfirmOpen] = useState(false);
+	const rolesQuery = useAdminRolesPermissions();
 
-	const isDirty = JSON.stringify(draft) !== JSON.stringify(permissionMatrix);
+	if (rolesQuery.isLoading) {
+		return <LoadingState label="Loading role permissions matrix..." />;
+	}
 
-	const toggleCell = (capabilityId: string, role: AdminSubRole) => {
-		setDraft((prev) =>
-			prev.map((row) => {
-				if (row.capabilityId !== capabilityId || row.locked) return row;
-				return { ...row, [role]: !row[role] };
-			}),
+	if (rolesQuery.isError) {
+		return (
+			<ErrorState
+				title="Unable to load role permissions"
+				description={getErrorMessage(rolesQuery.error)}
+				onRetry={() => void rolesQuery.refetch()}
+			/>
 		);
-	};
+	}
+
+	const roles = rolesQuery.data?.roles ?? [];
 
 	return (
 		<div className="flex flex-col gap-5">
 			<section className="border border-border bg-card">
 				<div className="border-b border-border px-5 py-4">
 					<h2 className="text-sm font-bold text-foreground">
-						Role-Based Permission Matrix
+						Single-Tenant Role &amp; Permission Governance
 					</h2>
 					<p className="mt-0.5 text-xs text-muted-foreground">
-						Enforce least-privilege access across Platform Admin sub-roles.
-						Single-tenant architecture excludes Batch Admin roles; core scoring
-						integrity locks cannot be overridden.
+						Server-enforced access control across Pathvani roles. Core scoring
+						integrity locks (no direct Readiness Score editing, append-only
+						Score Ledger) are enforced in backend services and database
+						triggers.
 					</p>
 				</div>
 
 				<Table>
 					<TableHeader className="bg-surface/70">
 						<TableRow>
-							<TableHead className="px-4">Capability</TableHead>
-							<TableHead className="px-4">Module</TableHead>
-							{ROLE_COLUMNS.map((col) => (
-								<TableHead key={col.key} className="px-4 text-center">
-									{col.label}
-								</TableHead>
-							))}
+							<TableHead className="px-4">Role</TableHead>
+							<TableHead className="px-4">Accounts</TableHead>
+							<TableHead className="px-4">Data Isolation Scope</TableHead>
+							<TableHead className="px-4">Server Capabilities</TableHead>
 						</TableRow>
 					</TableHeader>
 					<TableBody>
-						{draft.map((row) => (
-							<TableRow key={row.capabilityId}>
-								<TableCell className="max-w-sm px-4 py-3 whitespace-normal">
-									<div className="flex items-center gap-2">
-										<p className="font-medium text-foreground">
-											{row.capability}
-										</p>
-										{row.locked ? (
-											<LockIcon
-												className="size-3.5 shrink-0 text-destructive"
-												aria-label="Locked policy"
-											/>
-										) : null}
+						{roles.map((role) => (
+							<TableRow key={role.role}>
+								<TableCell className="px-4 py-3.5 align-top">
+									<p className="font-semibold text-foreground">
+										{role.displayName}
+									</p>
+									<p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+										{role.selfRegistrationAllowed
+											? "Self-registration"
+											: "Admin-provisioned"}
+									</p>
+								</TableCell>
+								<TableCell className="px-4 py-3.5 align-top font-mono text-xs">
+									<p className="font-semibold text-foreground">
+										{role.counts.total} total
+									</p>
+									<p className="text-[11px] text-muted-foreground">
+										{role.counts.active} active · {role.counts.suspended}{" "}
+										suspended
+									</p>
+								</TableCell>
+								<TableCell className="max-w-xs px-4 py-3.5 align-top whitespace-normal text-xs text-muted-foreground">
+									{role.dataScope}
+								</TableCell>
+								<TableCell className="px-4 py-3.5 align-top">
+									<div className="flex flex-wrap gap-1">
+										{role.capabilities.map((cap) => (
+											<Badge
+												key={cap}
+												variant="outline"
+												className="font-mono text-[10px]"
+											>
+												{cap}
+											</Badge>
+										))}
 									</div>
-									{row.lockReason ? (
-										<p className="mt-0.5 text-[11px] text-muted-foreground">
-											{row.lockReason}
-										</p>
-									) : null}
 								</TableCell>
-								<TableCell className="px-4 py-3">
-									<Badge variant="outline">{row.module}</Badge>
-								</TableCell>
-								{ROLE_COLUMNS.map((col) => (
-									<TableCell key={col.key} className="px-4 py-3 text-center">
-										<div className="flex justify-center">
-											<Checkbox
-												checked={row[col.key]}
-												disabled={row.locked || col.key === "super_admin"}
-												aria-label={`${row.capability} for ${col.label}`}
-												onCheckedChange={() =>
-													toggleCell(row.capabilityId, col.key)
-												}
-											/>
-										</div>
-									</TableCell>
-								))}
 							</TableRow>
 						))}
 					</TableBody>
 				</Table>
 			</section>
 
-			<div className="flex justify-end gap-2">
-				<Button
-					type="button"
-					variant="outline"
-					disabled={!isDirty}
-					onClick={() => setDraft(permissionMatrix)}
-				>
-					Cancel
-				</Button>
-				<Button
-					type="button"
-					disabled={!isDirty}
-					onClick={() => setConfirmOpen(true)}
-				>
-					<SaveIcon data-icon="inline-start" />
-					Save Permission Matrix
-				</Button>
+			<div className="flex items-start gap-2.5 border border-border bg-surface/50 px-4 py-3 text-xs text-muted-foreground">
+				<LockIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
+				<p>
+					<strong className="text-foreground">
+						Immutable Integrity Policy:
+					</strong>{" "}
+					Direct Readiness Score modification, in-place Score Ledger mutation,
+					and interview video recording storage are permanently disabled for all
+					roles including Platform Admin.
+				</p>
 			</div>
-
-			<AdminConfirmDialog
-				open={confirmOpen}
-				onOpenChange={setConfirmOpen}
-				title="Apply updated Role Permission Matrix?"
-				description="Immediately updates administrative permissions for all sub-roles and appends an audit log entry."
-				confirmLabel="Save Permissions"
-				onConfirm={() => {
-					savePermissionMatrix(draft);
-					toast.success("Role permission matrix updated.");
-				}}
-			/>
 		</div>
 	);
 }

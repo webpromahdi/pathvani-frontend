@@ -1,5 +1,6 @@
 "use client";
 
+import { useMutation } from "@tanstack/react-query";
 import {
 	CalendarClockIcon,
 	CheckCircle2Icon,
@@ -8,7 +9,11 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { adminClient } from "@/api/clients/admin.client";
+import type { AdminPeerRoomItem } from "@/api/contracts/admin";
+import { getErrorMessage } from "@/api/errors";
 import InitialsAvatar from "@/components/shared/InitialsAvatar";
+import { ErrorState, LoadingState } from "@/components/shared/QueryState";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
@@ -22,14 +27,17 @@ import {
 	SheetHeader,
 	SheetTitle,
 } from "@/components/ui/sheet";
-import type { AdminPeerRoomRecord } from "@/features/admin/data/types";
 import AdminConfirmDialog from "@/features/admin/shared/components/AdminConfirmDialog";
 import AdminStatusBadge from "@/features/admin/shared/components/AdminStatusBadge";
-import { useAdminStore } from "@/features/admin/store/admin-store";
-import { formatDhakaDateDayMonthYear } from "@/lib/dhaka-date";
+import {
+	useAdminPeerRoomParticipants,
+	useAdminPeerRoomTurns,
+	useInvalidateAdmin,
+} from "@/features/admin/shared/hooks/use-admin-queries";
+import { formatIsoTimestampInDhaka, toDhakaDateString } from "@/lib/dhaka-date";
 
 interface PeerRoomDetailSheetProps {
-	room: AdminPeerRoomRecord | null;
+	room: AdminPeerRoomItem | null;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }
@@ -39,20 +47,54 @@ export default function PeerRoomDetailSheet({
 	open,
 	onOpenChange,
 }: PeerRoomDetailSheetProps) {
-	const { getBatchName, getTrackName, reschedulePeerRoom, cancelPeerRoom } =
-		useAdminStore();
+	const invalidate = useInvalidateAdmin();
+	const participantsQuery = useAdminPeerRoomParticipants(
+		open && room ? room.id : null,
+	);
+	const turnsQuery = useAdminPeerRoomTurns(open && room ? room.id : null);
 
 	const [rescheduleMode, setRescheduleMode] = useState(false);
-	const [nextDate, setNextDate] = useState(room?.scheduledDate ?? "2026-12-31");
-	const [nextTime, setNextTime] = useState(
-		room?.scheduledTimeLabel ?? "8:00 PM – 8:45 PM",
-	);
+	const [nextDate, setNextDate] = useState(() => toDhakaDateString(new Date()));
+	const [nextTime, setNextTime] = useState("20:00");
 	const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
+
+	const rescheduleMutation = useMutation({
+		mutationFn: () => {
+			if (!room) throw new Error("Missing room.");
+			return adminClient.updatePeerRoom(room.id, {
+				scheduledStartAt: `${nextDate}T${nextTime}:00+06:00`,
+				reason: "Rescheduled by Platform Admin.",
+			});
+		},
+		onSuccess: () => {
+			toast.success(`Rescheduled ${room?.roomLabel}.`);
+			setRescheduleMode(false);
+			invalidate.interviews();
+		},
+		onError: (err) => toast.error(getErrorMessage(err)),
+	});
+
+	const cancelMutation = useMutation({
+		mutationFn: () => {
+			if (!room) throw new Error("Missing room.");
+			return adminClient.updatePeerRoom(room.id, {
+				status: "cancelled",
+				reason: "Cancelled by Platform Admin.",
+			});
+		},
+		onSuccess: () => {
+			toast.success(`Cancelled ${room?.roomLabel}.`);
+			invalidate.interviews();
+			onOpenChange(false);
+		},
+		onError: (err) => toast.error(getErrorMessage(err)),
+	});
 
 	if (!room) return null;
 
-	const readyCount = room.participants.filter((p) => p.ready).length;
-	const attendedCount = room.participants.filter((p) => p.attended).length;
+	const participants = participantsQuery.data?.participants ?? [];
+	const attendance = participantsQuery.data?.attendanceSummary;
+	const turns = turnsQuery.data?.turns ?? [];
 
 	return (
 		<>
@@ -65,10 +107,10 @@ export default function PeerRoomDetailSheet({
 						<div className="flex items-start justify-between gap-3">
 							<div className="min-w-0">
 								<SheetTitle className="text-base font-bold">
-									{room.roomName}
+									{room.roomLabel}
 								</SheetTitle>
 								<SheetDescription className="mt-0.5 text-xs">
-									{getTrackName(room.trackId)} · {getBatchName(room.batchId)}
+									{room.careerTrackName} · {room.topicName}
 								</SheetDescription>
 							</div>
 							<AdminStatusBadge status={room.status} />
@@ -81,29 +123,27 @@ export default function PeerRoomDetailSheet({
 							<section className="grid grid-cols-2 gap-3 border border-border bg-surface/50 p-4 text-xs sm:grid-cols-4">
 								<div>
 									<p className="text-muted-foreground">Scheduled</p>
-									<p className="mt-0.5 font-medium text-foreground">
-										{formatDhakaDateDayMonthYear(room.scheduledDate)}
-									</p>
-									<p className="font-mono text-[11px] text-muted-foreground">
-										{room.scheduledTimeLabel}
+									<p className="mt-0.5 font-mono text-[11px] font-medium text-foreground">
+										{formatIsoTimestampInDhaka(room.scheduledStartAt)}
 									</p>
 								</div>
 								<div>
 									<p className="text-muted-foreground">Reserved</p>
 									<p className="mt-0.5 font-mono text-base font-bold text-foreground tabular-nums">
-										{room.participants.length} / {room.maxSeats}
+										{attendance?.totalJoined ?? room.joinedCount} /{" "}
+										{room.capacity}
 									</p>
 								</div>
 								<div>
 									<p className="text-muted-foreground">Ready</p>
 									<p className="mt-0.5 font-mono text-base font-bold text-foreground tabular-nums">
-										{readyCount}
+										{attendance?.readyCount ?? room.readyCount}
 									</p>
 								</div>
 								<div>
-									<p className="text-muted-foreground">Live Attendance</p>
+									<p className="text-muted-foreground">Connected</p>
 									<p className="mt-0.5 font-mono text-base font-bold text-foreground tabular-nums">
-										{attendedCount}
+										{attendance?.connectedCount ?? room.connectedCount}
 									</p>
 								</div>
 							</section>
@@ -120,40 +160,53 @@ export default function PeerRoomDetailSheet({
 							{/* Participant List */}
 							<section className="flex flex-col gap-2.5">
 								<h3 className="font-mono text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase">
-									Reserved Participants ({room.participants.length}/6)
+									Reserved Participants ({participants.length}/{room.capacity})
 								</h3>
-								{room.participants.length === 0 ? (
+								{participantsQuery.isLoading ? (
+									<LoadingState
+										className="py-4"
+										label="Loading participants..."
+									/>
+								) : participantsQuery.isError ? (
+									<ErrorState
+										title="Failed to load participants"
+										description={getErrorMessage(participantsQuery.error)}
+										onRetry={() => void participantsQuery.refetch()}
+									/>
+								) : participants.length === 0 ? (
 									<p className="border border-border bg-card p-4 text-xs text-muted-foreground">
 										No learners have reserved seats in this Squad Room yet.
 									</p>
 								) : (
 									<ul className="divide-y divide-border border border-border bg-card">
-										{room.participants.map((p) => (
+										{participants.map((p) => (
 											<li
-												key={p.learnerId}
+												key={p.id}
 												className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs"
 											>
 												<div className="flex items-center gap-2.5">
-													<InitialsAvatar name={p.learnerName} size="sm" />
+													<InitialsAvatar name={p.fullName} size="sm" />
 													<div>
 														<p className="font-medium text-foreground">
-															{p.learnerName}
+															{p.fullName}
 														</p>
-														{p.assignedPair ? (
-															<p className="text-[11px] text-muted-foreground">
-																1-on-1 Pair #{p.assignedPair}
-															</p>
-														) : null}
+														<p className="text-[11px] text-muted-foreground">
+															Seat #{p.seatNumber} · {p.email ?? "—"}
+														</p>
 													</div>
 												</div>
 												<div className="flex items-center gap-1.5">
-													<Badge variant={p.ready ? "success" : "outline"}>
-														{p.ready ? "Ready" : "Not Ready"}
+													<Badge
+														variant={
+															p.lobbyStatus === "ready" ? "success" : "outline"
+														}
+													>
+														{p.lobbyStatus}
 													</Badge>
-													{p.attended ? (
+													{p.liveStatus === "connected" ? (
 														<Badge variant="secondary">
 															<CheckCircle2Icon className="size-3" />
-															Present
+															Live
 														</Badge>
 													) : null}
 												</div>
@@ -168,31 +221,33 @@ export default function PeerRoomDetailSheet({
 								<h3 className="font-mono text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase">
 									1-on-1 Interview Turn Schedule
 								</h3>
-								{room.turns.length === 0 ? (
+								{turnsQuery.isLoading ? (
+									<LoadingState className="py-4" label="Loading turns..." />
+								) : turns.length === 0 ? (
 									<p className="border border-border bg-card p-4 text-xs text-muted-foreground">
 										Role-swap pairings generate automatically once lobby
 										readiness finalizes.
 									</p>
 								) : (
 									<ul className="divide-y divide-border border border-border bg-card">
-										{room.turns.map((turn) => (
+										{turns.map((turn) => (
 											<li
-												key={`${turn.pairNumber}-${turn.turnLabel}-${turn.interviewerName}`}
+												key={turn.id}
 												className="flex flex-col gap-1 px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between"
 											>
 												<div>
 													<p className="font-medium text-foreground">
-														Pair #{turn.pairNumber} · {turn.turnLabel}
+														Turn #{turn.turnNumber} (Rev {turn.revision})
 													</p>
 													<p className="text-muted-foreground">
-														Interviewer: {turn.interviewerName} → Candidate:{" "}
-														{turn.candidateName}
+														Interviewer: {turn.interviewerName ?? "—"} →
+														Candidate: {turn.candidateName ?? "—"}
 													</p>
 												</div>
 												<div className="flex items-center gap-2">
-													<span className="font-mono text-[11px] text-muted-foreground">
-														{turn.timeWindow}
-													</span>
+													{turn.scorecardSubmitted ? (
+														<Badge variant="success">Scorecard</Badge>
+													) : null}
 													<AdminStatusBadge status={turn.status} />
 												</div>
 											</li>
@@ -201,13 +256,13 @@ export default function PeerRoomDetailSheet({
 								)}
 							</section>
 
-							{room.status !== "completed" && room.status !== "cancelled" ? (
+							{room.status === "open" || room.status === "lobby_open" ? (
 								<>
 									<Separator />
 									{rescheduleMode ? (
 										<div className="flex flex-col gap-3 border border-border bg-surface/50 p-4">
 											<p className="text-xs font-semibold text-foreground">
-												Reschedule Squad Room
+												Reschedule Squad Room (Asia/Dhaka)
 											</p>
 											<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
 												<Field className="gap-1.5">
@@ -223,10 +278,11 @@ export default function PeerRoomDetailSheet({
 												</Field>
 												<Field className="gap-1.5">
 													<FieldLabel htmlFor="resched-time">
-														Time Slot (BST)
+														Start Time (24h BST)
 													</FieldLabel>
 													<Input
 														id="resched-time"
+														type="time"
 														value={nextTime}
 														onChange={(e) => setNextTime(e.target.value)}
 													/>
@@ -244,13 +300,12 @@ export default function PeerRoomDetailSheet({
 												<Button
 													type="button"
 													size="sm"
-													onClick={() => {
-														reschedulePeerRoom(room.id, nextDate, nextTime);
-														toast.success(`Rescheduled ${room.roomName}.`);
-														setRescheduleMode(false);
-													}}
+													disabled={rescheduleMutation.isPending}
+													onClick={() => rescheduleMutation.mutate()}
 												>
-													Save New Schedule
+													{rescheduleMutation.isPending
+														? "Saving..."
+														: "Save New Schedule"}
 												</Button>
 											</div>
 										</div>
@@ -260,8 +315,9 @@ export default function PeerRoomDetailSheet({
 												type="button"
 												variant="outline"
 												onClick={() => {
-													setNextDate(room.scheduledDate);
-													setNextTime(room.scheduledTimeLabel);
+													setNextDate(
+														toDhakaDateString(new Date(room.scheduledStartAt)),
+													);
 													setRescheduleMode(true);
 												}}
 											>
@@ -271,6 +327,7 @@ export default function PeerRoomDetailSheet({
 											<Button
 												type="button"
 												variant="destructive"
+												disabled={cancelMutation.isPending}
 												onClick={() => setConfirmCancelOpen(true)}
 											>
 												<XCircleIcon data-icon="inline-start" />
@@ -289,14 +346,10 @@ export default function PeerRoomDetailSheet({
 				open={confirmCancelOpen}
 				onOpenChange={setConfirmCancelOpen}
 				destructive
-				title={`Cancel ${room.roomName}?`}
+				title={`Cancel ${room.roomLabel}?`}
 				description="Cancelling notifies all reserved learners and preserves their practice credits without penalty."
 				confirmLabel="Cancel Room"
-				onConfirm={() => {
-					cancelPeerRoom(room.id);
-					toast.success(`Cancelled ${room.roomName}.`);
-					onOpenChange(false);
-				}}
+				onConfirm={() => cancelMutation.mutate()}
 			/>
 		</>
 	);

@@ -1,5 +1,6 @@
 "use client";
 
+import { useMutation } from "@tanstack/react-query";
 import {
 	BookOpenIcon,
 	ChevronDownIcon,
@@ -9,107 +10,105 @@ import {
 	LayersIcon,
 	PlusIcon,
 	SaveIcon,
+	SparklesIcon,
+	Trash2Icon,
 } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
+import { adminClient } from "@/api/clients/admin.client";
+import type {
+	AdminCareerTrackDetail,
+	AdminSkillTreeNode,
+} from "@/api/contracts/admin";
+import { getErrorMessage } from "@/api/errors";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import type {
-	AdminCareerTrack,
-	QuestionDifficulty,
-} from "@/features/admin/data/types";
-import { useAdminStore } from "@/features/admin/store/admin-store";
+import {
+	useAdminMissions,
+	useAdminTrackChapters,
+	useInvalidateAdmin,
+} from "@/features/admin/shared/hooks/use-admin-queries";
 import { cn } from "@/lib/utils";
 
-type SelectedNode =
-	| { kind: "skill"; skillId: string }
-	| { kind: "chapter"; skillId: string; chapterId: string }
-	| { kind: "concept"; skillId: string; chapterId: string; conceptId: string };
+function makeSlug(prefix: string): string {
+	return `${prefix}-${Date.now().toString(36)}`;
+}
+
+function findNode(
+	tree: AdminSkillTreeNode[],
+	nodeId: string,
+): AdminSkillTreeNode | null {
+	for (const node of tree) {
+		if (node.id === nodeId) return node;
+		const child = findNode(node.children ?? [], nodeId);
+		if (child) return child;
+	}
+	return null;
+}
 
 export default function CurriculumWorkspaceTab({
-	track,
+	trackDetail,
 }: {
-	track: AdminCareerTrack;
+	trackDetail: AdminCareerTrackDetail;
 }) {
-	const { updateTrackCurriculum } = useAdminStore();
+	const invalidate = useInvalidateAdmin();
+	const trackId = trackDetail.careerTrack.id;
+	const skills = trackDetail.skillTree;
 
-	const initialSkill = track.skills[0];
+	const chaptersQuery = useAdminTrackChapters(trackId);
+	const missionsQuery = useAdminMissions({
+		careerTrackId: trackId,
+		limit: 100,
+	});
+
 	const [expandedIds, setExpandedIds] = useState<Set<string>>(() => {
 		const ids = new Set<string>();
-		for (const s of track.skills) {
+		for (const s of skills) {
 			ids.add(s.id);
-			for (const c of s.chapters) {
+			for (const c of s.children ?? []) {
 				ids.add(c.id);
 			}
 		}
 		return ids;
 	});
 
-	const [selected, setSelected] = useState<SelectedNode | null>(
-		initialSkill ? { kind: "skill", skillId: initialSkill.id } : null,
+	const [selectedNodeId, setSelectedNodeId] = useState<string | null>(
+		skills[0]?.id ?? null,
 	);
 
-	// Form draft state synced whenever selection changes
-	const selectedSkill = selected
-		? track.skills.find((s) => s.id === selected.skillId)
-		: undefined;
-	const selectedChapter =
-		selected && selected.kind !== "skill"
-			? selectedSkill?.chapters.find((c) => c.id === selected.chapterId)
-			: undefined;
-	const selectedConcept =
-		selected && selected.kind === "concept"
-			? selectedChapter?.concepts.find((c) => c.id === selected.conceptId)
-			: undefined;
+	const selectedNode = useMemo(
+		() => (selectedNodeId ? findNode(skills, selectedNodeId) : null),
+		[selectedNodeId, skills],
+	);
 
-	const [titleDraft, setTitleDraft] = useState(selectedSkill?.title ?? "");
-	const [descDraft, setDescDraft] = useState(selectedSkill?.description ?? "");
+	const [nameDraft, setNameDraft] = useState(selectedNode?.name ?? "");
+	const [descDraft, setDescDraft] = useState(selectedNode?.description ?? "");
 	const [weightDraft, setWeightDraft] = useState(
-		String(selectedSkill?.weightPercent ?? 30),
+		String(selectedNode?.weight ?? 20),
 	);
-	const [checkpointRequired, setCheckpointRequired] = useState(true);
-	const [checkpointPassScore, setCheckpointPassScore] = useState("75");
-	const [checkpointMinutes, setCheckpointMinutes] = useState("8");
-	const [difficultyDraft, setDifficultyDraft] =
-		useState<QuestionDifficulty>("intermediate");
-	const [newMissionTitle, setNewMissionTitle] = useState("");
-	const [newMissionIsCheckpoint, setNewMissionIsCheckpoint] = useState(false);
+	const [checkpointRequired, setCheckpointRequired] = useState(
+		selectedNode?.isCheckpointRequired ?? false,
+	);
+	const [checkpointPassScore, setCheckpointPassScore] = useState("70");
+	const [checkpointMinutes, setCheckpointMinutes] = useState("10");
 
-	const selectNode = (node: SelectedNode) => {
-		setSelected(node);
-		const skill = track.skills.find((s) => s.id === node.skillId);
-		if (node.kind === "skill" && skill) {
-			setTitleDraft(skill.title);
-			setDescDraft(skill.description);
-			setWeightDraft(String(skill.weightPercent));
-		} else if (node.kind === "chapter" && skill) {
-			const chap = skill.chapters.find((c) => c.id === node.chapterId);
-			if (chap) {
-				setTitleDraft(chap.title);
-				setDescDraft(chap.description);
-				setCheckpointRequired(chap.checkpointRequired);
-				setCheckpointPassScore(String(chap.checkpointPassScore));
-				setCheckpointMinutes(String(chap.checkpointDurationMinutes));
-			}
-		} else if (node.kind === "concept" && skill) {
-			const chap = skill.chapters.find((c) => c.id === node.chapterId);
-			const concept = chap?.concepts.find((c) => c.id === node.conceptId);
-			if (concept) {
-				setTitleDraft(concept.title);
-				setDescDraft(concept.summary);
-				setDifficultyDraft(concept.difficulty);
-			}
+	const selectNode = (node: AdminSkillTreeNode) => {
+		setSelectedNodeId(node.id);
+		setNameDraft(node.name);
+		setDescDraft(node.description ?? "");
+		setWeightDraft(String(node.weight ?? 20));
+		setCheckpointRequired(node.isCheckpointRequired);
+		if (node.nodeType === "topic") {
+			const chapterInfo = chaptersQuery.data?.chapters.find(
+				(c) => c.topicNodeId === node.id,
+			);
+			const firstCheckpoint = chapterInfo?.checkpointMissions[0];
+			setCheckpointPassScore(String(firstCheckpoint?.passThreshold ?? 70));
+			setCheckpointMinutes(String(firstCheckpoint?.estimatedMinutes ?? 10));
 		}
 	};
 
@@ -122,186 +121,101 @@ export default function CurriculumWorkspaceTab({
 		});
 	};
 
-	const handleAddSkill = () => {
-		const newSkillId = `sk-${Date.now()}`;
-		updateTrackCurriculum(
-			track.id,
-			(current) => ({
-				...current,
-				skills: [
-					...current.skills,
-					{
-						id: newSkillId,
-						title: "New Technical Skill",
-						weightPercent: 10,
-						description: "Define core technical outcomes for this skill.",
-						chapters: [],
-					},
-				],
+	const createNodeMutation = useMutation({
+		mutationFn: (body: {
+			nodeType: "skill" | "topic" | "concept";
+			parentId?: string | null;
+			name: string;
+		}) =>
+			adminClient.createSkillNode(trackId, {
+				nodeType: body.nodeType,
+				parentId: body.parentId ?? null,
+				slug: makeSlug(body.nodeType),
+				name: body.name,
+				description: `Defined ${body.nodeType} scope.`,
+				isCheckpointRequired: body.nodeType === "topic",
+				weight: body.nodeType === "skill" ? 10 : 0,
 			}),
-			"Added new skill node to curriculum hierarchy.",
-		);
-		setExpandedIds((prev) => new Set(prev).add(newSkillId));
-		setSelected({ kind: "skill", skillId: newSkillId });
-		setTitleDraft("New Technical Skill");
-		setDescDraft("Define core technical outcomes for this skill.");
-		setWeightDraft("10");
-		toast.success("Added skill node.");
-	};
+		onSuccess: () => {
+			toast.success("Curriculum node added.");
+			invalidate.tracks();
+		},
+		onError: (err) => toast.error(getErrorMessage(err)),
+	});
 
-	const handleAddChapter = (skillId: string) => {
-		const newChapId = `ch-${Date.now()}`;
-		updateTrackCurriculum(
-			track.id,
-			(current) => ({
-				...current,
-				skills: current.skills.map((s) =>
-					s.id === skillId
-						? {
-								...s,
-								chapters: [
-									...s.chapters,
-									{
-										id: newChapId,
-										title: "New Topic Chapter",
-										description: "Chapter description and checkpoint scope.",
-										checkpointRequired: true,
-										checkpointPassScore: 75,
-										checkpointDurationMinutes: 8,
-										concepts: [],
-									},
-								],
-							}
-						: s,
-				),
+	const saveNodeMutation = useMutation({
+		mutationFn: async () => {
+			if (!selectedNode) return;
+			await adminClient.updateSkillNode(trackId, selectedNode.id, {
+				name: nameDraft.trim(),
+				description: descDraft.trim() || null,
+				...(selectedNode.nodeType === "skill"
+					? { weight: Math.max(0, Math.min(100, Number(weightDraft) || 0)) }
+					: {}),
+				...(selectedNode.nodeType === "topic"
+					? { isCheckpointRequired: checkpointRequired }
+					: {}),
+			});
+			if (selectedNode.nodeType === "topic") {
+				await adminClient.updateChapterCheckpoint(trackId, selectedNode.id, {
+					isCheckpointRequired: checkpointRequired,
+					passThreshold: Math.max(
+						40,
+						Math.min(100, Number(checkpointPassScore) || 70),
+					),
+					estimatedMinutes: Math.max(
+						3,
+						Math.min(60, Number(checkpointMinutes) || 10),
+					),
+				});
+			}
+		},
+		onSuccess: () => {
+			toast.success("Curriculum changes saved.");
+			invalidate.tracks();
+		},
+		onError: (err) => toast.error(getErrorMessage(err)),
+	});
+
+	const deleteNodeMutation = useMutation({
+		mutationFn: (nodeId: string) =>
+			adminClient.deleteSkillNode(trackId, nodeId),
+		onSuccess: () => {
+			toast.success("Deleted unused curriculum node.");
+			setSelectedNodeId(null);
+			invalidate.tracks();
+		},
+		onError: (err) => toast.error(getErrorMessage(err)),
+	});
+
+	const generateMissionMutation = useMutation({
+		mutationFn: (params: {
+			conceptNodeId?: string;
+			chapterNodeId?: string;
+			missionType: "standard" | "chapter_checkpoint";
+		}) =>
+			adminClient.generateAdminMission({
+				careerTrackId: trackId,
+				...params,
+				difficulty: "intermediate",
+				approveImmediately: false,
 			}),
-			"Added new chapter topic with required checkpoint.",
-		);
-		setExpandedIds((prev) => new Set(prev).add(skillId).add(newChapId));
-		setSelected({ kind: "chapter", skillId, chapterId: newChapId });
-		setTitleDraft("New Topic Chapter");
-		setDescDraft("Chapter description and checkpoint scope.");
-		setCheckpointRequired(true);
-		setCheckpointPassScore("75");
-		setCheckpointMinutes("8");
-		toast.success("Added chapter node.");
-	};
+		onSuccess: () => {
+			toast.success("AI Quest Mission generated and queued for review.");
+			invalidate.tracks();
+		},
+		onError: (err) => toast.error(getErrorMessage(err)),
+	});
 
-	const handleSaveDetails = (event: React.FormEvent) => {
-		event.preventDefault();
-		if (!selected || !titleDraft.trim()) return;
-
-		updateTrackCurriculum(
-			track.id,
-			(current) => ({
-				...current,
-				skills: current.skills.map((skill) => {
-					if (skill.id !== selected.skillId) return skill;
-					if (selected.kind === "skill") {
-						return {
-							...skill,
-							title: titleDraft.trim(),
-							description: descDraft.trim(),
-							weightPercent: Math.max(
-								1,
-								Math.min(100, Number(weightDraft) || 20),
-							),
-						};
-					}
-					return {
-						...skill,
-						chapters: skill.chapters.map((chapter) => {
-							if (chapter.id !== selected.chapterId) return chapter;
-							if (selected.kind === "chapter") {
-								return {
-									...chapter,
-									title: titleDraft.trim(),
-									description: descDraft.trim(),
-									checkpointRequired,
-									checkpointPassScore: Math.max(
-										50,
-										Math.min(100, Number(checkpointPassScore) || 75),
-									),
-									checkpointDurationMinutes: Math.max(
-										5,
-										Math.min(20, Number(checkpointMinutes) || 8),
-									),
-								};
-							}
-							return {
-								...chapter,
-								concepts: chapter.concepts.map((concept) =>
-									concept.id === selected.conceptId
-										? {
-												...concept,
-												title: titleDraft.trim(),
-												summary: descDraft.trim(),
-												difficulty: difficultyDraft,
-											}
-										: concept,
-								),
-							};
-						}),
-					};
-				}),
-			}),
-			`Updated ${selected.kind} "${titleDraft.trim()}".`,
+	const nodeMissions = useMemo(() => {
+		if (!selectedNode) return [];
+		return (missionsQuery.data?.items ?? []).filter(
+			(m) =>
+				m.conceptNodeId === selectedNode.id ||
+				m.chapterNodeId === selectedNode.id ||
+				m.skillNodeId === selectedNode.id,
 		);
-		toast.success("Curriculum changes saved.");
-	};
-
-	const handleAddMission = () => {
-		if (selected?.kind !== "concept" || !newMissionTitle.trim()) {
-			return;
-		}
-		updateTrackCurriculum(
-			track.id,
-			(current) => ({
-				...current,
-				skills: current.skills.map((s) =>
-					s.id !== selected.skillId
-						? s
-						: {
-								...s,
-								chapters: s.chapters.map((c) =>
-									c.id !== selected.chapterId
-										? c
-										: {
-												...c,
-												concepts: c.concepts.map((con) =>
-													con.id !== selected.conceptId
-														? con
-														: {
-																...con,
-																missions: [
-																	...con.missions,
-																	{
-																		id: `mis-${Date.now()}`,
-																		title: newMissionTitle.trim(),
-																		objective:
-																			"Unified 5-stage Quest Mission aligned to approved Scoring Guide.",
-																		estimatedMinutes: newMissionIsCheckpoint
-																			? 9
-																			: 7,
-																		challengeCount: newMissionIsCheckpoint
-																			? 4
-																			: 3,
-																		isCheckpoint: newMissionIsCheckpoint,
-																	},
-																],
-															},
-												),
-											},
-								),
-							},
-				),
-			}),
-			`Added mission "${newMissionTitle.trim()}" to concept.`,
-		);
-		setNewMissionTitle("");
-		setNewMissionIsCheckpoint(false);
-		toast.success("Added Quest Mission to concept.");
-	};
+	}, [missionsQuery.data?.items, selectedNode]);
 
 	return (
 		<div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
@@ -315,183 +229,201 @@ export default function CurriculumWorkspaceTab({
 						type="button"
 						variant="outline"
 						size="xs"
-						onClick={handleAddSkill}
+						disabled={createNodeMutation.isPending}
+						onClick={() =>
+							createNodeMutation.mutate({
+								nodeType: "skill",
+								name: "New Technical Skill",
+							})
+						}
 					>
 						<PlusIcon data-icon="inline-start" />
 						Add Skill
 					</Button>
 				</div>
 				<div className="divide-y divide-border p-2">
-					{track.skills.map((skill) => {
-						const skillExpanded = expandedIds.has(skill.id);
-						const isSkillSelected =
-							selected?.kind === "skill" && selected.skillId === skill.id;
-						return (
-							<div key={skill.id} className="py-1">
-								<div
-									className={cn(
-										"flex items-center gap-1.5 px-2 py-2 text-xs transition-colors",
-										isSkillSelected
-											? "bg-sidebar-accent font-semibold text-sidebar-accent-foreground"
-											: "hover:bg-surface",
-									)}
-								>
-									<button
-										type="button"
-										onClick={() => toggleExpand(skill.id)}
-										aria-label={`Toggle ${skill.title}`}
-										className="p-0.5 text-muted-foreground hover:text-foreground"
-									>
-										{skillExpanded ? (
-											<ChevronDownIcon className="size-3.5" />
-										) : (
-											<ChevronRightIcon className="size-3.5" />
+					{skills.length === 0 ? (
+						<p className="p-4 text-xs text-muted-foreground">
+							No skill nodes defined yet. Add a root skill or import a Role
+							Knowledge Pack.
+						</p>
+					) : (
+						skills.map((skill) => {
+							const skillExpanded = expandedIds.has(skill.id);
+							const isSkillSelected = selectedNodeId === skill.id;
+							return (
+								<div key={skill.id} className="py-1">
+									<div
+										className={cn(
+											"flex items-center gap-1.5 px-2 py-2 text-xs transition-colors",
+											isSkillSelected
+												? "bg-sidebar-accent font-semibold text-sidebar-accent-foreground"
+												: "hover:bg-surface",
 										)}
-									</button>
-									<button
-										type="button"
-										onClick={() =>
-											selectNode({ kind: "skill", skillId: skill.id })
-										}
-										className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
 									>
-										<LayersIcon className="size-3.5 shrink-0 text-primary" />
-										<span className="truncate">{skill.title}</span>
-									</button>
-									<Badge variant="outline" className="font-mono text-[10px]">
-										{skill.weightPercent}%
-									</Badge>
-								</div>
-
-								{skillExpanded ? (
-									<div className="ml-5 flex flex-col gap-0.5 border-l border-border pl-2">
-										{skill.chapters.map((chapter) => {
-											const chapExpanded = expandedIds.has(chapter.id);
-											const isChapSelected =
-												selected?.kind === "chapter" &&
-												selected.chapterId === chapter.id;
-											return (
-												<div key={chapter.id}>
-													<div
-														className={cn(
-															"flex items-center gap-1.5 px-2 py-1.5 text-xs transition-colors",
-															isChapSelected
-																? "bg-sidebar-accent font-semibold text-sidebar-accent-foreground"
-																: "hover:bg-surface",
-														)}
-													>
-														<button
-															type="button"
-															onClick={() => toggleExpand(chapter.id)}
-															aria-label={`Toggle ${chapter.title}`}
-															className="p-0.5 text-muted-foreground"
-														>
-															{chapExpanded ? (
-																<ChevronDownIcon className="size-3" />
-															) : (
-																<ChevronRightIcon className="size-3" />
-															)}
-														</button>
-														<button
-															type="button"
-															onClick={() =>
-																selectNode({
-																	kind: "chapter",
-																	skillId: skill.id,
-																	chapterId: chapter.id,
-																})
-															}
-															className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
-														>
-															<FolderIcon className="size-3.5 shrink-0 text-muted-foreground" />
-															<span className="truncate">{chapter.title}</span>
-														</button>
-														{chapter.checkpointRequired ? (
-															<FlagIcon
-																className="size-3 shrink-0 text-highlight-strong"
-																aria-label="Required Checkpoint"
-															/>
-														) : null}
-													</div>
-
-													{chapExpanded ? (
-														<div className="ml-4 flex flex-col gap-0.5 border-l border-border pl-2">
-															{chapter.concepts.map((concept) => {
-																const isConSelected =
-																	selected?.kind === "concept" &&
-																	selected.conceptId === concept.id;
-																return (
-																	<button
-																		key={concept.id}
-																		type="button"
-																		onClick={() =>
-																			selectNode({
-																				kind: "concept",
-																				skillId: skill.id,
-																				chapterId: chapter.id,
-																				conceptId: concept.id,
-																			})
-																		}
-																		className={cn(
-																			"flex w-full cursor-pointer items-center justify-between gap-2 px-2 py-1.5 text-left text-xs transition-colors",
-																			isConSelected
-																				? "bg-sidebar-accent font-semibold text-sidebar-accent-foreground"
-																				: "text-muted-foreground hover:bg-surface hover:text-foreground",
-																		)}
-																	>
-																		<span className="flex min-w-0 items-center gap-1.5">
-																			<BookOpenIcon className="size-3 shrink-0" />
-																			<span className="truncate">
-																				{concept.title}
-																			</span>
-																		</span>
-																		<span className="shrink-0 font-mono text-[10px]">
-																			{concept.missions.length}m
-																		</span>
-																	</button>
-																);
-															})}
-														</div>
-													) : null}
-												</div>
-											);
-										})}
 										<button
 											type="button"
-											onClick={() => handleAddChapter(skill.id)}
-											className="mt-1 flex cursor-pointer items-center gap-1 px-2 py-1 text-[11px] font-medium text-primary hover:underline"
+											onClick={() => toggleExpand(skill.id)}
+											aria-label={`Toggle ${skill.name}`}
+											className="p-0.5 text-muted-foreground hover:text-foreground"
 										>
-											<PlusIcon className="size-3" />
-											Add chapter to {skill.title}
+											{skillExpanded ? (
+												<ChevronDownIcon className="size-3.5" />
+											) : (
+												<ChevronRightIcon className="size-3.5" />
+											)}
 										</button>
+										<button
+											type="button"
+											onClick={() => selectNode(skill)}
+											className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
+										>
+											<LayersIcon className="size-3.5 shrink-0 text-primary" />
+											<span className="truncate">{skill.name}</span>
+										</button>
+										<Badge variant="outline" className="font-mono text-[10px]">
+											{Number(skill.weight)}%
+										</Badge>
 									</div>
-								) : null}
-							</div>
-						);
-					})}
+
+									{skillExpanded ? (
+										<div className="ml-5 flex flex-col gap-0.5 border-l border-border pl-2">
+											{(skill.children ?? []).map((chapter) => {
+												const chapExpanded = expandedIds.has(chapter.id);
+												const isChapSelected = selectedNodeId === chapter.id;
+												return (
+													<div key={chapter.id}>
+														<div
+															className={cn(
+																"flex items-center gap-1.5 px-2 py-1.5 text-xs transition-colors",
+																isChapSelected
+																	? "bg-sidebar-accent font-semibold text-sidebar-accent-foreground"
+																	: "hover:bg-surface",
+															)}
+														>
+															<button
+																type="button"
+																onClick={() => toggleExpand(chapter.id)}
+																aria-label={`Toggle ${chapter.name}`}
+																className="p-0.5 text-muted-foreground"
+															>
+																{chapExpanded ? (
+																	<ChevronDownIcon className="size-3" />
+																) : (
+																	<ChevronRightIcon className="size-3" />
+																)}
+															</button>
+															<button
+																type="button"
+																onClick={() => selectNode(chapter)}
+																className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
+															>
+																<FolderIcon className="size-3.5 shrink-0 text-muted-foreground" />
+																<span className="truncate">{chapter.name}</span>
+															</button>
+															{chapter.isCheckpointRequired ? (
+																<FlagIcon
+																	className="size-3 shrink-0 text-highlight-strong"
+																	aria-label="Required Checkpoint"
+																/>
+															) : null}
+														</div>
+
+														{chapExpanded ? (
+															<div className="ml-4 flex flex-col gap-0.5 border-l border-border pl-2">
+																{(chapter.children ?? []).map((concept) => {
+																	const isConSelected =
+																		selectedNodeId === concept.id;
+																	return (
+																		<button
+																			key={concept.id}
+																			type="button"
+																			onClick={() => selectNode(concept)}
+																			className={cn(
+																				"flex w-full cursor-pointer items-center justify-between gap-2 px-2 py-1.5 text-left text-xs transition-colors",
+																				isConSelected
+																					? "bg-sidebar-accent font-semibold text-sidebar-accent-foreground"
+																					: "text-muted-foreground hover:bg-surface hover:text-foreground",
+																			)}
+																		>
+																			<span className="flex min-w-0 items-center gap-1.5">
+																				<BookOpenIcon className="size-3 shrink-0" />
+																				<span className="truncate">
+																					{concept.name}
+																				</span>
+																			</span>
+																		</button>
+																	);
+																})}
+																<button
+																	type="button"
+																	onClick={() =>
+																		createNodeMutation.mutate({
+																			nodeType: "concept",
+																			parentId: chapter.id,
+																			name: "New Concept",
+																		})
+																	}
+																	className="mt-0.5 flex cursor-pointer items-center gap-1 px-2 py-1 text-[11px] font-medium text-muted-foreground hover:text-primary"
+																>
+																	<PlusIcon className="size-3" />
+																	Add concept
+																</button>
+															</div>
+														) : null}
+													</div>
+												);
+											})}
+											<button
+												type="button"
+												onClick={() =>
+													createNodeMutation.mutate({
+														nodeType: "topic",
+														parentId: skill.id,
+														name: "New Topic Chapter",
+													})
+												}
+												className="mt-1 flex cursor-pointer items-center gap-1 px-2 py-1 text-[11px] font-medium text-primary hover:underline"
+											>
+												<PlusIcon className="size-3" />
+												Add chapter to {skill.name}
+											</button>
+										</div>
+									) : null}
+								</div>
+							);
+						})
+					)}
 				</div>
 			</section>
 
 			{/* Right: Selected Node Editor */}
 			<section className="border border-border bg-card p-6 lg:col-span-7">
-				{!selected ? (
+				{!selectedNode ? (
 					<p className="text-xs text-muted-foreground">
 						Select a skill, chapter, or concept from the hierarchy to edit its
 						structure, checkpoints, and Quest Missions.
 					</p>
 				) : (
-					<form onSubmit={handleSaveDetails} className="flex flex-col gap-5">
+					<form
+						onSubmit={(e) => {
+							e.preventDefault();
+							if (!nameDraft.trim()) return;
+							saveNodeMutation.mutate();
+						}}
+						className="flex flex-col gap-5"
+					>
 						<div className="flex items-center justify-between border-b border-border pb-3">
 							<div>
 								<p className="font-mono text-[11px] text-muted-foreground uppercase">
-									Editing {selected.kind}
+									Editing {selectedNode.nodeType}
 								</p>
 								<h3 className="mt-0.5 text-base font-bold text-foreground">
-									{titleDraft || "Untitled node"}
+									{nameDraft || "Untitled node"}
 								</h3>
 							</div>
 							<Badge variant="secondary" className="capitalize">
-								{selected.kind}
+								{selectedNode.nodeType}
 							</Badge>
 						</div>
 
@@ -500,16 +432,14 @@ export default function CurriculumWorkspaceTab({
 								<FieldLabel htmlFor="curr-title">Title</FieldLabel>
 								<Input
 									id="curr-title"
-									value={titleDraft}
-									onChange={(e) => setTitleDraft(e.target.value)}
+									value={nameDraft}
+									onChange={(e) => setNameDraft(e.target.value)}
 								/>
 							</Field>
 
 							<Field className="gap-1.5">
 								<FieldLabel htmlFor="curr-desc">
-									{selected.kind === "concept"
-										? "Discover Stage Summary"
-										: "Description & Scope"}
+									Description &amp; Scope
 								</FieldLabel>
 								<Textarea
 									id="curr-desc"
@@ -520,7 +450,7 @@ export default function CurriculumWorkspaceTab({
 								/>
 							</Field>
 
-							{selected.kind === "skill" ? (
+							{selectedNode.nodeType === "skill" ? (
 								<Field className="max-w-xs gap-1.5">
 									<FieldLabel htmlFor="curr-weight">
 										Mastery Weight (%)
@@ -528,7 +458,7 @@ export default function CurriculumWorkspaceTab({
 									<Input
 										id="curr-weight"
 										type="number"
-										min={1}
+										min={0}
 										max={100}
 										value={weightDraft}
 										onChange={(e) => setWeightDraft(e.target.value)}
@@ -536,7 +466,7 @@ export default function CurriculumWorkspaceTab({
 								</Field>
 							) : null}
 
-							{selected.kind === "chapter" ? (
+							{selectedNode.nodeType === "topic" ? (
 								<div className="flex flex-col gap-4 border border-border bg-surface/50 p-4">
 									<p className="font-mono text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
 										Chapter Checkpoint Configuration
@@ -564,7 +494,7 @@ export default function CurriculumWorkspaceTab({
 											<Input
 												id="cp-pass"
 												type="number"
-												min={50}
+												min={40}
 												max={100}
 												value={checkpointPassScore}
 												onChange={(e) => setCheckpointPassScore(e.target.value)}
@@ -577,8 +507,8 @@ export default function CurriculumWorkspaceTab({
 											<Input
 												id="cp-mins"
 												type="number"
-												min={5}
-												max={20}
+												min={3}
+												max={60}
 												value={checkpointMinutes}
 												onChange={(e) => setCheckpointMinutes(e.target.value)}
 											/>
@@ -587,45 +517,44 @@ export default function CurriculumWorkspaceTab({
 								</div>
 							) : null}
 
-							{selected.kind === "concept" && selectedConcept ? (
-								<>
-									<Field className="max-w-xs gap-1.5">
-										<FieldLabel htmlFor="con-diff">Difficulty</FieldLabel>
-										<Select
-											value={difficultyDraft}
-											onValueChange={(v) =>
-												setDifficultyDraft(v as QuestionDifficulty)
+							{selectedNode.nodeType !== "skill" ? (
+								<div className="flex flex-col gap-3 border border-border bg-surface/50 p-4">
+									<div className="flex items-center justify-between">
+										<p className="font-mono text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
+											Linked Quest Missions ({nodeMissions.length})
+										</p>
+										<Button
+											type="button"
+											variant="outline"
+											size="xs"
+											disabled={generateMissionMutation.isPending}
+											onClick={() =>
+												generateMissionMutation.mutate({
+													...(selectedNode.nodeType === "concept"
+														? { conceptNodeId: selectedNode.id }
+														: { chapterNodeId: selectedNode.id }),
+													missionType:
+														selectedNode.nodeType === "topic"
+															? "chapter_checkpoint"
+															: "standard",
+												})
 											}
 										>
-											<SelectTrigger
-												id="con-diff"
-												className="h-9 w-full text-xs"
-											>
-												<SelectValue />
-											</SelectTrigger>
-											<SelectContent position="popper">
-												<SelectItem value="beginner">Beginner</SelectItem>
-												<SelectItem value="intermediate">
-													Intermediate
-												</SelectItem>
-												<SelectItem value="advanced">Advanced</SelectItem>
-											</SelectContent>
-										</Select>
-									</Field>
-
-									<div className="flex flex-col gap-3 border border-border bg-surface/50 p-4">
-										<div className="flex items-center justify-between">
-											<p className="font-mono text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
-												Quest Mission Structure (
-												{selectedConcept.missions.length})
-											</p>
-											<span className="text-[11px] text-muted-foreground">
-												5-stage unified engine
-											</span>
-										</div>
-
+											<SparklesIcon data-icon="inline-start" />
+											{generateMissionMutation.isPending
+												? "Generating..."
+												: selectedNode.nodeType === "topic"
+													? "Generate Checkpoint"
+													: "Generate Mission"}
+										</Button>
+									</div>
+									{nodeMissions.length === 0 ? (
+										<p className="text-xs text-muted-foreground">
+											No persisted missions linked to this node yet.
+										</p>
+									) : (
 										<ul className="divide-y divide-border border border-border bg-background">
-											{selectedConcept.missions.map((mission) => (
+											{nodeMissions.map((mission) => (
 												<li
 													key={mission.id}
 													className="flex flex-col gap-1 px-3 py-2.5 text-xs sm:flex-row sm:items-center sm:justify-between"
@@ -635,65 +564,42 @@ export default function CurriculumWorkspaceTab({
 															{mission.title}
 														</p>
 														<p className="text-[11px] text-muted-foreground">
-															{mission.challengeCount} challenges ·{" "}
-															{mission.estimatedMinutes} min
+															{mission.estimatedMinutes} min · Pass ≥{" "}
+															{mission.passThreshold}% · {mission.reviewStatus}
 														</p>
 													</div>
 													<Badge
 														variant={
-															mission.isCheckpoint ? "default" : "secondary"
+															mission.missionType === "chapter_checkpoint"
+																? "default"
+																: "secondary"
 														}
 													>
-														{mission.isCheckpoint
-															? "Chapter Checkpoint"
-															: "Quest Mission"}
+														{mission.missionType.replace(/_/g, " ")}
 													</Badge>
 												</li>
 											))}
 										</ul>
-
-										<div className="flex flex-col gap-2 pt-1 sm:flex-row sm:items-center">
-											<Input
-												value={newMissionTitle}
-												onChange={(e) => setNewMissionTitle(e.target.value)}
-												placeholder="New mission title..."
-												className="h-8 flex-1 text-xs"
-											/>
-											<div className="flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground">
-												<Checkbox
-													id="curr-new-mission-checkpoint"
-													checked={newMissionIsCheckpoint}
-													onCheckedChange={(checked) =>
-														setNewMissionIsCheckpoint(checked === true)
-													}
-												/>
-												<label
-													htmlFor="curr-new-mission-checkpoint"
-													className="cursor-pointer"
-												>
-													Checkpoint
-												</label>
-											</div>
-											<Button
-												type="button"
-												variant="outline"
-												size="sm"
-												disabled={!newMissionTitle.trim()}
-												onClick={handleAddMission}
-											>
-												<PlusIcon data-icon="inline-start" />
-												Add Mission
-											</Button>
-										</div>
-									</div>
-								</>
+									)}
+								</div>
 							) : null}
 						</FieldGroup>
 
-						<div className="flex justify-end gap-2 border-t border-border pt-4">
-							<Button type="submit">
+						<div className="flex items-center justify-between gap-2 border-t border-border pt-4">
+							<Button
+								type="button"
+								variant="ghost"
+								size="sm"
+								className="text-destructive hover:text-destructive"
+								disabled={deleteNodeMutation.isPending}
+								onClick={() => deleteNodeMutation.mutate(selectedNode.id)}
+							>
+								<Trash2Icon data-icon="inline-start" />
+								Delete Unused Node
+							</Button>
+							<Button type="submit" disabled={saveNodeMutation.isPending}>
 								<SaveIcon data-icon="inline-start" />
-								Save Changes
+								{saveNodeMutation.isPending ? "Saving..." : "Save Changes"}
 							</Button>
 						</div>
 					</form>

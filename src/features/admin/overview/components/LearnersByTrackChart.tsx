@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { Bar, BarChart, Cell, XAxis, YAxis } from "recharts";
+import type { AdminTrackLearnerStats } from "@/api/contracts/admin";
 import {
 	type ChartConfig,
 	ChartContainer,
@@ -9,7 +10,6 @@ import {
 	ChartTooltipContent,
 } from "@/components/ui/chart";
 import { ADMIN_ROUTES } from "@/config/routes";
-import type { AdminCareerTrack } from "@/features/admin/data/types";
 
 const trackChartConfig = {
 	learners: {
@@ -19,7 +19,7 @@ const trackChartConfig = {
 } satisfies ChartConfig;
 
 interface LearnersByTrackChartProps {
-	tracks: AdminCareerTrack[];
+	tracks: AdminTrackLearnerStats[];
 	selectedTrackId: string;
 }
 
@@ -29,13 +29,21 @@ export default function LearnersByTrackChart({
 }: LearnersByTrackChartProps) {
 	const router = useRouter();
 	const data = tracks
-		.filter((t) => t.publicationStatus === "published")
+		.filter((t) => t.isActive)
 		.map((t) => ({
-			id: t.id,
+			id: t.careerTrackId,
 			name: t.name,
-			learners: t.activeLearnersCount,
-			learnersLabel: t.activeLearnersCount.toLocaleString(),
+			learners: t.activePaidLearners,
+			learnersLabel: t.activePaidLearners.toLocaleString(),
 		}));
+
+	if (data.length === 0) {
+		return (
+			<div className="flex h-[224px] items-center justify-center border border-dashed border-border text-xs text-muted-foreground">
+				No active Career Tracks found.
+			</div>
+		);
+	}
 
 	return (
 		<figure className="flex flex-col">

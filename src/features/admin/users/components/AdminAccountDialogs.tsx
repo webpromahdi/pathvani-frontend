@@ -1,7 +1,10 @@
 "use client";
 
+import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
+import { adminClient } from "@/api/clients/admin.client";
+import { getErrorMessage } from "@/api/errors";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -18,25 +21,7 @@ import {
 	FieldLabel,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@/components/ui/select";
-import type {
-	AdminAccountRecord,
-	AdminSubRole,
-} from "@/features/admin/data/types";
-import { useAdminStore } from "@/features/admin/store/admin-store";
-
-export const ADMIN_SUB_ROLE_LABELS: Record<AdminSubRole, string> = {
-	super_admin: "Super Admin",
-	operations_admin: "Operations Admin",
-	content_curator: "Content Curator",
-	finance_support: "Finance & Support",
-};
+import { useInvalidateAdmin } from "@/features/admin/shared/hooks/use-admin-queries";
 
 export function InviteAdminDialog({
 	open,
@@ -45,11 +30,35 @@ export function InviteAdminDialog({
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }) {
-	const { inviteAdmin } = useAdminStore();
+	const invalidate = useInvalidateAdmin();
 	const [fullName, setFullName] = useState("");
 	const [email, setEmail] = useState("");
-	const [subRole, setSubRole] = useState<AdminSubRole>("operations_admin");
+	const [phone, setPhone] = useState("");
 	const [error, setError] = useState<string | null>(null);
+
+	const inviteMutation = useMutation({
+		mutationFn: () =>
+			adminClient.provisionUser({
+				fullName: fullName.trim(),
+				email: email.trim().toLowerCase(),
+				...(phone.trim() ? { phone: phone.trim() } : {}),
+				role: "platform_admin",
+			}),
+		onSuccess: (res) => {
+			toast.success(
+				res.inviteEmailSent
+					? `Invitation dispatched to ${res.user.email}.`
+					: `Admin account created for ${res.user.email}.`,
+			);
+			setFullName("");
+			setEmail("");
+			setPhone("");
+			setError(null);
+			invalidate.users();
+			onOpenChange(false);
+		},
+		onError: (err) => setError(getErrorMessage(err)),
+	});
 
 	const handleSubmit = (event: React.FormEvent) => {
 		event.preventDefault();
@@ -57,12 +66,8 @@ export function InviteAdminDialog({
 			setError("Provide a valid name and institutional email address.");
 			return;
 		}
-		const created = inviteAdmin({ fullName, email, subRole });
-		toast.success(`Invitation dispatched to ${created.email}.`);
-		setFullName("");
-		setEmail("");
 		setError(null);
-		onOpenChange(false);
+		inviteMutation.mutate();
 	};
 
 	return (
@@ -71,8 +76,8 @@ export function InviteAdminDialog({
 				<DialogHeader>
 					<DialogTitle>Invite Platform Administrator</DialogTitle>
 					<DialogDescription>
-						Assign a scoped administrative role. Direct Readiness Score editing
-						is permanently disabled across all roles.
+						Provision a Platform Admin account with an email access link. Direct
+						Readiness Score editing is permanently disabled across all roles.
 					</DialogDescription>
 				</DialogHeader>
 				<form
@@ -101,27 +106,13 @@ export function InviteAdminDialog({
 							/>
 						</Field>
 						<Field className="gap-1.5">
-							<FieldLabel htmlFor="adm-role">Permission scope</FieldLabel>
-							<Select
-								value={subRole}
-								onValueChange={(v) => setSubRole(v as AdminSubRole)}
-							>
-								<SelectTrigger id="adm-role" className="h-9 w-full text-xs">
-									<SelectValue />
-								</SelectTrigger>
-								<SelectContent position="popper">
-									<SelectItem value="super_admin">Super Admin</SelectItem>
-									<SelectItem value="operations_admin">
-										Operations Admin
-									</SelectItem>
-									<SelectItem value="content_curator">
-										Content Curator
-									</SelectItem>
-									<SelectItem value="finance_support">
-										Finance &amp; Support
-									</SelectItem>
-								</SelectContent>
-							</Select>
+							<FieldLabel htmlFor="adm-phone">Phone (Optional)</FieldLabel>
+							<Input
+								id="adm-phone"
+								placeholder="+880 17..."
+								value={phone}
+								onChange={(e) => setPhone(e.target.value)}
+							/>
 						</Field>
 					</FieldGroup>
 					{error ? <FieldError>{error}</FieldError> : null}
@@ -133,77 +124,11 @@ export function InviteAdminDialog({
 						>
 							Cancel
 						</Button>
-						<Button type="submit">Send Admin Invite</Button>
+						<Button type="submit" disabled={inviteMutation.isPending}>
+							{inviteMutation.isPending ? "Sending..." : "Send Admin Invite"}
+						</Button>
 					</DialogFooter>
 				</form>
-			</DialogContent>
-		</Dialog>
-	);
-}
-
-export function EditAdminRoleDialog({
-	admin,
-	open,
-	onOpenChange,
-}: {
-	admin: AdminAccountRecord | null;
-	open: boolean;
-	onOpenChange: (open: boolean) => void;
-}) {
-	const { updateAdminRole } = useAdminStore();
-	const [subRole, setSubRole] = useState<AdminSubRole>(
-		admin?.subRole ?? "operations_admin",
-	);
-
-	if (!admin) return null;
-
-	return (
-		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="sm:max-w-md">
-				<DialogHeader>
-					<DialogTitle>Update Permissions · {admin.fullName}</DialogTitle>
-					<DialogDescription>
-						Select the administrative permission bundle for {admin.email}.
-					</DialogDescription>
-				</DialogHeader>
-				<Field className="gap-1.5">
-					<FieldLabel htmlFor="edit-adm-role">Permission scope</FieldLabel>
-					<Select
-						value={subRole}
-						onValueChange={(v) => setSubRole(v as AdminSubRole)}
-					>
-						<SelectTrigger id="edit-adm-role" className="h-9 w-full text-xs">
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent position="popper">
-							<SelectItem value="super_admin">Super Admin</SelectItem>
-							<SelectItem value="operations_admin">Operations Admin</SelectItem>
-							<SelectItem value="content_curator">Content Curator</SelectItem>
-							<SelectItem value="finance_support">
-								Finance &amp; Support
-							</SelectItem>
-						</SelectContent>
-					</Select>
-				</Field>
-				<DialogFooter>
-					<Button
-						type="button"
-						variant="outline"
-						onClick={() => onOpenChange(false)}
-					>
-						Cancel
-					</Button>
-					<Button
-						type="button"
-						onClick={() => {
-							updateAdminRole(admin.id, subRole);
-							toast.success(`Updated permissions for ${admin.fullName}.`);
-							onOpenChange(false);
-						}}
-					>
-						Save Scope
-					</Button>
-				</DialogFooter>
 			</DialogContent>
 		</Dialog>
 	);

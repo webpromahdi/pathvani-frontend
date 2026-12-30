@@ -8,14 +8,14 @@ import PermissionsMatrixTab from "@/features/admin/settings/components/Permissio
 import PreparationRulesTab from "@/features/admin/settings/components/PreparationRulesTab";
 import ScoringUnlocksTab from "@/features/admin/settings/components/ScoringUnlocksTab";
 import AdminPageHeader from "@/features/admin/shared/components/AdminPageHeader";
-import { useAdminStore } from "@/features/admin/store/admin-store";
+import { useAdminAuditLogs } from "@/features/admin/shared/hooks/use-admin-queries";
 
 type SettingsTab = "scoring" | "preparation" | "permissions" | "audit";
 
 export default function AdminSettingsScreen() {
 	const router = useRouter();
 	const searchParams = useSearchParams();
-	const { auditLogs } = useAdminStore();
+	const auditCountQuery = useAdminAuditLogs({ page: 1, limit: 1 });
 
 	const urlTab = searchParams.get("tab");
 	const activeTab: SettingsTab =
@@ -27,11 +27,13 @@ export default function AdminSettingsScreen() {
 		router.replace(ADMIN_ROUTES.settingsTab(value as SettingsTab));
 	};
 
+	const totalAuditLogs = auditCountQuery.data?.meta.total;
+
 	return (
 		<div className="flex flex-col gap-6">
 			<AdminPageHeader
 				title="Settings"
-				description="Configure versioned scoring weights, unlock thresholds, preparation policies, admin permissions, and inspect the immutable audit trail."
+				description="Configure versioned scoring weights, unlock thresholds, preparation policies, role permissions, and inspect the immutable audit trail."
 			/>
 
 			<Tabs value={activeTab} onValueChange={handleTabChange} className="gap-6">
@@ -61,7 +63,10 @@ export default function AdminSettingsScreen() {
 						value="audit"
 						className="h-10 flex-none px-0 text-sm after:bg-primary data-active:text-primary"
 					>
-						Audit Logs ({auditLogs.length})
+						Audit Logs
+						{totalAuditLogs !== undefined
+							? ` (${totalAuditLogs.toLocaleString()})`
+							: ""}
 					</TabsTrigger>
 				</TabsList>
 

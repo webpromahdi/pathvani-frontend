@@ -1,8 +1,12 @@
 "use client";
 
+import { useMutation } from "@tanstack/react-query";
 import { SaveIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { adminClient } from "@/api/clients/admin.client";
+import { getErrorMessage } from "@/api/errors";
+import { ErrorState, LoadingState } from "@/components/shared/QueryState";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,95 +17,191 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import AdminConfirmDialog from "@/features/admin/shared/components/AdminConfirmDialog";
-import { useAdminStore } from "@/features/admin/store/admin-store";
+import {
+	useAdminPrepRules,
+	useAdminScoringSettings,
+	useInvalidateAdmin,
+} from "@/features/admin/shared/hooks/use-admin-queries";
 
 export default function PreparationRulesTab() {
-	const { preparationRules, savePreparationRules } = useAdminStore();
+	const invalidate = useInvalidateAdmin();
+	const rulesQuery = useAdminPrepRules();
+	const scoringQuery = useAdminScoringSettings();
 
-	const [selfRest, setSelfRest] = useState(
-		String(preparationRules.selfRestDaysPerWeek),
-	);
-	const [examDays, setExamDays] = useState(
-		String(preparationRules.examPauseDaysPerPass),
-	);
-	const [holidayDays, setHolidayDays] = useState(
-		String(preparationRules.holidayPauseDaysPerPass),
-	);
-	const [approvalThreshold, setApprovalThreshold] = useState(
-		String(preparationRules.adminApprovalThresholdConsecutiveDays),
-	);
-	const [proMaxMin, setProMaxMin] = useState(
-		String(preparationRules.proInterviewMaxMinutes),
-	);
-	const [proPerWeek, setProPerWeek] = useState(
-		String(preparationRules.proInterviewsPerWeekLimit),
-	);
-	const [proPerPass, setProPerPass] = useState(
-		String(preparationRules.proInterviewsPerPassCap),
-	);
-	const [peerSeats, setPeerSeats] = useState(
-		String(preparationRules.peerRoomMaxSeats),
-	);
-	const [samePartnerMax, setSamePartnerMax] = useState(
-		String(preparationRules.peerSamePartnerMaxInFourWeeks),
-	);
-	const [graceDays, setGraceDays] = useState(
-		String(preparationRules.freshnessGraceDays),
-	);
-	const [decayPercent, setDecayPercent] = useState(
-		String(preparationRules.freshnessDailyDecayPercent),
-	);
-	const [floorPercent, setFloorPercent] = useState(
-		String(preparationRules.freshnessFloorPercent),
-	);
-	const [consistencyDays, setConsistencyDays] = useState(
-		String(preparationRules.consistencyRollingDays),
-	);
-	const [dailyMinMinutes, setDailyMinMinutes] = useState(
-		String(preparationRules.dailyActiveMinMinutes),
-	);
-	const [dailyXpCap, setDailyXpCap] = useState(
-		String(preparationRules.dailyXpCap),
-	);
+	const pauseCfg = rulesQuery.data?.pauseLimits;
+	const creditsCfg = rulesQuery.data?.practiceCredits;
+	const xpCfg = rulesQuery.data?.xpCaps;
+	const freshnessCfg = scoringQuery.data?.freshnessRules;
+	const weightsCfg = scoringQuery.data?.scoringWeights;
+
+	const [selfRest, setSelfRest] = useState("2");
+	const [examDays, setExamDays] = useState("14");
+	const [holidayDays, setHolidayDays] = useState("7");
+	const [approvalThreshold, setApprovalThreshold] = useState("7");
+	const [samePartnerMax, setSamePartnerMax] = useState("2");
+	const [graceDays, setGraceDays] = useState("21");
+	const [decayPercent, setDecayPercent] = useState("1");
+	const [floorPercent, setFloorPercent] = useState("80");
+	const [consistencyDays, setConsistencyDays] = useState("28");
+	const [dailyMinMinutes, setDailyMinMinutes] = useState("10");
+	const [dailyXpCap, setDailyXpCap] = useState("300");
 
 	const [confirmOpen, setConfirmOpen] = useState(false);
 
+	useEffect(() => {
+		if (pauseCfg?.payload) {
+			setSelfRest(String(pauseCfg.payload.maxSelfDeclaredRestDaysPerWeek));
+			setExamDays(String(pauseCfg.payload.maxSelfDeclaredExamPauseDaysPerPass));
+			setHolidayDays(
+				String(pauseCfg.payload.maxSelfDeclaredHolidayPauseDaysPerPass),
+			);
+			setApprovalThreshold(
+				String(pauseCfg.payload.requireAdminApprovalAboveDays),
+			);
+		}
+		if (creditsCfg?.payload) {
+			setSamePartnerMax(
+				String(creditsCfg.payload.maxScoredInterviewsSamePartnerIn28Days),
+			);
+		}
+		if (xpCfg?.payload) {
+			setDailyXpCap(String(xpCfg.payload.dailyXpCap));
+		}
+	}, [creditsCfg, pauseCfg, xpCfg]);
+
+	useEffect(() => {
+		if (freshnessCfg?.payload) {
+			setGraceDays(String(freshnessCfg.payload.gracePeriodDays));
+			setDecayPercent(String(freshnessCfg.payload.dailyDecayPercent));
+			setFloorPercent(
+				String(Math.round(freshnessCfg.payload.floorRatioOfBestScore * 100)),
+			);
+		}
+		if (weightsCfg?.payload) {
+			setConsistencyDays(String(weightsCfg.payload.consistencyWindowDays));
+			setDailyMinMinutes(String(weightsCfg.payload.activeDayMinMinutes));
+		}
+	}, [freshnessCfg, weightsCfg]);
+
+	const saveMutation = useMutation({
+		mutationFn: async () => {
+			if (
+				!pauseCfg?.payload ||
+				!creditsCfg?.payload ||
+				!xpCfg?.payload ||
+				!freshnessCfg?.payload ||
+				!weightsCfg?.payload
+			) {
+				throw new Error("Rules configuration not loaded.");
+			}
+
+			await adminClient.updatePrepRules({
+				careerTrackId: null,
+				pauseLimits: {
+					maxSelfDeclaredRestDaysPerWeek: Number(selfRest) || 2,
+					maxSelfDeclaredExamPauseDaysPerPass: Number(examDays) || 14,
+					maxSelfDeclaredHolidayPauseDaysPerPass: Number(holidayDays) || 7,
+					requireAdminApprovalAboveDays: Number(approvalThreshold) || 7,
+				},
+				practiceCredits: {
+					...creditsCfg.payload,
+					maxScoredInterviewsSamePartnerIn28Days: Number(samePartnerMax) || 2,
+				},
+				xpCaps: {
+					...xpCfg.payload,
+					dailyXpCap: Number(dailyXpCap) || 300,
+				},
+			});
+
+			await adminClient.updateScoringSettings({
+				careerTrackId: null,
+				scoringWeights: {
+					...weightsCfg.payload,
+					consistencyWindowDays: Number(consistencyDays) || 28,
+					activeDayMinMinutes: Number(dailyMinMinutes) || 10,
+				},
+				freshnessRules: {
+					...freshnessCfg.payload,
+					gracePeriodDays: Number(graceDays) || 21,
+					dailyDecayPercent: Number(decayPercent) || 1,
+					floorRatioOfBestScore: Math.max(
+						0.1,
+						Math.min(1, (Number(floorPercent) || 80) / 100),
+					),
+				},
+			});
+		},
+		onSuccess: () => {
+			toast.success("Saved new versioned Preparation Rules.");
+			invalidate.settings();
+		},
+		onError: (err) => toast.error(getErrorMessage(err)),
+	});
+
+	if (rulesQuery.isLoading || scoringQuery.isLoading) {
+		return <LoadingState label="Loading preparation rules..." />;
+	}
+
+	if (rulesQuery.isError || scoringQuery.isError) {
+		return (
+			<ErrorState
+				title="Unable to load preparation rules"
+				description={getErrorMessage(rulesQuery.error ?? scoringQuery.error)}
+				onRetry={() => {
+					void rulesQuery.refetch();
+					void scoringQuery.refetch();
+				}}
+			/>
+		);
+	}
+
+	if (
+		!pauseCfg?.payload ||
+		!creditsCfg?.payload ||
+		!xpCfg?.payload ||
+		!freshnessCfg?.payload ||
+		!weightsCfg?.payload
+	) {
+		return null;
+	}
+
 	const isDirty =
-		Number(selfRest) !== preparationRules.selfRestDaysPerWeek ||
-		Number(examDays) !== preparationRules.examPauseDaysPerPass ||
-		Number(holidayDays) !== preparationRules.holidayPauseDaysPerPass ||
+		Number(selfRest) !== pauseCfg.payload.maxSelfDeclaredRestDaysPerWeek ||
+		Number(examDays) !== pauseCfg.payload.maxSelfDeclaredExamPauseDaysPerPass ||
+		Number(holidayDays) !==
+			pauseCfg.payload.maxSelfDeclaredHolidayPauseDaysPerPass ||
 		Number(approvalThreshold) !==
-			preparationRules.adminApprovalThresholdConsecutiveDays ||
-		Number(proMaxMin) !== preparationRules.proInterviewMaxMinutes ||
-		Number(proPerWeek) !== preparationRules.proInterviewsPerWeekLimit ||
-		Number(proPerPass) !== preparationRules.proInterviewsPerPassCap ||
-		Number(peerSeats) !== preparationRules.peerRoomMaxSeats ||
-		Number(samePartnerMax) !== preparationRules.peerSamePartnerMaxInFourWeeks ||
-		Number(graceDays) !== preparationRules.freshnessGraceDays ||
-		Number(decayPercent) !== preparationRules.freshnessDailyDecayPercent ||
-		Number(floorPercent) !== preparationRules.freshnessFloorPercent ||
-		Number(consistencyDays) !== preparationRules.consistencyRollingDays ||
-		Number(dailyMinMinutes) !== preparationRules.dailyActiveMinMinutes ||
-		Number(dailyXpCap) !== preparationRules.dailyXpCap;
+			pauseCfg.payload.requireAdminApprovalAboveDays ||
+		Number(samePartnerMax) !==
+			creditsCfg.payload.maxScoredInterviewsSamePartnerIn28Days ||
+		Number(graceDays) !== freshnessCfg.payload.gracePeriodDays ||
+		Number(decayPercent) !== freshnessCfg.payload.dailyDecayPercent ||
+		Number(floorPercent) !==
+			Math.round(freshnessCfg.payload.floorRatioOfBestScore * 100) ||
+		Number(consistencyDays) !== weightsCfg.payload.consistencyWindowDays ||
+		Number(dailyMinMinutes) !== weightsCfg.payload.activeDayMinMinutes ||
+		Number(dailyXpCap) !== xpCfg.payload.dailyXpCap;
 
 	const handleCancel = () => {
-		setSelfRest(String(preparationRules.selfRestDaysPerWeek));
-		setExamDays(String(preparationRules.examPauseDaysPerPass));
-		setHolidayDays(String(preparationRules.holidayPauseDaysPerPass));
-		setApprovalThreshold(
-			String(preparationRules.adminApprovalThresholdConsecutiveDays),
+		setSelfRest(String(pauseCfg.payload.maxSelfDeclaredRestDaysPerWeek));
+		setExamDays(String(pauseCfg.payload.maxSelfDeclaredExamPauseDaysPerPass));
+		setHolidayDays(
+			String(pauseCfg.payload.maxSelfDeclaredHolidayPauseDaysPerPass),
 		);
-		setProMaxMin(String(preparationRules.proInterviewMaxMinutes));
-		setProPerWeek(String(preparationRules.proInterviewsPerWeekLimit));
-		setProPerPass(String(preparationRules.proInterviewsPerPassCap));
-		setPeerSeats(String(preparationRules.peerRoomMaxSeats));
-		setSamePartnerMax(String(preparationRules.peerSamePartnerMaxInFourWeeks));
-		setGraceDays(String(preparationRules.freshnessGraceDays));
-		setDecayPercent(String(preparationRules.freshnessDailyDecayPercent));
-		setFloorPercent(String(preparationRules.freshnessFloorPercent));
-		setConsistencyDays(String(preparationRules.consistencyRollingDays));
-		setDailyMinMinutes(String(preparationRules.dailyActiveMinMinutes));
-		setDailyXpCap(String(preparationRules.dailyXpCap));
+		setApprovalThreshold(
+			String(pauseCfg.payload.requireAdminApprovalAboveDays),
+		);
+		setSamePartnerMax(
+			String(creditsCfg.payload.maxScoredInterviewsSamePartnerIn28Days),
+		);
+		setGraceDays(String(freshnessCfg.payload.gracePeriodDays));
+		setDecayPercent(String(freshnessCfg.payload.dailyDecayPercent));
+		setFloorPercent(
+			String(Math.round(freshnessCfg.payload.floorRatioOfBestScore * 100)),
+		);
+		setConsistencyDays(String(weightsCfg.payload.consistencyWindowDays));
+		setDailyMinMinutes(String(weightsCfg.payload.activeDayMinMinutes));
+		setDailyXpCap(String(xpCfg.payload.dailyXpCap));
 	};
 
 	return (
@@ -112,7 +212,7 @@ export default function PreparationRulesTab() {
 					<div className="flex items-center gap-2">
 						<h2 className="text-sm font-bold text-foreground">Pause Limits</h2>
 						<Badge variant="outline" className="font-mono">
-							{preparationRules.version}
+							v{pauseCfg.version}
 						</Badge>
 					</div>
 					<p className="mt-1 text-xs/relaxed text-muted-foreground">
@@ -129,7 +229,7 @@ export default function PreparationRulesTab() {
 								id="pr-rest"
 								type="number"
 								min={0}
-								max={4}
+								max={7}
 								value={selfRest}
 								onChange={(e) => setSelfRest(e.target.value)}
 							/>
@@ -140,7 +240,7 @@ export default function PreparationRulesTab() {
 								id="pr-exam"
 								type="number"
 								min={0}
-								max={30}
+								max={60}
 								value={examDays}
 								onChange={(e) => setExamDays(e.target.value)}
 							/>
@@ -153,7 +253,7 @@ export default function PreparationRulesTab() {
 								id="pr-holiday"
 								type="number"
 								min={0}
-								max={21}
+								max={60}
 								value={holidayDays}
 								onChange={(e) => setHolidayDays(e.target.value)}
 							/>
@@ -166,7 +266,7 @@ export default function PreparationRulesTab() {
 								id="pr-approval"
 								type="number"
 								min={1}
-								max={14}
+								max={60}
 								value={approvalThreshold}
 								onChange={(e) => setApprovalThreshold(e.target.value)}
 							/>
@@ -175,79 +275,36 @@ export default function PreparationRulesTab() {
 				</div>
 			</section>
 
-			{/* Interview Duration & Weekly Limits */}
+			{/* Anti-Collusion & Practice Credit Limits */}
 			<section className="grid grid-cols-1 gap-6 border border-border bg-card p-6 lg:grid-cols-12">
 				<div className="lg:col-span-4">
-					<h2 className="text-sm font-bold text-foreground">
-						Interview Duration &amp; Limits
-					</h2>
+					<div className="flex items-center gap-2">
+						<h2 className="text-sm font-bold text-foreground">
+							Peer Interview Integrity
+						</h2>
+						<Badge variant="outline" className="font-mono">
+							v{creditsCfg.version}
+						</Badge>
+					</div>
 					<p className="mt-1 text-xs/relaxed text-muted-foreground">
-						Enforces weekly Asia/Dhaka Monday–Sunday booking cadence and
-						anti-collusion peer pairing constraints.
+						Controls anti-collusion pairing caps across Asia/Dhaka rolling
+						windows.
 					</p>
 				</div>
 				<div className="lg:col-span-8">
-					<FieldGroup className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-						<Field className="gap-1.5">
-							<FieldLabel htmlFor="int-dur">Pro Duration (Min)</FieldLabel>
-							<Input
-								id="int-dur"
-								type="number"
-								min={5}
-								max={30}
-								value={proMaxMin}
-								onChange={(e) => setProMaxMin(e.target.value)}
-							/>
-						</Field>
-						<Field className="gap-1.5">
-							<FieldLabel htmlFor="int-week">Pro Max / Week</FieldLabel>
-							<Input
-								id="int-week"
-								type="number"
-								min={1}
-								max={3}
-								value={proPerWeek}
-								onChange={(e) => setProPerWeek(e.target.value)}
-							/>
-						</Field>
-						<Field className="gap-1.5">
-							<FieldLabel htmlFor="int-cap">Pro Max / 3-Month Pass</FieldLabel>
-							<Input
-								id="int-cap"
-								type="number"
-								min={1}
-								max={20}
-								value={proPerPass}
-								onChange={(e) => setProPerPass(e.target.value)}
-							/>
-						</Field>
-						<Field className="gap-1.5">
-							<FieldLabel htmlFor="int-seats">
-								Peer Squad Room Max Seats
-							</FieldLabel>
-							<Input
-								id="int-seats"
-								type="number"
-								min={2}
-								max={12}
-								value={peerSeats}
-								onChange={(e) => setPeerSeats(e.target.value)}
-							/>
-						</Field>
-						<Field className="gap-1.5 sm:col-span-2">
-							<FieldLabel htmlFor="int-partner">
-								Max Scored Peer Interviews w/ Same Partner (4 Weeks)
-							</FieldLabel>
-							<Input
-								id="int-partner"
-								type="number"
-								min={1}
-								max={5}
-								value={samePartnerMax}
-								onChange={(e) => setSamePartnerMax(e.target.value)}
-							/>
-						</Field>
-					</FieldGroup>
+					<Field className="max-w-sm gap-1.5">
+						<FieldLabel htmlFor="int-partner">
+							Max Scored Peer Interviews w/ Same Partner (28 Days)
+						</FieldLabel>
+						<Input
+							id="int-partner"
+							type="number"
+							min={1}
+							max={10}
+							value={samePartnerMax}
+							onChange={(e) => setSamePartnerMax(e.target.value)}
+						/>
+					</Field>
 				</div>
 			</section>
 
@@ -269,8 +326,8 @@ export default function PreparationRulesTab() {
 							<Input
 								id="fr-grace"
 								type="number"
-								min={7}
-								max={60}
+								min={1}
+								max={180}
 								value={graceDays}
 								onChange={(e) => setGraceDays(e.target.value)}
 							/>
@@ -280,8 +337,8 @@ export default function PreparationRulesTab() {
 							<Input
 								id="fr-decay"
 								type="number"
-								min={0}
-								max={5}
+								min={0.1}
+								max={20}
 								step={0.5}
 								value={decayPercent}
 								onChange={(e) => setDecayPercent(e.target.value)}
@@ -292,8 +349,8 @@ export default function PreparationRulesTab() {
 							<Input
 								id="fr-floor"
 								type="number"
-								min={50}
-								max={95}
+								min={10}
+								max={100}
 								value={floorPercent}
 								onChange={(e) => setFloorPercent(e.target.value)}
 							/>
@@ -305,8 +362,8 @@ export default function PreparationRulesTab() {
 							<Input
 								id="con-window"
 								type="number"
-								min={14}
-								max={60}
+								min={7}
+								max={90}
 								value={consistencyDays}
 								onChange={(e) => setConsistencyDays(e.target.value)}
 							/>
@@ -318,8 +375,8 @@ export default function PreparationRulesTab() {
 							<Input
 								id="con-mins"
 								type="number"
-								min={5}
-								max={60}
+								min={1}
+								max={180}
 								value={dailyMinMinutes}
 								onChange={(e) => setDailyMinMinutes(e.target.value)}
 							/>
@@ -329,8 +386,8 @@ export default function PreparationRulesTab() {
 							<Input
 								id="xp-cap"
 								type="number"
-								min={50}
-								max={1000}
+								min={10}
+								max={10000}
 								step={50}
 								value={dailyXpCap}
 								onChange={(e) => setDailyXpCap(e.target.value)}
@@ -354,11 +411,11 @@ export default function PreparationRulesTab() {
 				</Button>
 				<Button
 					type="button"
-					disabled={!isDirty}
+					disabled={!isDirty || saveMutation.isPending}
 					onClick={() => setConfirmOpen(true)}
 				>
 					<SaveIcon data-icon="inline-start" />
-					Save Preparation Rules
+					{saveMutation.isPending ? "Saving..." : "Save Preparation Rules"}
 				</Button>
 			</div>
 
@@ -366,32 +423,9 @@ export default function PreparationRulesTab() {
 				open={confirmOpen}
 				onOpenChange={setConfirmOpen}
 				title="Save updated Preparation Rules?"
-				description="Updates platform-wide pause allowances, interview limits, and freshness decay configuration for new evaluations while preserving prior rule versions."
+				description="Publishes new versioned pause allowances, peer limits, XP caps, and freshness decay settings while preserving prior rule versions."
 				confirmLabel="Save & Version Rules"
-				onConfirm={() => {
-					savePreparationRules(
-						{
-							selfRestDaysPerWeek: Number(selfRest) || 2,
-							examPauseDaysPerPass: Number(examDays) || 14,
-							holidayPauseDaysPerPass: Number(holidayDays) || 7,
-							adminApprovalThresholdConsecutiveDays:
-								Number(approvalThreshold) || 7,
-							proInterviewMaxMinutes: Number(proMaxMin) || 10,
-							proInterviewsPerWeekLimit: Number(proPerWeek) || 1,
-							proInterviewsPerPassCap: Number(proPerPass) || 13,
-							peerRoomMaxSeats: Number(peerSeats) || 6,
-							peerSamePartnerMaxInFourWeeks: Number(samePartnerMax) || 2,
-							freshnessGraceDays: Number(graceDays) || 21,
-							freshnessDailyDecayPercent: Number(decayPercent) || 1,
-							freshnessFloorPercent: Number(floorPercent) || 80,
-							consistencyRollingDays: Number(consistencyDays) || 28,
-							dailyActiveMinMinutes: Number(dailyMinMinutes) || 10,
-							dailyXpCap: Number(dailyXpCap) || 300,
-						},
-						"Updated platform preparation rules from Admin Settings.",
-					);
-					toast.success("Saved new versioned Preparation Rules.");
-				}}
+				onConfirm={() => saveMutation.mutate()}
 			/>
 		</div>
 	);

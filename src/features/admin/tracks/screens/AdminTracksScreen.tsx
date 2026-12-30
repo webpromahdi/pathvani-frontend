@@ -14,7 +14,9 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
+import { getErrorMessage } from "@/api/errors";
 import AppLink from "@/components/shared/AppLink";
+import { ErrorState, LoadingState } from "@/components/shared/QueryState";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -25,37 +27,62 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { ADMIN_ROUTES } from "@/config/routes";
-import type { AdminCareerTrack } from "@/features/admin/data/types";
 import AdminEmptyState from "@/features/admin/shared/components/AdminEmptyState";
 import AdminPageHeader from "@/features/admin/shared/components/AdminPageHeader";
 import AdminStatusBadge from "@/features/admin/shared/components/AdminStatusBadge";
-import { useAdminStore } from "@/features/admin/store/admin-store";
+import {
+	useAdminActiveLearnersByTrack,
+	useAdminTracksList,
+} from "@/features/admin/shared/hooks/use-admin-queries";
 import CreateTrackDialog from "@/features/admin/tracks/components/CreateTrackDialog";
 
-const TRACK_ICONS: Record<
-	AdminCareerTrack["iconKey"],
-	typeof LayoutTemplateIcon
-> = {
-	layout: LayoutTemplateIcon,
-	server: ServerIcon,
-	brain: BrainCircuitIcon,
-	"bar-chart": BarChart3Icon,
-	cloud: CloudIcon,
-	shield: ShieldIcon,
-};
+function resolveTrackIcon(icon: string) {
+	switch (icon) {
+		case "layout":
+		case "code":
+			return LayoutTemplateIcon;
+		case "server":
+			return ServerIcon;
+		case "brain":
+		case "cpu":
+			return BrainCircuitIcon;
+		case "bar-chart":
+			return BarChart3Icon;
+		case "cloud":
+			return CloudIcon;
+		case "shield":
+			return ShieldIcon;
+		default:
+			return BookOpenIcon;
+	}
+}
 
 export default function AdminTracksScreen() {
 	const router = useRouter();
-	const { tracks, questions } = useAdminStore();
-
 	const [search, setSearch] = useState("");
 	const [statusFilter, setStatusFilter] = useState("all");
 	const [createOpen, setCreateOpen] = useState(false);
 
+	const tracksQuery = useAdminTracksList();
+	const learnerStatsQuery = useAdminActiveLearnersByTrack();
+
+	const learnerCountMap = useMemo(
+		() =>
+			new Map(
+				(learnerStatsQuery.data ?? []).map((row) => [
+					row.careerTrackId,
+					row.activePaidLearners,
+				]),
+			),
+		[learnerStatsQuery.data],
+	);
+
 	const filteredTracks = useMemo(() => {
+		const tracks = tracksQuery.data?.items ?? [];
 		const q = search.trim().toLowerCase();
 		return tracks.filter((t) => {
-			if (statusFilter !== "all" && t.publicationStatus !== statusFilter) {
+			const status = t.isActive ? "published" : "draft";
+			if (statusFilter !== "all" && status !== statusFilter) {
 				return false;
 			}
 			if (
@@ -67,7 +94,7 @@ export default function AdminTracksScreen() {
 			}
 			return true;
 		});
-	}, [search, statusFilter, tracks]);
+	}, [search, statusFilter, tracksQuery.data?.items]);
 
 	return (
 		<div className="flex flex-col gap-6">
@@ -108,14 +135,20 @@ export default function AdminTracksScreen() {
 					<SelectContent position="popper">
 						<SelectItem value="all">All Statuses</SelectItem>
 						<SelectItem value="published">Published</SelectItem>
-						<SelectItem value="in_review">In Review</SelectItem>
-						<SelectItem value="draft">Draft</SelectItem>
-						<SelectItem value="archived">Archived</SelectItem>
+						<SelectItem value="draft">Draft / Inactive</SelectItem>
 					</SelectContent>
 				</Select>
 			</div>
 
-			{filteredTracks.length === 0 ? (
+			{tracksQuery.isLoading ? (
+				<LoadingState label="Loading Career Tracks..." />
+			) : tracksQuery.isError ? (
+				<ErrorState
+					title="Unable to load Career Tracks"
+					description={getErrorMessage(tracksQuery.error)}
+					onRetry={() => void tracksQuery.refetch()}
+				/>
+			) : filteredTracks.length === 0 ? (
 				<AdminEmptyState
 					icon={BookOpenIcon}
 					title="No Career Tracks match"
@@ -124,14 +157,8 @@ export default function AdminTracksScreen() {
 			) : (
 				<div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
 					{filteredTracks.map((track) => {
-						const Icon = TRACK_ICONS[track.iconKey] ?? BookOpenIcon;
-						const questionCount = questions.filter(
-							(q) => q.trackId === track.id,
-						).length;
-						const chapterCount = track.skills.reduce(
-							(sum, s) => sum + s.chapters.length,
-							0,
-						);
+						const Icon = resolveTrackIcon(track.icon);
+						const activeLearners = learnerCountMap.get(track.id) ?? 0;
 
 						return (
 							<article
@@ -143,7 +170,9 @@ export default function AdminTracksScreen() {
 										<div className="flex size-10 shrink-0 items-center justify-center bg-secondary text-primary">
 											<Icon className="size-5" aria-hidden="true" />
 										</div>
-										<AdminStatusBadge status={track.publicationStatus} />
+										<AdminStatusBadge
+											status={track.isActive ? "published" : "draft"}
+										/>
 									</div>
 
 									<div>
@@ -166,7 +195,7 @@ export default function AdminTracksScreen() {
 												Skills
 											</p>
 											<p className="mt-0.5 font-mono text-sm font-bold text-foreground tabular-nums">
-												{track.skills.length}
+												{track.counts.skills}
 											</p>
 										</div>
 										<div>
@@ -174,15 +203,15 @@ export default function AdminTracksScreen() {
 												Chapters
 											</p>
 											<p className="mt-0.5 font-mono text-sm font-bold text-foreground tabular-nums">
-												{chapterCount}
+												{track.counts.topics}
 											</p>
 										</div>
 										<div>
 											<p className="text-[11px] text-muted-foreground">
-												Questions
+												Concepts
 											</p>
 											<p className="mt-0.5 font-mono text-sm font-bold text-foreground tabular-nums">
-												{questionCount}
+												{track.counts.concepts}
 											</p>
 										</div>
 										<div>
@@ -190,15 +219,14 @@ export default function AdminTracksScreen() {
 												Pack version
 											</p>
 											<p className="mt-0.5 font-mono text-sm font-bold text-foreground">
-												{track.knowledgePack.activeVersion}
+												{track.activePack?.version ?? "—"}
 											</p>
 										</div>
 									</div>
 
 									<div className="flex items-center justify-between pt-1">
 										<span className="text-xs text-muted-foreground tabular-nums">
-											{track.activeLearnersCount.toLocaleString()} active
-											learners
+											{activeLearners.toLocaleString()} active learners
 										</span>
 										<Button
 											asChild

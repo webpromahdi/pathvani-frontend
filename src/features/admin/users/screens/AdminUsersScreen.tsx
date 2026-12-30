@@ -1,5 +1,6 @@
 "use client";
 
+import { useMutation } from "@tanstack/react-query";
 import {
 	MoreHorizontalIcon,
 	SearchIcon,
@@ -8,9 +9,18 @@ import {
 	UsersIcon,
 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
+import { adminClient } from "@/api/clients/admin.client";
+import {
+	type AdminMentorListItem,
+	type BackendMentorCalibrationStatus,
+	deriveLearnerPassStatus,
+	type LearnerPassStateFilter,
+} from "@/api/contracts/admin";
+import { getErrorMessage } from "@/api/errors";
 import InitialsAvatar from "@/components/shared/InitialsAvatar";
+import { ErrorState, LoadingState } from "@/components/shared/QueryState";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -38,27 +48,26 @@ import {
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ADMIN_ROUTES } from "@/config/routes";
-import type {
-	AdminAccountRecord,
-	AdminLearnerRecord,
-	AdminMentorRecord,
-} from "@/features/admin/data/types";
 import AdminEmptyState from "@/features/admin/shared/components/AdminEmptyState";
 import AdminPageHeader from "@/features/admin/shared/components/AdminPageHeader";
 import AdminPagination from "@/features/admin/shared/components/AdminPagination";
 import AdminStatusBadge from "@/features/admin/shared/components/AdminStatusBadge";
-import { useAdminStore } from "@/features/admin/store/admin-store";
 import {
-	ADMIN_SUB_ROLE_LABELS,
-	EditAdminRoleDialog,
-	InviteAdminDialog,
-} from "@/features/admin/users/components/AdminAccountDialogs";
+	useAdminBatchesList,
+	useAdminEnrollments,
+	useAdminMentors,
+	useAdminPlatformAdmins,
+	useAdminTracksList,
+	useInvalidateAdmin,
+} from "@/features/admin/shared/hooks/use-admin-queries";
+import { InviteAdminDialog } from "@/features/admin/users/components/AdminAccountDialogs";
 import LearnerDetailSheet from "@/features/admin/users/components/LearnerDetailSheet";
 import {
 	AddMentorDialog,
 	CalibrateMentorDialog,
 	MentorDetailSheet,
 } from "@/features/admin/users/components/MentorWorkflowDialogs";
+import { useSession } from "@/features/auth/hooks/use-session";
 import {
 	formatDhakaDateDayMonthYear,
 	formatIsoTimestampInDhaka,
@@ -71,18 +80,8 @@ type UsersTab = "learners" | "mentors" | "admins";
 export default function AdminUsersScreen() {
 	const router = useRouter();
 	const searchParams = useSearchParams();
-	const {
-		tracks,
-		batches,
-		learners,
-		mentors,
-		admins,
-		getTrackName,
-		getBatchName,
-		toggleLearnerAccountStatus,
-		sendMentorInvite,
-		toggleAdminAccessStatus,
-	} = useAdminStore();
+	const { user: currentAdmin } = useSession();
+	const invalidate = useInvalidateAdmin();
 
 	const urlTab = searchParams.get("tab");
 	const activeTab: UsersTab =
@@ -103,113 +102,115 @@ export default function AdminUsersScreen() {
 	);
 	const [page, setPage] = useState(1);
 
-	const [selectedLearnerId, setSelectedLearnerId] = useState<string | null>(
-		null,
-	);
-	const [selectedMentorId, setSelectedMentorId] = useState<string | null>(null);
+	const [selectedLearnerUserId, setSelectedLearnerUserId] = useState<
+		string | null
+	>(null);
+	const [selectedMentor, setSelectedMentor] =
+		useState<AdminMentorListItem | null>(null);
 	const [calibrateMentorTarget, setCalibrateMentorTarget] =
-		useState<AdminMentorRecord | null>(null);
+		useState<AdminMentorListItem | null>(null);
 	const [addMentorOpen, setAddMentorOpen] = useState(false);
 	const [inviteAdminOpen, setInviteAdminOpen] = useState(false);
-	const [editAdminTarget, setEditAdminTarget] =
-		useState<AdminAccountRecord | null>(null);
 
-	const effectiveTrackFilter = trackFilter;
+	const tracksQuery = useAdminTracksList();
+	const batchesQuery = useAdminBatchesList({ limit: 100 });
+	const tracks = tracksQuery.data?.items ?? [];
+	const batches = batchesQuery.data?.items ?? [];
 
-	const selectedLearner: AdminLearnerRecord | null = useMemo(
-		() => learners.find((l) => l.id === selectedLearnerId) ?? null,
-		[learners, selectedLearnerId],
-	);
-	const selectedMentor: AdminMentorRecord | null = useMemo(
-		() => mentors.find((m) => m.id === selectedMentorId) ?? null,
-		[mentors, selectedMentorId],
-	);
+	const trimmedSearch = search.trim() || undefined;
 
-	const filteredLearners = useMemo(() => {
-		const q = search.trim().toLowerCase();
-		return learners.filter((learner) => {
-			if (
-				effectiveTrackFilter !== "all" &&
-				learner.trackId !== effectiveTrackFilter
-			) {
-				return false;
-			}
-			if (batchFilter !== "all" && learner.batchId !== batchFilter) {
-				return false;
-			}
-			if (statusFilter !== "all" && learner.passStatus !== statusFilter) {
-				return false;
-			}
-			if (
-				q &&
-				!learner.fullName.toLowerCase().includes(q) &&
-				!learner.email.toLowerCase().includes(q)
-			) {
-				return false;
-			}
-			return true;
-		});
-	}, [batchFilter, effectiveTrackFilter, learners, search, statusFilter]);
+	const enrollmentsQuery = useAdminEnrollments({
+		page: activeTab === "learners" ? page : 1,
+		limit: PAGE_SIZE,
+		careerTrackId: trackFilter !== "all" ? trackFilter : undefined,
+		batchId: batchFilter !== "all" ? batchFilter : undefined,
+		passState:
+			statusFilter !== "all"
+				? (statusFilter as LearnerPassStateFilter)
+				: undefined,
+		search: activeTab === "learners" ? trimmedSearch : undefined,
+	});
 
-	const filteredMentors = useMemo(() => {
-		const q = search.trim().toLowerCase();
-		return mentors.filter((mentor) => {
-			if (
-				effectiveTrackFilter !== "all" &&
-				!mentor.specializationTrackIds.includes(effectiveTrackFilter)
-			) {
-				return false;
-			}
-			if (
-				calibrationFilter !== "all" &&
-				mentor.calibrationStatus !== calibrationFilter
-			) {
-				return false;
-			}
-			if (
-				q &&
-				!mentor.fullName.toLowerCase().includes(q) &&
-				!mentor.email.toLowerCase().includes(q) &&
-				!mentor.organization.toLowerCase().includes(q)
-			) {
-				return false;
-			}
-			return true;
-		});
-	}, [calibrationFilter, effectiveTrackFilter, mentors, search]);
+	const mentorsQuery = useAdminMentors({
+		page: activeTab === "mentors" ? page : 1,
+		limit: PAGE_SIZE,
+		careerTrackId: trackFilter !== "all" ? trackFilter : undefined,
+		calibrationStatus:
+			calibrationFilter !== "all"
+				? (calibrationFilter as BackendMentorCalibrationStatus)
+				: undefined,
+		search: activeTab === "mentors" ? trimmedSearch : undefined,
+	});
 
-	const filteredAdmins = useMemo(() => {
-		const q = search.trim().toLowerCase();
-		return admins.filter((admin) => {
-			if (
-				q &&
-				!admin.fullName.toLowerCase().includes(q) &&
-				!admin.email.toLowerCase().includes(q)
-			) {
-				return false;
-			}
-			return true;
-		});
-	}, [admins, search]);
+	const adminsQuery = useAdminPlatformAdmins({
+		page: activeTab === "admins" ? page : 1,
+		limit: PAGE_SIZE,
+		search: activeTab === "admins" ? trimmedSearch : undefined,
+	});
 
-	const pagedLearners = filteredLearners.slice(
-		(page - 1) * PAGE_SIZE,
-		page * PAGE_SIZE,
-	);
-	const pagedMentors = filteredMentors.slice(
-		(page - 1) * PAGE_SIZE,
-		page * PAGE_SIZE,
-	);
-	const pagedAdmins = filteredAdmins.slice(
-		(page - 1) * PAGE_SIZE,
-		page * PAGE_SIZE,
-	);
+	const toggleUserStatusMutation = useMutation({
+		mutationFn: ({
+			userId,
+			nextStatus,
+			reason,
+		}: {
+			userId: string;
+			nextStatus: "active" | "suspended";
+			reason: string;
+		}) => adminClient.updateUserStatus(userId, { status: nextStatus, reason }),
+		onSuccess: (_data, vars) => {
+			toast.success(
+				vars.nextStatus === "suspended"
+					? "Account suspended."
+					: "Account reactivated.",
+			);
+			invalidate.users();
+		},
+		onError: (err) => toast.error(getErrorMessage(err)),
+	});
+
+	const resendInviteMutation = useMutation({
+		mutationFn: (userId: string) => adminClient.resendUserInvite(userId),
+		onSuccess: (res) => {
+			toast.success(
+				res.inviteEmailSent
+					? "Account-access invitation resent."
+					: "Invitation link regenerated.",
+			);
+			invalidate.users();
+		},
+		onError: (err) => toast.error(getErrorMessage(err)),
+	});
+
+	const revokeSessionsMutation = useMutation({
+		mutationFn: (userId: string) =>
+			adminClient.revokeUserSessions(userId, {
+				reason: "Administrative security session revocation.",
+			}),
+		onSuccess: () => {
+			toast.success("Active sessions revoked.");
+			invalidate.users();
+		},
+		onError: (err) => toast.error(getErrorMessage(err)),
+	});
+
+	const getTrackName = (trackId: string) =>
+		tracks.find((t) => t.id === trackId)?.name ?? "Unknown Track";
 
 	const handleTabChange = (nextTab: string) => {
 		setPage(1);
 		setSearch("");
 		router.replace(`${ADMIN_ROUTES.users}?tab=${nextTab}`);
 	};
+
+	const enrollments = enrollmentsQuery.data?.items ?? [];
+	const enrollmentsTotal = enrollmentsQuery.data?.meta.total ?? 0;
+
+	const mentors = mentorsQuery.data?.items ?? [];
+	const mentorsTotal = mentorsQuery.data?.meta.total ?? 0;
+
+	const admins = adminsQuery.data?.items ?? [];
+	const adminsTotal = adminsQuery.data?.meta.total ?? 0;
 
 	return (
 		<div className="flex flex-col gap-6">
@@ -248,19 +249,19 @@ export default function AdminUsersScreen() {
 						value="learners"
 						className="h-10 flex-none px-0 text-sm after:bottom-0 after:bg-primary data-active:font-semibold data-active:text-primary"
 					>
-						Learners ({learners.length.toLocaleString()})
+						Learners ({enrollmentsTotal.toLocaleString()})
 					</TabsTrigger>
 					<TabsTrigger
 						value="mentors"
 						className="h-10 flex-none px-0 text-sm after:bottom-0 after:bg-primary data-active:font-semibold data-active:text-primary"
 					>
-						Mentors ({mentors.length})
+						Mentors ({mentorsTotal})
 					</TabsTrigger>
 					<TabsTrigger
 						value="admins"
 						className="h-10 flex-none px-0 text-sm after:bottom-0 after:bg-primary data-active:font-semibold data-active:text-primary"
 					>
-						Admins ({admins.length})
+						Admins ({adminsTotal})
 					</TabsTrigger>
 				</TabsList>
 
@@ -281,7 +282,7 @@ export default function AdminUsersScreen() {
 								activeTab === "learners"
 									? "Search learners by name or email..."
 									: activeTab === "mentors"
-										? "Search mentors by name, email, or company..."
+										? "Search mentors by name or email..."
 										: "Search administrators..."
 							}
 							className="h-9 pl-9 text-xs"
@@ -369,7 +370,7 @@ export default function AdminUsersScreen() {
 								<SelectContent position="popper">
 									<SelectItem value="all">All Calibration States</SelectItem>
 									<SelectItem value="calibrated">Calibrated</SelectItem>
-									<SelectItem value="expiring_soon">Expiring Soon</SelectItem>
+									<SelectItem value="expired">Expired</SelectItem>
 									<SelectItem value="recalibration_required">
 										Recalibration Required
 									</SelectItem>
@@ -382,7 +383,15 @@ export default function AdminUsersScreen() {
 
 				{/* LEARNERS TAB */}
 				<TabsContent value="learners" className="mt-0">
-					{filteredLearners.length === 0 ? (
+					{enrollmentsQuery.isLoading ? (
+						<LoadingState label="Loading learners..." />
+					) : enrollmentsQuery.isError ? (
+						<ErrorState
+							title="Unable to load learners"
+							description={getErrorMessage(enrollmentsQuery.error)}
+							onRetry={() => void enrollmentsQuery.refetch()}
+						/>
+					) : enrollments.length === 0 ? (
 						<AdminEmptyState
 							icon={UsersIcon}
 							title="No matching learners"
@@ -414,101 +423,116 @@ export default function AdminUsersScreen() {
 									</TableRow>
 								</TableHeader>
 								<TableBody>
-									{pagedLearners.map((learner) => (
-										<TableRow
-											key={learner.id}
-											className="cursor-pointer"
-											onClick={() => setSelectedLearnerId(learner.id)}
-										>
-											<TableCell className="px-4 py-3.5">
-												<div className="flex items-center gap-3">
-													<InitialsAvatar
-														name={learner.fullName}
-														size="sm"
-														className="size-8 text-xs"
-													/>
-													<div className="min-w-0">
-														<p className="text-[13px] font-semibold text-foreground">
-															{learner.fullName}
-														</p>
-														<p className="text-xs text-muted-foreground">
-															{learner.email}
-														</p>
-													</div>
-												</div>
-											</TableCell>
-											<TableCell className="px-4 py-3.5 text-[13px] text-foreground">
-												{getTrackName(learner.trackId)}
-											</TableCell>
-											<TableCell className="px-4 py-3.5 text-[13px] text-muted-foreground">
-												{getBatchName(learner.batchId)}
-											</TableCell>
-											<TableCell className="px-4 py-3.5">
-												<AdminStatusBadge status={learner.passStatus} />
-											</TableCell>
-											<TableCell className="px-4 py-3.5 font-mono text-xs text-muted-foreground">
-												{formatIsoTimestampInDhaka(learner.lastActiveAt)}
-											</TableCell>
-											<TableCell
-												className="px-4 py-3 text-right"
-												onClick={(e) => e.stopPropagation()}
+									{enrollments.map((enrollment) => {
+										const learnerName =
+											enrollment.learner?.fullName ?? "Learner";
+										const learnerEmail = enrollment.learner?.email ?? "—";
+										const passStatus = deriveLearnerPassStatus(enrollment);
+										const isSuspended =
+											enrollment.learner?.status === "suspended";
+
+										return (
+											<TableRow
+												key={enrollment.id}
+												className="cursor-pointer"
+												onClick={() =>
+													setSelectedLearnerUserId(enrollment.userId)
+												}
 											>
-												<DropdownMenu modal={false}>
-													<DropdownMenuTrigger asChild>
-														<Button
-															type="button"
-															variant="ghost"
-															size="icon-sm"
-															aria-label={`Actions for ${learner.fullName}`}
-														>
-															<MoreHorizontalIcon className="size-4" />
-														</Button>
-													</DropdownMenuTrigger>
-													<DropdownMenuContent align="end">
-														<DropdownMenuItem
-															onSelect={() => setSelectedLearnerId(learner.id)}
-														>
-															View Learner Details
-														</DropdownMenuItem>
-														<DropdownMenuItem
-															onSelect={() =>
-																toast.success(
-																	`Password reset email sent to ${learner.email}.`,
-																)
-															}
-														>
-															Send Password Reset
-														</DropdownMenuItem>
-														<DropdownMenuSeparator />
-														<DropdownMenuItem
-															variant={
-																learner.accountStatus === "active"
-																	? "destructive"
-																	: "default"
-															}
-															onSelect={() => {
-																toggleLearnerAccountStatus(learner.id);
-																toast.success(
-																	learner.accountStatus === "active"
-																		? `${learner.fullName} suspended.`
-																		: `${learner.fullName} reactivated.`,
-																);
-															}}
-														>
-															{learner.accountStatus === "active"
-																? "Suspend Account"
-																: "Reactivate Account"}
-														</DropdownMenuItem>
-													</DropdownMenuContent>
-												</DropdownMenu>
-											</TableCell>
-										</TableRow>
-									))}
+												<TableCell className="px-4 py-3.5">
+													<div className="flex items-center gap-3">
+														<InitialsAvatar
+															name={learnerName}
+															size="sm"
+															className="size-8 text-xs"
+														/>
+														<div className="min-w-0">
+															<p className="text-[13px] font-semibold text-foreground">
+																{learnerName}
+															</p>
+															<p className="text-xs text-muted-foreground">
+																{learnerEmail}
+															</p>
+														</div>
+													</div>
+												</TableCell>
+												<TableCell className="px-4 py-3.5 text-[13px] text-foreground">
+													{enrollment.careerTrack?.name ??
+														getTrackName(enrollment.careerTrackId)}
+												</TableCell>
+												<TableCell className="px-4 py-3.5 text-[13px] text-muted-foreground">
+													{enrollment.batch?.name ?? "Unassigned"}
+												</TableCell>
+												<TableCell className="px-4 py-3.5">
+													<AdminStatusBadge status={passStatus} />
+												</TableCell>
+												<TableCell className="px-4 py-3.5 font-mono text-xs text-muted-foreground">
+													{formatIsoTimestampInDhaka(enrollment.updatedAt)}
+												</TableCell>
+												<TableCell
+													className="px-4 py-3 text-right"
+													onClick={(e) => e.stopPropagation()}
+												>
+													<DropdownMenu modal={false}>
+														<DropdownMenuTrigger asChild>
+															<Button
+																type="button"
+																variant="ghost"
+																size="icon-sm"
+																aria-label={`Actions for ${learnerName}`}
+															>
+																<MoreHorizontalIcon className="size-4" />
+															</Button>
+														</DropdownMenuTrigger>
+														<DropdownMenuContent align="end">
+															<DropdownMenuItem
+																onSelect={() =>
+																	setSelectedLearnerUserId(enrollment.userId)
+																}
+															>
+																View Learner Details
+															</DropdownMenuItem>
+															<DropdownMenuItem
+																onSelect={() =>
+																	revokeSessionsMutation.mutate(
+																		enrollment.userId,
+																	)
+																}
+															>
+																Revoke Active Sessions
+															</DropdownMenuItem>
+															<DropdownMenuSeparator />
+															<DropdownMenuItem
+																variant={
+																	isSuspended ? "default" : "destructive"
+																}
+																onSelect={() =>
+																	toggleUserStatusMutation.mutate({
+																		userId: enrollment.userId,
+																		nextStatus: isSuspended
+																			? "active"
+																			: "suspended",
+																		reason: isSuspended
+																			? "Reactivated by Platform Admin."
+																			: "Suspended by Platform Admin.",
+																	})
+																}
+															>
+																{isSuspended
+																	? "Reactivate Account"
+																	: "Suspend Account"}
+															</DropdownMenuItem>
+														</DropdownMenuContent>
+													</DropdownMenu>
+												</TableCell>
+											</TableRow>
+										);
+									})}
 								</TableBody>
 							</Table>
 							<AdminPagination
 								page={page}
-								totalItems={filteredLearners.length}
+								totalItems={enrollmentsTotal}
 								pageSize={PAGE_SIZE}
 								onPageChange={setPage}
 							/>
@@ -518,7 +542,15 @@ export default function AdminUsersScreen() {
 
 				{/* MENTORS TAB */}
 				<TabsContent value="mentors" className="mt-0">
-					{filteredMentors.length === 0 ? (
+					{mentorsQuery.isLoading ? (
+						<LoadingState label="Loading mentors..." />
+					) : mentorsQuery.isError ? (
+						<ErrorState
+							title="Unable to load mentors"
+							description={getErrorMessage(mentorsQuery.error)}
+							onRetry={() => void mentorsQuery.refetch()}
+						/>
+					) : mentors.length === 0 ? (
 						<AdminEmptyState
 							icon={UsersIcon}
 							title="No matching mentors"
@@ -553,28 +585,31 @@ export default function AdminUsersScreen() {
 									</TableRow>
 								</TableHeader>
 								<TableBody>
-									{pagedMentors.map((mentor) => (
+									{mentors.map((mentor) => (
 										<TableRow
-											key={mentor.id}
+											key={mentor.user.id}
 											className="cursor-pointer"
-											onClick={() => setSelectedMentorId(mentor.id)}
+											onClick={() => setSelectedMentor(mentor)}
 										>
 											<TableCell className="px-4 py-3">
 												<div className="flex items-center gap-3">
-													<InitialsAvatar name={mentor.fullName} size="sm" />
+													<InitialsAvatar
+														name={mentor.user.fullName}
+														size="sm"
+													/>
 													<div className="min-w-0">
 														<p className="font-medium text-foreground">
-															{mentor.fullName}
+															{mentor.user.fullName}
 														</p>
 														<p className="text-[11px] text-muted-foreground">
-															{mentor.organization}
+															{mentor.company ?? mentor.user.email}
 														</p>
 													</div>
 												</div>
 											</TableCell>
 											<TableCell className="px-4 py-3">
 												<div className="flex flex-wrap gap-1">
-													{mentor.specializationTrackIds.map((id) => (
+													{mentor.approvedTrackIds.map((id) => (
 														<Badge key={id} variant="outline">
 															{getTrackName(id)}
 														</Badge>
@@ -587,22 +622,22 @@ export default function AdminUsersScreen() {
 											<TableCell className="px-4 py-3">
 												<div className="flex flex-col items-start gap-0.5">
 													<AdminStatusBadge status={mentor.calibrationStatus} />
-													{mentor.calibrationValidUntil ? (
+													{mentor.calibrationExpiresAt ? (
 														<span className="font-mono text-[10px] text-muted-foreground">
 															Until{" "}
 															{formatDhakaDateDayMonthYear(
-																mentor.calibrationValidUntil,
+																mentor.calibrationExpiresAt.slice(0, 10),
 															)}
 														</span>
 													) : null}
 												</div>
 											</TableCell>
 											<TableCell className="px-4 py-3 font-mono text-foreground tabular-nums">
-												{mentor.weeklyBookedSlots} /{" "}
-												{mentor.weeklyCapacitySlots} slots
+												{mentor.metrics.upcomingScheduledCount} /{" "}
+												{mentor.weeklyCapacity} slots
 											</TableCell>
 											<TableCell className="px-4 py-3">
-												<AdminStatusBadge status={mentor.accountStatus} />
+												<AdminStatusBadge status={mentor.user.status} />
 											</TableCell>
 											<TableCell
 												className="px-4 py-3 text-right"
@@ -614,14 +649,14 @@ export default function AdminUsersScreen() {
 															type="button"
 															variant="ghost"
 															size="icon-sm"
-															aria-label={`Actions for ${mentor.fullName}`}
+															aria-label={`Actions for ${mentor.user.fullName}`}
 														>
 															<MoreHorizontalIcon className="size-4" />
 														</Button>
 													</DropdownMenuTrigger>
 													<DropdownMenuContent align="end">
 														<DropdownMenuItem
-															onSelect={() => setSelectedMentorId(mentor.id)}
+															onSelect={() => setSelectedMentor(mentor)}
 														>
 															Screening &amp; Details
 														</DropdownMenuItem>
@@ -629,20 +664,20 @@ export default function AdminUsersScreen() {
 															onSelect={() => setCalibrateMentorTarget(mentor)}
 														>
 															{mentor.calibrationStatus ===
-															"recalibration_required"
+																"recalibration_required" ||
+															mentor.calibrationStatus === "expired"
 																? "Recalibrate Mentor"
 																: "Record Calibration"}
 														</DropdownMenuItem>
-														<DropdownMenuItem
-															onSelect={() => {
-																sendMentorInvite(mentor.id);
-																toast.success(
-																	`Access link emailed to ${mentor.email}.`,
-																);
-															}}
-														>
-															Send Account-Access Invite
-														</DropdownMenuItem>
+														{mentor.user.status === "pending_invite" ? (
+															<DropdownMenuItem
+																onSelect={() =>
+																	resendInviteMutation.mutate(mentor.user.id)
+																}
+															>
+																Resend Account-Access Invite
+															</DropdownMenuItem>
+														) : null}
 													</DropdownMenuContent>
 												</DropdownMenu>
 											</TableCell>
@@ -652,7 +687,7 @@ export default function AdminUsersScreen() {
 							</Table>
 							<AdminPagination
 								page={page}
-								totalItems={filteredMentors.length}
+								totalItems={mentorsTotal}
 								pageSize={PAGE_SIZE}
 								onPageChange={setPage}
 							/>
@@ -662,143 +697,164 @@ export default function AdminUsersScreen() {
 
 				{/* ADMINS TAB */}
 				<TabsContent value="admins" className="mt-0">
-					<div className="border border-border bg-card">
-						<Table>
-							<TableHeader className="bg-surface/80">
-								<TableRow className="hover:bg-transparent">
-									<TableHead className="px-4 font-semibold text-foreground">
-										Administrator
-									</TableHead>
-									<TableHead className="px-4 font-semibold text-foreground">
-										Role Scope
-									</TableHead>
-									<TableHead className="px-4 font-semibold text-foreground">
-										Permissions
-									</TableHead>
-									<TableHead className="px-4 font-semibold text-foreground">
-										Access Status
-									</TableHead>
-									<TableHead className="px-4 font-semibold text-foreground">
-										Last Active
-									</TableHead>
-									<TableHead className="px-4 text-right font-semibold text-foreground">
-										Actions
-									</TableHead>
-								</TableRow>
-							</TableHeader>
-							<TableBody>
-								{pagedAdmins.map((admin) => (
-									<TableRow key={admin.id}>
-										<TableCell className="px-4 py-3">
-											<div className="flex items-center gap-3">
-												<InitialsAvatar name={admin.fullName} size="sm" />
-												<div className="min-w-0">
-													<p className="font-medium text-foreground">
-														{admin.fullName}
-													</p>
-													<p className="text-[11px] text-muted-foreground">
-														{admin.email}
-													</p>
-												</div>
-											</div>
-										</TableCell>
-										<TableCell className="px-4 py-3 font-medium text-foreground">
-											{ADMIN_SUB_ROLE_LABELS[admin.subRole]}
-										</TableCell>
-										<TableCell className="px-4 py-3">
-											<div className="flex max-w-xs flex-wrap gap-1">
-												{admin.permissions.slice(0, 2).map((perm) => (
-													<Badge key={perm} variant="outline">
-														{perm}
-													</Badge>
-												))}
-												{admin.permissions.length > 2 ? (
-													<Badge variant="secondary">
-														+{admin.permissions.length - 2}
-													</Badge>
-												) : null}
-											</div>
-										</TableCell>
-										<TableCell className="px-4 py-3">
-											<AdminStatusBadge status={admin.accessStatus} />
-										</TableCell>
-										<TableCell className="px-4 py-3 font-mono text-muted-foreground">
-											{formatIsoTimestampInDhaka(admin.lastActiveAt)}
-										</TableCell>
-										<TableCell className="px-4 py-3 text-right">
-											<DropdownMenu modal={false}>
-												<DropdownMenuTrigger asChild>
-													<Button
-														type="button"
-														variant="ghost"
-														size="icon-sm"
-														aria-label={`Actions for ${admin.fullName}`}
-													>
-														<MoreHorizontalIcon className="size-4" />
-													</Button>
-												</DropdownMenuTrigger>
-												<DropdownMenuContent align="end">
-													<DropdownMenuItem
-														onSelect={() => setEditAdminTarget(admin)}
-													>
-														Edit Permissions
-													</DropdownMenuItem>
-													<DropdownMenuItem
-														onSelect={() =>
-															toast.success(
-																`Password reset link sent to ${admin.email}.`,
-															)
-														}
-													>
-														Force Password Reset
-													</DropdownMenuItem>
-													{admin.subRole !== "super_admin" ? (
-														<>
-															<DropdownMenuSeparator />
-															<DropdownMenuItem
-																variant={
-																	admin.accessStatus === "suspended"
-																		? "default"
-																		: "destructive"
-																}
-																onSelect={() => {
-																	toggleAdminAccessStatus(admin.id);
-																	toast.success(
-																		admin.accessStatus === "suspended"
-																			? `Restored access for ${admin.fullName}.`
-																			: `Suspended access for ${admin.fullName}.`,
-																	);
-																}}
-															>
-																{admin.accessStatus === "suspended"
-																	? "Restore Access"
-																	: "Suspend Access"}
-															</DropdownMenuItem>
-														</>
-													) : null}
-												</DropdownMenuContent>
-											</DropdownMenu>
-										</TableCell>
-									</TableRow>
-								))}
-							</TableBody>
-						</Table>
-						<AdminPagination
-							page={page}
-							totalItems={filteredAdmins.length}
-							pageSize={PAGE_SIZE}
-							onPageChange={setPage}
+					{adminsQuery.isLoading ? (
+						<LoadingState label="Loading administrators..." />
+					) : adminsQuery.isError ? (
+						<ErrorState
+							title="Unable to load platform administrators"
+							description={getErrorMessage(adminsQuery.error)}
+							onRetry={() => void adminsQuery.refetch()}
 						/>
-					</div>
+					) : admins.length === 0 ? (
+						<AdminEmptyState
+							icon={ShieldIcon}
+							title="No administrators match"
+							description="Clear your search query or invite a new Platform Admin."
+						/>
+					) : (
+						<div className="border border-border bg-card">
+							<Table>
+								<TableHeader className="bg-surface/80">
+									<TableRow className="hover:bg-transparent">
+										<TableHead className="px-4 font-semibold text-foreground">
+											Administrator
+										</TableHead>
+										<TableHead className="px-4 font-semibold text-foreground">
+											Role Scope
+										</TableHead>
+										<TableHead className="px-4 font-semibold text-foreground">
+											Access Status
+										</TableHead>
+										<TableHead className="px-4 font-semibold text-foreground">
+											Last Updated
+										</TableHead>
+										<TableHead className="px-4 text-right font-semibold text-foreground">
+											Actions
+										</TableHead>
+									</TableRow>
+								</TableHeader>
+								<TableBody>
+									{admins.map((admin) => {
+										const isSelf = currentAdmin?.id === admin.id;
+										const isSuspended = admin.status === "suspended";
+										return (
+											<TableRow key={admin.id}>
+												<TableCell className="px-4 py-3">
+													<div className="flex items-center gap-3">
+														<InitialsAvatar name={admin.fullName} size="sm" />
+														<div className="min-w-0">
+															<p className="font-medium text-foreground">
+																{admin.fullName}
+																{isSelf ? (
+																	<span className="ml-1.5 font-mono text-[10px] text-primary uppercase">
+																		(You)
+																	</span>
+																) : null}
+															</p>
+															<p className="text-[11px] text-muted-foreground">
+																{admin.email ?? "—"}
+															</p>
+														</div>
+													</div>
+												</TableCell>
+												<TableCell className="px-4 py-3 font-medium text-foreground">
+													Platform Admin
+												</TableCell>
+												<TableCell className="px-4 py-3">
+													<AdminStatusBadge status={admin.status} />
+												</TableCell>
+												<TableCell className="px-4 py-3 font-mono text-muted-foreground">
+													{formatIsoTimestampInDhaka(admin.updatedAt)}
+												</TableCell>
+												<TableCell className="px-4 py-3 text-right">
+													<DropdownMenu modal={false}>
+														<DropdownMenuTrigger asChild>
+															<Button
+																type="button"
+																variant="ghost"
+																size="icon-sm"
+																aria-label={`Actions for ${admin.fullName}`}
+															>
+																<MoreHorizontalIcon className="size-4" />
+															</Button>
+														</DropdownMenuTrigger>
+														<DropdownMenuContent align="end">
+															{admin.status === "pending_invite" ? (
+																<DropdownMenuItem
+																	onSelect={() =>
+																		resendInviteMutation.mutate(admin.id)
+																	}
+																>
+																	Resend Invite Link
+																</DropdownMenuItem>
+															) : null}
+															{!isSelf ? (
+																<>
+																	<DropdownMenuItem
+																		onSelect={() =>
+																			revokeSessionsMutation.mutate(admin.id)
+																		}
+																	>
+																		Revoke Active Sessions
+																	</DropdownMenuItem>
+																	{admin.status !== "pending_invite" ? (
+																		<>
+																			<DropdownMenuSeparator />
+																			<DropdownMenuItem
+																				variant={
+																					isSuspended
+																						? "default"
+																						: "destructive"
+																				}
+																				onSelect={() =>
+																					toggleUserStatusMutation.mutate({
+																						userId: admin.id,
+																						nextStatus: isSuspended
+																							? "active"
+																							: "suspended",
+																						reason: isSuspended
+																							? "Restored Platform Admin access."
+																							: "Suspended Platform Admin access.",
+																					})
+																				}
+																			>
+																				{isSuspended
+																					? "Restore Access"
+																					: "Suspend Access"}
+																			</DropdownMenuItem>
+																		</>
+																	) : null}
+																</>
+															) : (
+																<DropdownMenuItem disabled>
+																	Self-modification disabled
+																</DropdownMenuItem>
+															)}
+														</DropdownMenuContent>
+													</DropdownMenu>
+												</TableCell>
+											</TableRow>
+										);
+									})}
+								</TableBody>
+							</Table>
+							<AdminPagination
+								page={page}
+								totalItems={adminsTotal}
+								pageSize={PAGE_SIZE}
+								onPageChange={setPage}
+							/>
+						</div>
+					)}
 				</TabsContent>
 			</Tabs>
 
 			{/* Detail Sheets & Dialogs */}
 			<LearnerDetailSheet
-				learner={selectedLearner}
-				open={Boolean(selectedLearner)}
+				userId={selectedLearnerUserId}
+				open={Boolean(selectedLearnerUserId)}
 				onOpenChange={(open) => {
-					if (!open) setSelectedLearnerId(null);
+					if (!open) setSelectedLearnerUserId(null);
 				}}
 			/>
 
@@ -806,10 +862,10 @@ export default function AdminUsersScreen() {
 				mentor={selectedMentor}
 				open={Boolean(selectedMentor)}
 				onOpenChange={(open) => {
-					if (!open) setSelectedMentorId(null);
+					if (!open) setSelectedMentor(null);
 				}}
 				onOpenCalibrate={(mentor) => {
-					setSelectedMentorId(null);
+					setSelectedMentor(null);
 					setCalibrateMentorTarget(mentor);
 				}}
 			/>
@@ -823,18 +879,9 @@ export default function AdminUsersScreen() {
 			/>
 
 			<AddMentorDialog open={addMentorOpen} onOpenChange={setAddMentorOpen} />
-
 			<InviteAdminDialog
 				open={inviteAdminOpen}
 				onOpenChange={setInviteAdminOpen}
-			/>
-
-			<EditAdminRoleDialog
-				admin={editAdminTarget}
-				open={Boolean(editAdminTarget)}
-				onOpenChange={(open) => {
-					if (!open) setEditAdminTarget(null);
-				}}
 			/>
 		</div>
 	);

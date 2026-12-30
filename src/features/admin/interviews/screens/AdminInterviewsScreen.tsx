@@ -12,7 +12,12 @@ import {
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
-import InitialsAvatar from "@/components/shared/InitialsAvatar";
+import type {
+	AdminPeerRoomItem,
+	AdminProInterviewItem,
+} from "@/api/contracts/admin";
+import { getErrorMessage } from "@/api/errors";
+import { ErrorState, LoadingState } from "@/components/shared/QueryState";
 import { Button } from "@/components/ui/button";
 import {
 	DropdownMenu,
@@ -39,10 +44,6 @@ import {
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ADMIN_ROUTES } from "@/config/routes";
-import type {
-	AdminPeerRoomRecord,
-	AdminProInterviewRecord,
-} from "@/features/admin/data/types";
 import PeerRoomDetailSheet from "@/features/admin/interviews/components/PeerRoomDetailSheet";
 import ProBookingDetailSheet from "@/features/admin/interviews/components/ProBookingDetailSheet";
 import SchedulePeerRoomsDialog from "@/features/admin/interviews/components/SchedulePeerRoomsDialog";
@@ -50,8 +51,13 @@ import AdminEmptyState from "@/features/admin/shared/components/AdminEmptyState"
 import AdminPageHeader from "@/features/admin/shared/components/AdminPageHeader";
 import AdminPagination from "@/features/admin/shared/components/AdminPagination";
 import AdminStatusBadge from "@/features/admin/shared/components/AdminStatusBadge";
-import { useAdminStore } from "@/features/admin/store/admin-store";
-import { formatDhakaDateDayMonthYear } from "@/lib/dhaka-date";
+import {
+	useAdminBatchesList,
+	useAdminPeerRooms,
+	useAdminProInterviews,
+	useAdminTracksList,
+} from "@/features/admin/shared/hooks/use-admin-queries";
+import { formatIsoTimestampInDhaka, toDhakaDateString } from "@/lib/dhaka-date";
 import { cn } from "@/lib/utils";
 
 const PeerParticipationChart = dynamic(
@@ -76,18 +82,22 @@ type PeriodFilter = "all" | "today" | "upcoming" | "past";
 const PEER_PAGE_SIZE = 6;
 const PRO_PAGE_SIZE = 8;
 
+function computePeriodBounds(period: PeriodFilter): {
+	from?: string;
+	to?: string;
+} {
+	if (period === "all") return {};
+	const today = toDhakaDateString(new Date());
+	const todayStart = `${today}T00:00:00+06:00`;
+	const todayEnd = `${today}T23:59:59+06:00`;
+	if (period === "today") return { from: todayStart, to: todayEnd };
+	if (period === "upcoming") return { from: todayStart };
+	return { to: todayStart };
+}
+
 export default function AdminInterviewsScreen() {
 	const router = useRouter();
 	const searchParams = useSearchParams();
-	const {
-		tracks,
-		batches,
-		mentors,
-		peerRooms,
-		proInterviews,
-		getTrackName,
-		getBatchName,
-	} = useAdminStore();
 
 	const urlTab = searchParams.get("tab");
 	const activeTab: InterviewTab =
@@ -109,62 +119,70 @@ export default function AdminInterviewsScreen() {
 	const [page, setPage] = useState(1);
 
 	const [scheduleOpen, setScheduleOpen] = useState(false);
-	const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
-	const [selectedProId, setSelectedProId] = useState<string | null>(null);
-
-	const selectedRoom: AdminPeerRoomRecord | null = useMemo(
-		() => peerRooms.find((r) => r.id === selectedRoomId) ?? null,
-		[peerRooms, selectedRoomId],
+	const [selectedRoom, setSelectedRoom] = useState<AdminPeerRoomItem | null>(
+		null,
 	);
-	const selectedBooking: AdminProInterviewRecord | null = useMemo(
-		() => proInterviews.find((i) => i.id === selectedProId) ?? null,
-		[proInterviews, selectedProId],
-	);
+	const [selectedBooking, setSelectedBooking] =
+		useState<AdminProInterviewItem | null>(null);
 
-	const filteredPeerRooms = useMemo(() => {
+	const tracksQuery = useAdminTracksList();
+	const batchesQuery = useAdminBatchesList({ limit: 100 });
+	const tracks = tracksQuery.data?.items ?? [];
+	const batches = batchesQuery.data?.items ?? [];
+
+	const bounds = useMemo(() => computePeriodBounds(period), [period]);
+
+	const peerRoomsQuery = useAdminPeerRooms({
+		page: activeTab === "peer" ? page : 1,
+		limit: PEER_PAGE_SIZE,
+		careerTrackId: trackFilter !== "all" ? trackFilter : undefined,
+		batchId: batchFilter !== "all" ? batchFilter : undefined,
+		status:
+			activeTab === "peer" && statusFilter !== "all" ? statusFilter : undefined,
+		...bounds,
+	});
+
+	const proInterviewsQuery = useAdminProInterviews({
+		page: activeTab === "professional" ? page : 1,
+		limit: PRO_PAGE_SIZE,
+		careerTrackId: trackFilter !== "all" ? trackFilter : undefined,
+		status:
+			activeTab === "professional" && statusFilter !== "all"
+				? statusFilter
+				: undefined,
+		...bounds,
+	});
+
+	const peerRooms = useMemo(() => {
+		const items = peerRoomsQuery.data?.items ?? [];
 		const q = search.trim().toLowerCase();
-		return peerRooms.filter((room) => {
-			if (period !== "all" && room.period !== period) return false;
-			if (trackFilter !== "all" && room.trackId !== trackFilter) return false;
-			if (batchFilter !== "all" && room.batchId !== batchFilter) return false;
-			if (statusFilter !== "all" && room.status !== statusFilter) return false;
-			if (
-				q &&
-				!room.roomName.toLowerCase().includes(q) &&
-				!room.topic.toLowerCase().includes(q)
-			) {
-				return false;
-			}
-			return true;
-		});
-	}, [batchFilter, peerRooms, period, search, statusFilter, trackFilter]);
+		if (!q) return items;
+		return items.filter(
+			(r) =>
+				r.roomLabel.toLowerCase().includes(q) ||
+				r.topicName.toLowerCase().includes(q),
+		);
+	}, [peerRoomsQuery.data?.items, search]);
 
-	const filteredProInterviews = useMemo(() => {
+	const proInterviews = useMemo(() => {
+		const items = proInterviewsQuery.data?.items ?? [];
 		const q = search.trim().toLowerCase();
-		return proInterviews.filter((item) => {
-			if (period !== "all" && item.period !== period) return false;
-			if (trackFilter !== "all" && item.trackId !== trackFilter) return false;
-			if (statusFilter !== "all" && item.status !== statusFilter) return false;
-			if (
-				q &&
-				!item.learnerName.toLowerCase().includes(q) &&
-				!item.mentorName.toLowerCase().includes(q) &&
-				!item.focusTopic.toLowerCase().includes(q)
-			) {
-				return false;
-			}
-			return true;
-		});
-	}, [period, proInterviews, search, statusFilter, trackFilter]);
+		if (!q) return items;
+		return items.filter(
+			(item) =>
+				(item.candidate?.fullName ?? "").toLowerCase().includes(q) ||
+				(item.mentor?.fullName ?? "").toLowerCase().includes(q) ||
+				item.careerTrackName.toLowerCase().includes(q),
+		);
+	}, [proInterviewsQuery.data?.items, search]);
 
-	const pagedPeerRooms = filteredPeerRooms.slice(
-		(page - 1) * PEER_PAGE_SIZE,
-		page * PEER_PAGE_SIZE,
-	);
-	const pagedPro = filteredProInterviews.slice(
-		(page - 1) * PRO_PAGE_SIZE,
-		page * PRO_PAGE_SIZE,
-	);
+	const peerTotal = peerRoomsQuery.data?.meta.total ?? 0;
+	const proTotal = proInterviewsQuery.data?.meta.total ?? 0;
+
+	const getBatchName = (batchId: string | null) =>
+		batchId
+			? (batches.find((b) => b.id === batchId)?.name ?? "Batch")
+			: "Track-wide";
 
 	const handleTabChange = (next: string) => {
 		setStatusFilter("all");
@@ -212,22 +230,27 @@ export default function AdminInterviewsScreen() {
 						value="peer"
 						className="h-10 flex-none px-0 text-sm after:bottom-0 after:bg-primary data-active:font-semibold data-active:text-primary"
 					>
-						Peer Interviews ({peerRooms.length})
+						Peer Interviews ({peerTotal})
 					</TabsTrigger>
 					<TabsTrigger
 						value="professional"
 						className="h-10 flex-none px-0 text-sm after:bottom-0 after:bg-primary data-active:font-semibold data-active:text-primary"
 					>
-						Professional Interviews ({proInterviews.length})
+						Professional Interviews ({proTotal})
 					</TabsTrigger>
 				</TabsList>
 
 				{/* Contextual Analytics Panel */}
 				{showAnalytics ? (
 					activeTab === "peer" ? (
-						<PeerParticipationChart />
+						<PeerParticipationChart
+							careerTrackId={trackFilter !== "all" ? trackFilter : undefined}
+							batchId={batchFilter !== "all" ? batchFilter : undefined}
+						/>
 					) : (
-						<MentorCapacityChart mentors={mentors} />
+						<MentorCapacityChart
+							careerTrackId={trackFilter !== "all" ? trackFilter : undefined}
+						/>
 					)
 				) : null}
 
@@ -272,14 +295,11 @@ export default function AdminInterviewsScreen() {
 							/>
 							<Input
 								value={search}
-								onChange={(e) => {
-									setSearch(e.target.value);
-									setPage(1);
-								}}
+								onChange={(e) => setSearch(e.target.value)}
 								placeholder={
 									activeTab === "peer"
-										? "Search room or topic..."
-										: "Search learner, mentor, or topic..."
+										? "Filter visible rooms..."
+										: "Filter visible bookings..."
 								}
 								className="h-9 pl-9 text-xs"
 							/>
@@ -344,8 +364,8 @@ export default function AdminInterviewsScreen() {
 								{activeTab === "peer" ? (
 									<>
 										<SelectItem value="open">Open</SelectItem>
-										<SelectItem value="lobby_ready">Lobby Ready</SelectItem>
-										<SelectItem value="live">Live Now</SelectItem>
+										<SelectItem value="lobby_open">Lobby Open</SelectItem>
+										<SelectItem value="in_progress">Live Now</SelectItem>
 										<SelectItem value="completed">Completed</SelectItem>
 										<SelectItem value="cancelled">Cancelled</SelectItem>
 									</>
@@ -356,11 +376,10 @@ export default function AdminInterviewsScreen() {
 										<SelectItem value="technical_failure">
 											Technical Failure
 										</SelectItem>
-										<SelectItem value="redo_granted">Redo Granted</SelectItem>
-										<SelectItem value="learner_no_show">
+										<SelectItem value="no_show_candidate">
 											Learner No-Show
 										</SelectItem>
-										<SelectItem value="mentor_no_show">
+										<SelectItem value="no_show_interviewer">
 											Mentor No-Show
 										</SelectItem>
 									</>
@@ -372,7 +391,15 @@ export default function AdminInterviewsScreen() {
 
 				{/* PEER INTERVIEWS TAB */}
 				<TabsContent value="peer" className="mt-0 flex flex-col gap-5">
-					{filteredPeerRooms.length === 0 ? (
+					{peerRoomsQuery.isLoading ? (
+						<LoadingState label="Loading Peer Squad Rooms..." />
+					) : peerRoomsQuery.isError ? (
+						<ErrorState
+							title="Unable to load Peer Squad Rooms"
+							description={getErrorMessage(peerRoomsQuery.error)}
+							onRetry={() => void peerRoomsQuery.refetch()}
+						/>
+					) : peerRooms.length === 0 ? (
 						<AdminEmptyState
 							icon={VideoIcon}
 							title="No Peer Squad Rooms found"
@@ -390,112 +417,79 @@ export default function AdminInterviewsScreen() {
 					) : (
 						<>
 							<div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-								{pagedPeerRooms.map((room) => {
-									const readyCount = room.participants.filter(
-										(p) => p.ready,
-									).length;
-									const liveCount = room.participants.filter(
-										(p) => p.attended,
-									).length;
-									const isCompleted = room.status === "completed";
-									return (
-										<article
-											key={room.id}
-											className="flex flex-col justify-between gap-4 border border-border bg-card p-5 transition-colors hover:border-primary/40"
-										>
-											<div className="flex flex-col gap-2.5">
-												<div className="flex items-start justify-between gap-2">
-													<div className="min-w-0">
-														<h3 className="truncate text-[15px] font-bold text-foreground">
-															{room.roomName}
-														</h3>
-														<p className="mt-0.5 text-xs text-muted-foreground">
-															{getBatchName(room.batchId)} ·{" "}
-															{getTrackName(room.trackId)}
-														</p>
-													</div>
-													<AdminStatusBadge status={room.status} />
+								{peerRooms.map((room) => (
+									<article
+										key={room.id}
+										className="flex flex-col justify-between gap-4 border border-border bg-card p-5 transition-colors hover:border-primary/40"
+									>
+										<div className="flex flex-col gap-2.5">
+											<div className="flex items-start justify-between gap-2">
+												<div className="min-w-0">
+													<h3 className="truncate text-[15px] font-bold text-foreground">
+														{room.roomLabel}
+													</h3>
+													<p className="mt-0.5 text-xs text-muted-foreground">
+														{getBatchName(room.batchId)} ·{" "}
+														{room.careerTrackName}
+													</p>
 												</div>
-
-												<p className="text-[13px] font-medium text-foreground">
-													{room.topic}
-												</p>
-
-												<div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-													<ClockIcon className="size-3.5 shrink-0" />
-													<span>
-														{formatDhakaDateDayMonthYear(room.scheduledDate)} ·{" "}
-														{room.scheduledTimeLabel}
-													</span>
-												</div>
+												<AdminStatusBadge status={room.status} />
 											</div>
 
-											<div className="flex flex-col gap-3 pt-1">
-												<div className="flex items-center justify-between gap-2">
-													<div className="flex items-center gap-1">
-														{room.participants.slice(0, 5).map((p) => (
-															<InitialsAvatar
-																key={p.learnerId}
-																name={p.learnerName}
-																size="sm"
-															/>
-														))}
-														{room.participants.length > 5 ? (
-															<span className="flex size-7 items-center justify-center bg-secondary font-mono text-[11px] font-semibold text-primary">
-																+{room.participants.length - 5}
-															</span>
-														) : null}
-														{room.participants.length === 0 ? (
-															<span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-																<UsersIcon className="size-3.5" />
-																Open for seats
-															</span>
-														) : null}
-													</div>
-													<span className="font-mono text-xs font-semibold text-foreground tabular-nums">
-														{room.participants.length} / {room.maxSeats} seats
-													</span>
-												</div>
+											<p className="text-[13px] font-medium text-foreground">
+												{room.topicName}
+											</p>
 
-												<div className="flex items-center justify-between text-xs text-muted-foreground">
-													{isCompleted ? (
-														<span>
-															Attended:{" "}
-															<strong className="font-mono text-foreground">
-																{liveCount}
-															</strong>
-														</span>
-													) : (
-														<span>
-															Ready:{" "}
-															<strong className="font-mono text-foreground">
-																{readyCount}
-															</strong>{" "}
-															· Live:{" "}
-															<strong className="font-mono text-foreground">
-																{liveCount}
-															</strong>
-														</span>
-													)}
-													<Button
-														type="button"
-														variant="outline"
-														size="sm"
-														className="h-7 px-3 text-xs font-medium"
-														onClick={() => setSelectedRoomId(room.id)}
-													>
-														View Details
-													</Button>
-												</div>
+											<div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+												<ClockIcon className="size-3.5 shrink-0" />
+												<span>
+													{formatIsoTimestampInDhaka(room.scheduledStartAt)}
+												</span>
 											</div>
-										</article>
-									);
-								})}
+										</div>
+
+										<div className="flex flex-col gap-3 pt-1">
+											<div className="flex items-center justify-between gap-2">
+												<span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+													<UsersIcon className="size-3.5" />
+													{room.joinedCount === 0
+														? "Open for seats"
+														: `${room.joinedCount} joined`}
+												</span>
+												<span className="font-mono text-xs font-semibold text-foreground tabular-nums">
+													{room.joinedCount} / {room.capacity} seats
+												</span>
+											</div>
+
+											<div className="flex items-center justify-between text-xs text-muted-foreground">
+												<span>
+													Ready:{" "}
+													<strong className="font-mono text-foreground">
+														{room.readyCount}
+													</strong>{" "}
+													· Connected:{" "}
+													<strong className="font-mono text-foreground">
+														{room.connectedCount}
+													</strong>
+												</span>
+												<Button
+													type="button"
+													variant="outline"
+													size="sm"
+													className="h-7 px-3 text-xs font-medium"
+													onClick={() => setSelectedRoom(room)}
+												>
+													View Details
+												</Button>
+											</div>
+										</div>
+									</article>
+								))}
 							</div>
 							<AdminPagination
 								variant="standalone"
 								page={page}
-								totalItems={filteredPeerRooms.length}
+								totalItems={peerTotal}
 								pageSize={PEER_PAGE_SIZE}
 								onPageChange={setPage}
 							/>
@@ -505,7 +499,15 @@ export default function AdminInterviewsScreen() {
 
 				{/* PROFESSIONAL INTERVIEWS TAB */}
 				<TabsContent value="professional" className="mt-0">
-					{filteredProInterviews.length === 0 ? (
+					{proInterviewsQuery.isLoading ? (
+						<LoadingState label="Loading Professional Interviews..." />
+					) : proInterviewsQuery.isError ? (
+						<ErrorState
+							title="Unable to load Professional Interviews"
+							description={getErrorMessage(proInterviewsQuery.error)}
+							onRetry={() => void proInterviewsQuery.refetch()}
+						/>
+					) : proInterviews.length === 0 ? (
 						<AdminEmptyState
 							icon={VideoIcon}
 							title="No Professional Interviews match"
@@ -537,33 +539,28 @@ export default function AdminInterviewsScreen() {
 									</TableRow>
 								</TableHeader>
 								<TableBody>
-									{pagedPro.map((item) => (
+									{proInterviews.map((item) => (
 										<TableRow
 											key={item.id}
 											className="cursor-pointer"
-											onClick={() => setSelectedProId(item.id)}
+											onClick={() => setSelectedBooking(item)}
 										>
 											<TableCell className="px-4 py-3.5">
 												<p className="text-[13px] font-semibold text-foreground">
-													{item.learnerName}
+													{item.candidate?.fullName ?? "Unassigned"}
 												</p>
 												<p className="text-xs text-muted-foreground">
-													{item.focusTopic}
+													{item.candidate?.email ?? "—"}
 												</p>
 											</TableCell>
 											<TableCell className="px-4 py-3.5 text-[13px] text-foreground">
-												{item.mentorName}
+												{item.mentor?.fullName ?? "—"}
 											</TableCell>
 											<TableCell className="px-4 py-3.5 text-[13px] text-muted-foreground">
-												{getTrackName(item.trackId)}
+												{item.careerTrackName}
 											</TableCell>
 											<TableCell className="px-4 py-3.5 font-mono text-xs text-foreground">
-												<div>
-													{formatDhakaDateDayMonthYear(item.scheduledDate)}
-												</div>
-												<div className="text-[11px] text-muted-foreground">
-													{item.scheduledTimeLabel}
-												</div>
+												{formatIsoTimestampInDhaka(item.scheduledStartAt)}
 											</TableCell>
 											<TableCell className="px-4 py-3.5">
 												<AdminStatusBadge status={item.status} />
@@ -585,7 +582,7 @@ export default function AdminInterviewsScreen() {
 													</DropdownMenuTrigger>
 													<DropdownMenuContent align="end">
 														<DropdownMenuItem
-															onSelect={() => setSelectedProId(item.id)}
+															onSelect={() => setSelectedBooking(item)}
 														>
 															Booking Details &amp; Redo
 														</DropdownMenuItem>
@@ -598,7 +595,7 @@ export default function AdminInterviewsScreen() {
 							</Table>
 							<AdminPagination
 								page={page}
-								totalItems={filteredProInterviews.length}
+								totalItems={proTotal}
 								pageSize={PRO_PAGE_SIZE}
 								onPageChange={setPage}
 							/>
@@ -615,14 +612,14 @@ export default function AdminInterviewsScreen() {
 				room={selectedRoom}
 				open={Boolean(selectedRoom)}
 				onOpenChange={(open) => {
-					if (!open) setSelectedRoomId(null);
+					if (!open) setSelectedRoom(null);
 				}}
 			/>
 			<ProBookingDetailSheet
 				booking={selectedBooking}
 				open={Boolean(selectedBooking)}
 				onOpenChange={(open) => {
-					if (!open) setSelectedProId(null);
+					if (!open) setSelectedBooking(null);
 				}}
 			/>
 		</div>

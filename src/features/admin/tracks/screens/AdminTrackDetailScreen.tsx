@@ -1,8 +1,12 @@
 "use client";
 
+import { useMutation } from "@tanstack/react-query";
 import { ArrowLeftIcon, BookOpenIcon } from "lucide-react";
 import { toast } from "sonner";
+import { adminClient } from "@/api/clients/admin.client";
+import { getErrorMessage } from "@/api/errors";
 import AppLink from "@/components/shared/AppLink";
+import { ErrorState, LoadingState } from "@/components/shared/QueryState";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,11 +18,14 @@ import {
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ADMIN_ROUTES } from "@/config/routes";
-import type { TrackPublicationStatus } from "@/features/admin/data/types";
 import AdminEmptyState from "@/features/admin/shared/components/AdminEmptyState";
 import AdminPageHeader from "@/features/admin/shared/components/AdminPageHeader";
 import AdminStatusBadge from "@/features/admin/shared/components/AdminStatusBadge";
-import { useAdminStore } from "@/features/admin/store/admin-store";
+import {
+	useAdminQuestionBank,
+	useAdminTrackDetail,
+	useInvalidateAdmin,
+} from "@/features/admin/shared/hooks/use-admin-queries";
 import CurriculumWorkspaceTab from "@/features/admin/tracks/components/CurriculumWorkspaceTab";
 import KnowledgePackWorkspaceTab from "@/features/admin/tracks/components/KnowledgePackWorkspaceTab";
 import QuestionBankWorkspaceTab from "@/features/admin/tracks/components/QuestionBankWorkspaceTab";
@@ -28,10 +35,44 @@ export default function AdminTrackDetailScreen({
 }: {
 	trackId: string;
 }) {
-	const { tracks, questions, updateTrackStatus } = useAdminStore();
-	const track = tracks.find((t) => t.id === trackId);
+	const invalidate = useInvalidateAdmin();
+	const detailQuery = useAdminTrackDetail(trackId);
+	const questionsCountQuery = useAdminQuestionBank({
+		careerTrackId: trackId,
+		page: 1,
+		limit: 1,
+	});
 
-	if (!track) {
+	const updateStatusMutation = useMutation({
+		mutationFn: (isActive: boolean) =>
+			adminClient.updateCareerTrack(trackId, { isActive }),
+		onSuccess: (updated) => {
+			toast.success(
+				updated.isActive
+					? "Career Track published and active."
+					: "Career Track moved to Draft (inactive).",
+			);
+			invalidate.tracks();
+		},
+		onError: (err) => toast.error(getErrorMessage(err)),
+	});
+
+	if (detailQuery.isLoading) {
+		return <LoadingState label="Loading Career Track workspace..." />;
+	}
+
+	if (detailQuery.isError) {
+		return (
+			<ErrorState
+				title="Unable to load Career Track"
+				description={getErrorMessage(detailQuery.error)}
+				onRetry={() => void detailQuery.refetch()}
+			/>
+		);
+	}
+
+	const detail = detailQuery.data;
+	if (!detail) {
 		return (
 			<AdminEmptyState
 				icon={BookOpenIcon}
@@ -49,9 +90,8 @@ export default function AdminTrackDetailScreen({
 		);
 	}
 
-	const trackQuestionCount = questions.filter(
-		(q) => q.trackId === track.id,
-	).length;
+	const track = detail.careerTrack;
+	const trackQuestionCount = questionsCountQuery.data?.meta.total ?? 0;
 
 	return (
 		<div className="flex flex-col gap-6">
@@ -59,20 +99,22 @@ export default function AdminTrackDetailScreen({
 				title={track.name}
 				badge={
 					<div className="flex items-center gap-2">
-						<AdminStatusBadge status={track.publicationStatus} />
-						<Badge variant="outline" className="font-mono">
-							Pack {track.knowledgePack.activeVersion}
-						</Badge>
+						<AdminStatusBadge status={track.isActive ? "published" : "draft"} />
+						{detail.activePack ? (
+							<Badge variant="outline" className="font-mono">
+								Pack {detail.activePack.version}
+							</Badge>
+						) : null}
 					</div>
 				}
 				description={track.description}
 				actions={
 					<Select
-						value={track.publicationStatus}
-						onValueChange={(value) => {
-							updateTrackStatus(track.id, value as TrackPublicationStatus);
-							toast.success(`Track publication status updated to ${value}.`);
-						}}
+						value={track.isActive ? "published" : "draft"}
+						disabled={updateStatusMutation.isPending}
+						onValueChange={(value) =>
+							updateStatusMutation.mutate(value === "published")
+						}
 					>
 						<SelectTrigger
 							aria-label="Track publication status"
@@ -81,10 +123,8 @@ export default function AdminTrackDetailScreen({
 							<SelectValue />
 						</SelectTrigger>
 						<SelectContent position="popper" align="end">
-							<SelectItem value="draft">Draft</SelectItem>
-							<SelectItem value="in_review">In Review</SelectItem>
-							<SelectItem value="published">Published</SelectItem>
-							<SelectItem value="archived">Archived</SelectItem>
+							<SelectItem value="draft">Draft (Inactive)</SelectItem>
+							<SelectItem value="published">Published (Active)</SelectItem>
 						</SelectContent>
 					</Select>
 				}
@@ -99,13 +139,13 @@ export default function AdminTrackDetailScreen({
 						value="curriculum"
 						className="h-10 flex-none px-0 text-sm after:bg-primary data-active:text-primary"
 					>
-						Curriculum ({track.skills.length} skills)
+						Curriculum ({detail.skillTree.length} skills)
 					</TabsTrigger>
 					<TabsTrigger
 						value="knowledge-pack"
 						className="h-10 flex-none px-0 text-sm after:bg-primary data-active:text-primary"
 					>
-						Knowledge Pack ({track.knowledgePack.activeVersion})
+						Knowledge Pack ({detail.activePack?.version ?? "None"})
 					</TabsTrigger>
 					<TabsTrigger
 						value="question-bank"
@@ -116,15 +156,15 @@ export default function AdminTrackDetailScreen({
 				</TabsList>
 
 				<TabsContent value="curriculum" className="mt-0">
-					<CurriculumWorkspaceTab track={track} />
+					<CurriculumWorkspaceTab trackDetail={detail} />
 				</TabsContent>
 
 				<TabsContent value="knowledge-pack" className="mt-0">
-					<KnowledgePackWorkspaceTab track={track} />
+					<KnowledgePackWorkspaceTab trackDetail={detail} />
 				</TabsContent>
 
 				<TabsContent value="question-bank" className="mt-0">
-					<QuestionBankWorkspaceTab track={track} />
+					<QuestionBankWorkspaceTab trackDetail={detail} />
 				</TabsContent>
 			</Tabs>
 		</div>

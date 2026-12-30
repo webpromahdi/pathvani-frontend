@@ -1,13 +1,14 @@
 "use client";
 
 import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts";
+import type { AdminEnrollmentTrendBucket } from "@/api/contracts/admin";
 import {
 	type ChartConfig,
 	ChartContainer,
 	ChartTooltip,
 	ChartTooltipContent,
 } from "@/components/ui/chart";
-import type { DailyActivationPoint } from "@/features/admin/data/types";
+import { formatShortMonthDay } from "@/lib/dhaka-date";
 
 const activationsChartConfig = {
 	activations: {
@@ -17,41 +18,44 @@ const activationsChartConfig = {
 } satisfies ChartConfig;
 
 interface PaidPassActivationsChartProps {
-	series: DailyActivationPoint[];
+	series: AdminEnrollmentTrendBucket[];
 	rangeDays: 7 | 30 | 90;
-	selectedTrackId: string;
 }
 
 export default function PaidPassActivationsChart({
 	series,
 	rangeDays,
-	selectedTrackId,
 }: PaidPassActivationsChartProps) {
-	const sliced = series.slice(-rangeDays).map((point) => ({
-		date: point.date,
-		label: point.label,
-		activations:
-			selectedTrackId === "all"
-				? point.activations
-				: (point.byTrack[selectedTrackId] ?? 0),
+	const mapped = series.map((point) => ({
+		date: point.bucketDate,
+		label: formatShortMonthDay(point.bucketDate.slice(0, 10)),
+		activations: point.paidPassActivations,
 	}));
 
+	if (mapped.length === 0) {
+		return (
+			<div className="flex h-[224px] items-center justify-center border border-dashed border-border text-xs text-muted-foreground">
+				No activation activity recorded in the selected window.
+			</div>
+		);
+	}
+
 	const customTicks =
-		rangeDays === 30 && sliced.length >= 30
+		rangeDays === 30 && mapped.length >= 25
 			? [
-					sliced[0]?.label,
-					sliced[7]?.label,
-					sliced[14]?.label,
-					sliced[21]?.label,
-					sliced[29]?.label,
+					mapped[0]?.label,
+					mapped[Math.floor(mapped.length * 0.25)]?.label,
+					mapped[Math.floor(mapped.length * 0.5)]?.label,
+					mapped[Math.floor(mapped.length * 0.75)]?.label,
+					mapped[mapped.length - 1]?.label,
 				].filter((v): v is string => Boolean(v))
-			: rangeDays === 90 && sliced.length >= 90
+			: rangeDays === 90 && mapped.length >= 60
 				? [
-						sliced[0]?.label,
-						sliced[22]?.label,
-						sliced[45]?.label,
-						sliced[67]?.label,
-						sliced[89]?.label,
+						mapped[0]?.label,
+						mapped[Math.floor(mapped.length * 0.25)]?.label,
+						mapped[Math.floor(mapped.length * 0.5)]?.label,
+						mapped[Math.floor(mapped.length * 0.75)]?.label,
+						mapped[mapped.length - 1]?.label,
 					].filter((v): v is string => Boolean(v))
 				: undefined;
 
@@ -62,7 +66,7 @@ export default function PaidPassActivationsChart({
 				className="h-[224px] w-full"
 			>
 				<AreaChart
-					data={sliced}
+					data={mapped}
 					margin={{ top: 10, right: 14, left: -12, bottom: 0 }}
 					accessibilityLayer
 				>
@@ -100,8 +104,7 @@ export default function PaidPassActivationsChart({
 						tickMargin={8}
 					/>
 					<YAxis
-						domain={selectedTrackId === "all" ? [0, 40] : [0, "auto"]}
-						ticks={selectedTrackId === "all" ? [0, 10, 20, 30, 40] : undefined}
+						domain={[0, "auto"]}
 						tickLine={false}
 						axisLine={false}
 						fontSize={11}
@@ -133,7 +136,7 @@ export default function PaidPassActivationsChart({
 					</tr>
 				</thead>
 				<tbody>
-					{sliced.map((row) => (
+					{mapped.map((row) => (
 						<tr key={row.date}>
 							<th scope="row">{row.label}</th>
 							<td>{row.activations}</td>

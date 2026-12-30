@@ -1,5 +1,6 @@
 "use client";
 
+import { useMutation } from "@tanstack/react-query";
 import {
 	LayersIcon,
 	MoreHorizontalIcon,
@@ -7,8 +8,15 @@ import {
 	SearchIcon,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
+import { adminClient } from "@/api/clients/admin.client";
+import type {
+	AdminBatchListItem,
+	BackendBatchStatus,
+} from "@/api/contracts/admin";
+import { getErrorMessage } from "@/api/errors";
+import { ErrorState, LoadingState } from "@/components/shared/QueryState";
 import { Button } from "@/components/ui/button";
 import {
 	DropdownMenu,
@@ -39,19 +47,22 @@ import {
 	CreateBatchDialog,
 	EditBatchCapacityDialog,
 } from "@/features/admin/batches/components/BatchModals";
-import type { AdminBatchRecord } from "@/features/admin/data/types";
 import SchedulePeerRoomsDialog from "@/features/admin/interviews/components/SchedulePeerRoomsDialog";
 import AdminEmptyState from "@/features/admin/shared/components/AdminEmptyState";
 import AdminPageHeader from "@/features/admin/shared/components/AdminPageHeader";
 import AdminPagination from "@/features/admin/shared/components/AdminPagination";
 import AdminStatusBadge from "@/features/admin/shared/components/AdminStatusBadge";
-import { useAdminStore } from "@/features/admin/store/admin-store";
+import {
+	useAdminBatchesList,
+	useAdminTracksList,
+	useInvalidateAdmin,
+} from "@/features/admin/shared/hooks/use-admin-queries";
 
 const PAGE_SIZE = 8;
 
 export default function AdminBatchesScreen() {
 	const router = useRouter();
-	const { tracks, batches, getTrackName, toggleBatchStatus } = useAdminStore();
+	const invalidate = useInvalidateAdmin();
 
 	const [search, setSearch] = useState("");
 	const [trackFilter, setTrackFilter] = useState("all");
@@ -60,31 +71,40 @@ export default function AdminBatchesScreen() {
 
 	const [createOpen, setCreateOpen] = useState(false);
 	const [editCapacityBatch, setEditCapacityBatch] =
-		useState<AdminBatchRecord | null>(null);
-	const [scheduleBatch, setScheduleBatch] = useState<AdminBatchRecord | null>(
+		useState<AdminBatchListItem | null>(null);
+	const [scheduleBatch, setScheduleBatch] = useState<AdminBatchListItem | null>(
 		null,
 	);
 
-	const filteredBatches = useMemo(() => {
-		const q = search.trim().toLowerCase();
-		return batches.filter((batch) => {
-			if (trackFilter !== "all" && batch.trackId !== trackFilter) {
-				return false;
-			}
-			if (statusFilter !== "all" && batch.status !== statusFilter) {
-				return false;
-			}
-			if (q && !batch.name.toLowerCase().includes(q)) {
-				return false;
-			}
-			return true;
-		});
-	}, [batches, search, statusFilter, trackFilter]);
+	const tracksQuery = useAdminTracksList();
+	const tracks = tracksQuery.data?.items ?? [];
 
-	const pagedBatches = filteredBatches.slice(
-		(page - 1) * PAGE_SIZE,
-		page * PAGE_SIZE,
-	);
+	const batchesQuery = useAdminBatchesList({
+		page,
+		limit: PAGE_SIZE,
+		careerTrackId: trackFilter !== "all" ? trackFilter : undefined,
+		status:
+			statusFilter !== "all" ? (statusFilter as BackendBatchStatus) : undefined,
+		search: search.trim() || undefined,
+	});
+
+	const statusMutation = useMutation({
+		mutationFn: ({
+			batchId,
+			nextStatus,
+		}: {
+			batchId: string;
+			nextStatus: BackendBatchStatus;
+		}) => adminClient.updateBatch(batchId, { status: nextStatus }),
+		onSuccess: (updated) => {
+			toast.success(`Updated ${updated.name} status to ${updated.status}.`);
+			invalidate.batches();
+		},
+		onError: (err) => toast.error(getErrorMessage(err)),
+	});
+
+	const batches = batchesQuery.data?.items ?? [];
+	const totalBatches = batchesQuery.data?.meta.total ?? 0;
 
 	return (
 		<div className="flex flex-col gap-6">
@@ -156,15 +176,25 @@ export default function AdminBatchesScreen() {
 						<SelectContent position="popper">
 							<SelectItem value="all">All Statuses</SelectItem>
 							<SelectItem value="open">Open</SelectItem>
+							<SelectItem value="active">Active</SelectItem>
 							<SelectItem value="full">Full</SelectItem>
-							<SelectItem value="closed">Closed</SelectItem>
+							<SelectItem value="completed">Completed</SelectItem>
+							<SelectItem value="archived">Archived</SelectItem>
 						</SelectContent>
 					</Select>
 				</div>
 			</div>
 
 			{/* Table */}
-			{filteredBatches.length === 0 ? (
+			{batchesQuery.isLoading ? (
+				<LoadingState label="Loading batches..." />
+			) : batchesQuery.isError ? (
+				<ErrorState
+					title="Unable to load batches"
+					description={getErrorMessage(batchesQuery.error)}
+					onRetry={() => void batchesQuery.refetch()}
+				/>
+			) : batches.length === 0 ? (
 				<AdminEmptyState
 					icon={LayersIcon}
 					title="No matching batches"
@@ -196,13 +226,15 @@ export default function AdminBatchesScreen() {
 							</TableRow>
 						</TableHeader>
 						<TableBody>
-							{pagedBatches.map((batch) => {
+							{batches.map((batch) => {
 								const pct = Math.min(
 									100,
 									Math.round(
-										(batch.memberCount / Math.max(1, batch.capacity)) * 100,
+										(batch.enrolledCount / Math.max(1, batch.capacity)) * 100,
 									),
 								);
+								const canToggle =
+									batch.status !== "archived" && batch.status !== "completed";
 								return (
 									<TableRow
 										key={batch.id}
@@ -211,17 +243,22 @@ export default function AdminBatchesScreen() {
 											router.push(ADMIN_ROUTES.batchDetail(batch.id))
 										}
 									>
-										<TableCell className="px-4 py-4 text-[13px] font-semibold text-foreground">
-											{batch.name}
+										<TableCell className="px-4 py-4">
+											<p className="text-[13px] font-semibold text-foreground">
+												{batch.name}
+											</p>
+											<p className="font-mono text-[11px] text-muted-foreground">
+												{batch.code}
+											</p>
 										</TableCell>
 										<TableCell className="px-4 py-4 text-[13px] text-foreground">
-											{getTrackName(batch.trackId)}
+											{batch.careerTrack?.name ?? "Track"}
 										</TableCell>
 										<TableCell className="w-52 px-4 py-4">
 											<Progress value={pct} className="h-2.5 w-44" />
 										</TableCell>
 										<TableCell className="px-4 py-4 font-mono text-[13px] text-foreground tabular-nums">
-											{batch.memberCount} / {batch.capacity}
+											{batch.enrolledCount} / {batch.capacity}
 										</TableCell>
 										<TableCell className="px-4 py-4">
 											<AdminStatusBadge status={batch.status} />
@@ -259,27 +296,27 @@ export default function AdminBatchesScreen() {
 													>
 														Schedule Peer Rooms
 													</DropdownMenuItem>
-													<DropdownMenuSeparator />
-													<DropdownMenuItem
-														onSelect={() => {
-															const next =
-																batch.status === "closed"
-																	? batch.memberCount >= batch.capacity
-																		? "full"
-																		: "open"
-																	: "closed";
-															toggleBatchStatus(batch.id, next);
-															toast.success(
-																next === "closed"
-																	? `Closed enrollment for ${batch.name}.`
-																	: `Reopened enrollment for ${batch.name}.`,
-															);
-														}}
-													>
-														{batch.status === "closed"
-															? "Open Enrollment"
-															: "Close Enrollment"}
-													</DropdownMenuItem>
+													{canToggle ? (
+														<>
+															<DropdownMenuSeparator />
+															<DropdownMenuItem
+																onSelect={() => {
+																	const nextStatus: BackendBatchStatus =
+																		batch.status === "open"
+																			? "completed"
+																			: "open";
+																	statusMutation.mutate({
+																		batchId: batch.id,
+																		nextStatus,
+																	});
+																}}
+															>
+																{batch.status === "open"
+																	? "Mark Completed (Close)"
+																	: "Reopen Enrollment"}
+															</DropdownMenuItem>
+														</>
+													) : null}
 												</DropdownMenuContent>
 											</DropdownMenu>
 										</TableCell>
@@ -290,7 +327,7 @@ export default function AdminBatchesScreen() {
 					</Table>
 					<AdminPagination
 						page={page}
-						totalItems={filteredBatches.length}
+						totalItems={totalBatches}
 						pageSize={PAGE_SIZE}
 						onPageChange={setPage}
 					/>
@@ -310,7 +347,7 @@ export default function AdminBatchesScreen() {
 				onOpenChange={(open) => {
 					if (!open) setScheduleBatch(null);
 				}}
-				initialTrackId={scheduleBatch?.trackId}
+				initialTrackId={scheduleBatch?.careerTrackId}
 				initialBatchId={scheduleBatch?.id}
 			/>
 		</div>

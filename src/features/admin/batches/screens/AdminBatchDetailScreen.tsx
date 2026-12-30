@@ -1,5 +1,6 @@
 "use client";
 
+import { useMutation } from "@tanstack/react-query";
 import {
 	AlertTriangleIcon,
 	ArrowLeftIcon,
@@ -9,10 +10,18 @@ import {
 	UsersIcon,
 } from "lucide-react";
 import dynamic from "next/dynamic";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
+import { adminClient } from "@/api/clients/admin.client";
+import type {
+	AdminBatchMemberItem,
+	BackendBatchStatus,
+} from "@/api/contracts/admin";
+import { getErrorMessage } from "@/api/errors";
 import AppLink from "@/components/shared/AppLink";
 import InitialsAvatar from "@/components/shared/InitialsAvatar";
+import { ErrorState, LoadingState } from "@/components/shared/QueryState";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
@@ -31,12 +40,17 @@ import {
 	EditBatchCapacityDialog,
 	ReassignLearnerDialog,
 } from "@/features/admin/batches/components/BatchModals";
-import type { AdminLearnerRecord } from "@/features/admin/data/types";
 import SchedulePeerRoomsDialog from "@/features/admin/interviews/components/SchedulePeerRoomsDialog";
 import AdminEmptyState from "@/features/admin/shared/components/AdminEmptyState";
 import AdminPageHeader from "@/features/admin/shared/components/AdminPageHeader";
+import AdminPagination from "@/features/admin/shared/components/AdminPagination";
 import AdminStatusBadge from "@/features/admin/shared/components/AdminStatusBadge";
-import { useAdminStore } from "@/features/admin/store/admin-store";
+import {
+	useAdminBatchMembers,
+	useAdminBatchProgress,
+	useAdminBatchSupport,
+	useInvalidateAdmin,
+} from "@/features/admin/shared/hooks/use-admin-queries";
 import LearnerDetailSheet from "@/features/admin/users/components/LearnerDetailSheet";
 
 const BatchProgressCharts = dynamic(
@@ -47,44 +61,62 @@ const BatchProgressCharts = dynamic(
 	},
 );
 
+const PAGE_SIZE = 10;
+
 export default function AdminBatchDetailScreen({
 	batchId,
 }: {
 	batchId: string;
 }) {
-	const { batches, learners, getTrackName, toggleBatchStatus } =
-		useAdminStore();
-	const batch = batches.find((b) => b.id === batchId);
+	const invalidate = useInvalidateAdmin();
 
 	const [memberSearch, setMemberSearch] = useState("");
+	const [page, setPage] = useState(1);
 	const [editCapacityOpen, setEditCapacityOpen] = useState(false);
 	const [scheduleOpen, setScheduleOpen] = useState(false);
 	const [reassignTarget, setReassignTarget] =
-		useState<AdminLearnerRecord | null>(null);
-	const [inspectLearner, setInspectLearner] =
-		useState<AdminLearnerRecord | null>(null);
+		useState<AdminBatchMemberItem | null>(null);
+	const [inspectUserId, setInspectUserId] = useState<string | null>(null);
 
-	const batchMembers = useMemo(
-		() => learners.filter((l) => l.batchId === batchId),
-		[batchId, learners],
-	);
+	const membersQuery = useAdminBatchMembers(batchId, {
+		page,
+		limit: PAGE_SIZE,
+		search: memberSearch.trim() || undefined,
+	});
+	const progressQuery = useAdminBatchProgress(batchId);
+	const supportQuery = useAdminBatchSupport(batchId, { limit: 20 });
 
-	const filteredMembers = useMemo(() => {
-		const q = memberSearch.trim().toLowerCase();
-		if (!q) return batchMembers;
-		return batchMembers.filter(
-			(l) =>
-				l.fullName.toLowerCase().includes(q) ||
-				l.email.toLowerCase().includes(q),
+	const statusMutation = useMutation({
+		mutationFn: (nextStatus: BackendBatchStatus) =>
+			adminClient.updateBatch(batchId, { status: nextStatus }),
+		onSuccess: (updated) => {
+			toast.success(`Batch status updated to ${updated.status}.`);
+			invalidate.batches();
+		},
+		onError: (err) => toast.error(getErrorMessage(err)),
+	});
+
+	if (membersQuery.isLoading || progressQuery.isLoading) {
+		return <LoadingState label="Loading batch details..." />;
+	}
+
+	if (membersQuery.isError || progressQuery.isError) {
+		return (
+			<ErrorState
+				title="Unable to load batch details"
+				description={getErrorMessage(membersQuery.error ?? progressQuery.error)}
+				onRetry={() => {
+					void membersQuery.refetch();
+					void progressQuery.refetch();
+				}}
+			/>
 		);
-	}, [batchMembers, memberSearch]);
+	}
 
-	const learnersNeedingSupport = useMemo(
-		() => batchMembers.filter((l) => l.supportStatus !== "on_track"),
-		[batchMembers],
-	);
+	const batch = membersQuery.data?.batch;
+	const progress = progressQuery.data;
 
-	if (!batch) {
+	if (!batch || !progress) {
 		return (
 			<AdminEmptyState
 				icon={UsersIcon}
@@ -102,17 +134,17 @@ export default function AdminBatchDetailScreen({
 		);
 	}
 
-	const fillPercent = Math.min(
-		100,
-		Math.round((batch.memberCount / Math.max(1, batch.capacity)) * 100),
-	);
+	const members = membersQuery.data?.members ?? [];
+	const totalMembers = membersQuery.data?.meta.total ?? 0;
+	const supportLearners = supportQuery.data?.items ?? [];
+	const fillPercent = Math.min(100, Math.round(batch.utilizationPercent));
 
 	return (
 		<div className="flex flex-col gap-6">
 			<AdminPageHeader
 				title={batch.name}
 				badge={<AdminStatusBadge status={batch.status} />}
-				description={`${getTrackName(batch.trackId)} · Automatic placement batch · ${batch.activePeerRoomsCount} active Peer Squad Rooms`}
+				description={`${progress.batch.careerTrack?.name ?? "Track"} · Code ${batch.code} · ${progress.totals.activePaidPassCount} active 3-Month Passes`}
 				actions={
 					<>
 						<Button
@@ -124,29 +156,23 @@ export default function AdminBatchDetailScreen({
 							<SlidersHorizontalIcon data-icon="inline-start" />
 							Edit Capacity
 						</Button>
-						<Button
-							type="button"
-							variant="outline"
-							size="lg"
-							onClick={() => {
-								const next =
-									batch.status === "closed"
-										? batch.memberCount >= batch.capacity
-											? "full"
-											: "open"
-										: "closed";
-								toggleBatchStatus(batch.id, next);
-								toast.success(
-									next === "closed"
-										? `Closed enrollment for ${batch.name}.`
-										: `Reopened enrollment for ${batch.name}.`,
-								);
-							}}
-						>
-							{batch.status === "closed"
-								? "Open Enrollment"
-								: "Close Enrollment"}
-						</Button>
+						{batch.status !== "archived" && batch.status !== "completed" ? (
+							<Button
+								type="button"
+								variant="outline"
+								size="lg"
+								disabled={statusMutation.isPending}
+								onClick={() =>
+									statusMutation.mutate(
+										batch.status === "open" ? "completed" : "open",
+									)
+								}
+							>
+								{batch.status === "open"
+									? "Close Enrollment"
+									: "Open Enrollment"}
+							</Button>
+						) : null}
 						<Button
 							type="button"
 							size="lg"
@@ -167,14 +193,14 @@ export default function AdminBatchDetailScreen({
 							Batch Capacity Utilization
 						</span>
 						<span className="font-mono font-semibold text-foreground tabular-nums">
-							{batch.memberCount} / {batch.capacity} learners ({fillPercent}%)
+							{batch.enrolledCount} / {batch.capacity} learners ({fillPercent}%)
 						</span>
 					</div>
 					<Progress value={fillPercent} className="h-2" />
 					<p className="text-[11px] text-muted-foreground">
-						{batch.autoOverflowEnabled
-							? "Overflow automation active: a new open batch spawns automatically at 100% capacity."
-							: "Overflow automation disabled for this batch."}
+						Weekly active rate: {progress.rates.weeklyActiveRatePercent}% · Pro
+						Interview unlock rate:{" "}
+						{progress.rates.mockInterviewUnlockRatePercent}%
 					</p>
 				</div>
 				<div className="flex flex-col justify-center border-t border-border pt-3 sm:border-t-0 sm:border-l sm:pt-0 sm:pl-5">
@@ -182,7 +208,7 @@ export default function AdminBatchDetailScreen({
 						Average Pre-Mentor Score
 					</span>
 					<p className="mt-0.5 font-mono text-2xl font-bold text-foreground tabular-nums">
-						{batch.avgPreMentorScore.toFixed(1)}
+						{progress.averages.preMentorScore.toFixed(1)}
 						<span className="text-xs font-normal text-muted-foreground">
 							{" "}
 							/ 60
@@ -200,13 +226,13 @@ export default function AdminBatchDetailScreen({
 						value="members"
 						className="h-10 flex-none px-0 text-sm after:bg-primary data-active:text-primary"
 					>
-						Members ({batchMembers.length} sampled)
+						Members ({batch.enrolledCount})
 					</TabsTrigger>
 					<TabsTrigger
 						value="progress"
 						className="h-10 flex-none px-0 text-sm after:bg-primary data-active:text-primary"
 					>
-						Progress &amp; Support
+						Progress &amp; Support ({supportLearners.length})
 					</TabsTrigger>
 				</TabsList>
 
@@ -219,13 +245,16 @@ export default function AdminBatchDetailScreen({
 						/>
 						<Input
 							value={memberSearch}
-							onChange={(e) => setMemberSearch(e.target.value)}
+							onChange={(e) => {
+								setMemberSearch(e.target.value);
+								setPage(1);
+							}}
 							placeholder="Search batch members..."
 							className="h-9 pl-9 text-xs"
 						/>
 					</div>
 
-					{filteredMembers.length === 0 ? (
+					{members.length === 0 ? (
 						<AdminEmptyState
 							icon={UsersIcon}
 							title="No batch members match"
@@ -238,19 +267,19 @@ export default function AdminBatchDetailScreen({
 									<TableRow>
 										<TableHead className="px-4">Learner</TableHead>
 										<TableHead className="px-4">Pre-Mentor Score</TableHead>
-										<TableHead className="px-4">Checkpoints</TableHead>
-										<TableHead className="px-4">Support Indicator</TableHead>
-										<TableHead className="px-4">Pass Status</TableHead>
+										<TableHead className="px-4">Readiness</TableHead>
+										<TableHead className="px-4">Streak</TableHead>
+										<TableHead className="px-4">Status</TableHead>
 										<TableHead className="px-4 text-right">Actions</TableHead>
 									</TableRow>
 								</TableHeader>
 								<TableBody>
-									{filteredMembers.map((member) => (
-										<TableRow key={member.id}>
+									{members.map((member) => (
+										<TableRow key={member.enrollmentId}>
 											<TableCell className="px-4 py-3">
 												<button
 													type="button"
-													onClick={() => setInspectLearner(member)}
+													onClick={() => setInspectUserId(member.userId)}
 													className="flex cursor-pointer items-center gap-3 text-left hover:underline"
 												>
 													<InitialsAvatar name={member.fullName} size="sm" />
@@ -259,7 +288,7 @@ export default function AdminBatchDetailScreen({
 															{member.fullName}
 														</p>
 														<p className="text-[11px] text-muted-foreground">
-															{member.email}
+															{member.email ?? "—"}
 														</p>
 													</div>
 												</button>
@@ -268,14 +297,13 @@ export default function AdminBatchDetailScreen({
 												{member.preMentorScore.toFixed(2)} / 60
 											</TableCell>
 											<TableCell className="px-4 py-3 font-mono text-muted-foreground tabular-nums">
-												{member.requiredCheckpointsPassed} /{" "}
-												{member.requiredCheckpointsTotal}
+												{member.readinessScore.toFixed(2)} / 100
+											</TableCell>
+											<TableCell className="px-4 py-3 font-mono text-muted-foreground tabular-nums">
+												{member.currentStreak}d
 											</TableCell>
 											<TableCell className="px-4 py-3">
-												<AdminStatusBadge status={member.supportStatus} />
-											</TableCell>
-											<TableCell className="px-4 py-3">
-												<AdminStatusBadge status={member.passStatus} />
+												<AdminStatusBadge status={member.enrollmentStatus} />
 											</TableCell>
 											<TableCell className="px-4 py-3 text-right">
 												<div className="flex justify-end gap-1.5">
@@ -283,7 +311,7 @@ export default function AdminBatchDetailScreen({
 														type="button"
 														variant="outline"
 														size="xs"
-														onClick={() => setInspectLearner(member)}
+														onClick={() => setInspectUserId(member.userId)}
 													>
 														Inspect
 													</Button>
@@ -301,13 +329,19 @@ export default function AdminBatchDetailScreen({
 									))}
 								</TableBody>
 							</Table>
+							<AdminPagination
+								page={page}
+								totalItems={totalMembers}
+								pageSize={PAGE_SIZE}
+								onPageChange={setPage}
+							/>
 						</div>
 					)}
 				</TabsContent>
 
 				{/* PROGRESS TAB */}
 				<TabsContent value="progress" className="mt-0 flex flex-col gap-6">
-					<BatchProgressCharts batch={batch} />
+					<BatchProgressCharts batchId={batchId} />
 
 					<section className="border border-border bg-card">
 						<div className="flex items-center justify-between border-b border-border px-5 py-4">
@@ -321,19 +355,24 @@ export default function AdminBatchDetailScreen({
 								</h2>
 							</div>
 							<span className="font-mono text-xs text-muted-foreground">
-								{learnersNeedingSupport.length} flagged
+								{supportLearners.length} flagged
 							</span>
 						</div>
 
-						{learnersNeedingSupport.length === 0 ? (
+						{supportQuery.isLoading ? (
+							<LoadingState
+								className="py-6"
+								label="Analyzing learner support signals..."
+							/>
+						) : supportLearners.length === 0 ? (
 							<div className="p-6 text-center text-xs text-muted-foreground">
-								All sampled learners in this batch are currently on track.
+								All learners in this batch are currently on track.
 							</div>
 						) : (
 							<ul className="divide-y divide-border">
-								{learnersNeedingSupport.map((learner) => (
+								{supportLearners.map((learner) => (
 									<li
-										key={learner.id}
+										key={learner.enrollmentId}
 										className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between"
 									>
 										<div className="flex min-w-0 items-start gap-3">
@@ -343,19 +382,32 @@ export default function AdminBatchDetailScreen({
 													<p className="text-sm font-semibold text-foreground">
 														{learner.fullName}
 													</p>
-													<AdminStatusBadge status={learner.supportStatus} />
+													<AdminStatusBadge
+														status={
+															learner.riskScore >= 40
+																? "at_risk"
+																: "needs_support"
+														}
+													/>
 												</div>
-												<p className="mt-0.5 text-xs text-muted-foreground">
-													{learner.supportReason ??
-														"Below target consistency or pending checkpoint."}
-												</p>
+												<div className="mt-1 flex flex-wrap gap-1.5">
+													{learner.reasonCodes.map((code) => (
+														<Badge
+															key={code}
+															variant="outline"
+															className="font-mono text-[10px]"
+														>
+															{code.replace(/_/g, " ")}
+														</Badge>
+													))}
+												</div>
 											</div>
 										</div>
 										<Button
 											type="button"
 											variant="outline"
 											size="sm"
-											onClick={() => setInspectLearner(learner)}
+											onClick={() => setInspectUserId(learner.userId)}
 										>
 											Inspect Learner
 										</Button>
@@ -375,21 +427,24 @@ export default function AdminBatchDetailScreen({
 			<SchedulePeerRoomsDialog
 				open={scheduleOpen}
 				onOpenChange={setScheduleOpen}
-				initialTrackId={batch.trackId}
+				initialTrackId={batch.careerTrackId}
 				initialBatchId={batch.id}
 			/>
 			<ReassignLearnerDialog
-				learner={reassignTarget}
+				enrollmentId={reassignTarget?.enrollmentId ?? null}
+				learnerName={reassignTarget?.fullName ?? null}
+				careerTrackId={batch.careerTrackId}
+				currentBatchId={batch.id}
 				open={Boolean(reassignTarget)}
 				onOpenChange={(open) => {
 					if (!open) setReassignTarget(null);
 				}}
 			/>
 			<LearnerDetailSheet
-				learner={inspectLearner}
-				open={Boolean(inspectLearner)}
+				userId={inspectUserId}
+				open={Boolean(inspectUserId)}
 				onOpenChange={(open) => {
-					if (!open) setInspectLearner(null);
+					if (!open) setInspectUserId(null);
 				}}
 			/>
 		</div>

@@ -1,17 +1,22 @@
 "use client";
 
 import {
+	AlertTriangleIcon,
 	ArrowRightIcon,
 	CalendarIcon,
 	ChevronRightIcon,
 	ClipboardListIcon,
 	CreditCardIcon,
+	LayersIcon,
 	UsersIcon,
 	VideoIcon,
 } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useMemo, useState, useSyncExternalStore } from "react";
+import type { AdminAttentionItem } from "@/api/contracts/admin";
+import { getErrorMessage } from "@/api/errors";
 import AppLink from "@/components/shared/AppLink";
+import { ErrorState } from "@/components/shared/QueryState";
 import {
 	Select,
 	SelectContent,
@@ -21,7 +26,14 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ADMIN_ROUTES } from "@/config/routes";
-import { useAdminStore } from "@/features/admin/store/admin-store";
+import { useAdminFilter } from "@/features/admin/shared/AdminFilterContext";
+import {
+	useAdminActiveLearnersByTrack,
+	useAdminAttentionItems,
+	useAdminEnrollmentTrends,
+	useAdminOverviewSummary,
+	useAdminTodaysInterviews,
+} from "@/features/admin/shared/hooks/use-admin-queries";
 import { useSession } from "@/features/auth/hooks/use-session";
 import { DHAKA_TIMEZONE, toDhakaDateString } from "@/lib/dhaka-date";
 
@@ -64,149 +76,124 @@ function useClientDhakaHeaderDate(): { label: string; iso: string } {
 	return { iso, label };
 }
 
+function mapAttentionItemUi(item: AdminAttentionItem) {
+	switch (item.category) {
+		case "payment_risk":
+			return {
+				icon: CreditCardIcon,
+				cta: "Review payments",
+				href: `${ADMIN_ROUTES.payments}?tab=transactions&status=under_review`,
+			};
+		case "mentor_calibration":
+			return {
+				icon: UsersIcon,
+				cta: "View mentors",
+				href: `${ADMIN_ROUTES.users}?tab=mentors&calibration=expired`,
+			};
+		case "batch_capacity":
+			return {
+				icon: LayersIcon,
+				cta: "View batches",
+				href: item.targetId
+					? ADMIN_ROUTES.batchDetail(item.targetId)
+					: ADMIN_ROUTES.batches,
+			};
+		case "technical_issue":
+			return {
+				icon: VideoIcon,
+				cta: "View issues",
+				href: `${ADMIN_ROUTES.reviews}?tab=open&category=technical_issue`,
+			};
+		default:
+			return {
+				icon: AlertTriangleIcon,
+				cta: "Open reviews",
+				href: `${ADMIN_ROUTES.reviews}?tab=open`,
+			};
+	}
+}
+
 export default function AdminOverviewScreen() {
 	const { user } = useSession();
-	const {
-		selectedTrackId,
-		tracks,
-		reviews,
-		transactions,
-		mentors,
-		peerRooms,
-		proInterviews,
-		dailyActivations,
-		pendingReviewCount,
-		pendingPaymentsVerificationCount,
-		pendingDisputesCount,
-		mentorsNeedingRecalibrationCount,
-		todayInterviewsTotal,
-	} = useAdminStore();
-
+	const { selectedTrackId } = useAdminFilter();
 	const [rangeDays, setRangeDays] = useState<7 | 30 | 90>(30);
 	const dhakaDate = useClientDhakaHeaderDate();
 
+	const trackFilterParam =
+		selectedTrackId !== "all" ? selectedTrackId : undefined;
+
+	const summaryQuery = useAdminOverviewSummary();
+	const tracksStatsQuery = useAdminActiveLearnersByTrack();
+	const todaysInterviewsQuery = useAdminTodaysInterviews({
+		careerTrackId: trackFilterParam,
+	});
+	const trendsQuery = useAdminEnrollmentTrends({
+		days: rangeDays,
+		granularity: "day",
+		careerTrackId: trackFilterParam,
+	});
+	const attentionQuery = useAdminAttentionItems();
+
 	const firstName = user?.fullName?.trim().split(/\s+/)[0] || "Admin";
 
-	// Scoped KPIs react cleanly to the global header Career Track filter
 	const activePaidLearners = useMemo(() => {
-		if (selectedTrackId === "all") {
-			return tracks.reduce((sum, track) => sum + track.activeLearnersCount, 0);
+		if (selectedTrackId !== "all") {
+			const match = (tracksStatsQuery.data ?? []).find(
+				(t) => t.careerTrackId === selectedTrackId,
+			);
+			return match?.activePaidLearners ?? 0;
 		}
-		return (
-			tracks.find((track) => track.id === selectedTrackId)
-				?.activeLearnersCount ?? 0
-		);
-	}, [selectedTrackId, tracks]);
+		return summaryQuery.data?.enrollments.activePaidPasses ?? 0;
+	}, [selectedTrackId, summaryQuery.data, tracksStatsQuery.data]);
 
 	const scopedTodayInterviews = useMemo(() => {
-		if (selectedTrackId === "all") return todayInterviewsTotal;
-		const peerCount = peerRooms.filter(
-			(r) =>
-				r.period === "today" &&
-				r.status !== "cancelled" &&
-				r.trackId === selectedTrackId,
-		).length;
-		const proCount = proInterviews.filter(
-			(i) =>
-				i.period === "today" &&
-				i.status !== "cancelled" &&
-				i.trackId === selectedTrackId,
-		).length;
-		const shareMap: Record<string, number> = {
-			"trk-frontend": 11,
-			"trk-backend": 8,
-			"trk-ml": 5,
-			"trk-data": 4,
-			"trk-devops": 3,
-		};
-		return (shareMap[selectedTrackId] ?? 0) + peerCount + proCount;
-	}, [peerRooms, proInterviews, selectedTrackId, todayInterviewsTotal]);
-
-	const scopedPendingReviews = useMemo(() => {
-		if (selectedTrackId === "all") return pendingReviewCount;
-		return reviews.filter(
-			(r) => r.status !== "resolved" && r.trackId === selectedTrackId,
-		).length;
-	}, [pendingReviewCount, reviews, selectedTrackId]);
-
-	const attentionItems = useMemo(() => {
-		const scopedPaymentsCount =
-			selectedTrackId === "all"
-				? pendingPaymentsVerificationCount
-				: transactions.filter(
-						(t) => t.status === "under_review" && t.trackId === selectedTrackId,
-					).length;
-
-		const scopedDisputesCount =
-			selectedTrackId === "all"
-				? pendingDisputesCount
-				: reviews.filter(
-						(r) =>
-							r.status !== "resolved" &&
-							r.category === "interview_dispute" &&
-							r.trackId === selectedTrackId,
-					).length;
-
-		const scopedMentorsCount =
-			selectedTrackId === "all"
-				? mentorsNeedingRecalibrationCount
-				: mentors.filter(
-						(m) =>
-							m.calibrationStatus === "recalibration_required" &&
-							m.specializationTrackIds.includes(selectedTrackId),
-					).length;
-
-		const items: {
-			id: string;
-			icon: typeof CreditCardIcon;
-			description: string;
-			cta: string;
-			href: string;
-		}[] = [];
-
-		if (scopedPaymentsCount > 0) {
-			items.push({
-				id: "att-payments",
-				icon: CreditCardIcon,
-				description: `${scopedPaymentsCount} ${scopedPaymentsCount === 1 ? "payment" : "payments"} awaiting verification`,
-				cta: "Review payments",
-				href: `${ADMIN_ROUTES.payments}?tab=transactions&status=under_review`,
-			});
+		if (todaysInterviewsQuery.data) {
+			return (
+				todaysInterviewsQuery.data.summary.peerRoomsTotal +
+				todaysInterviewsQuery.data.summary.professionalTotal
+			);
 		}
-		if (scopedDisputesCount > 0) {
-			items.push({
-				id: "att-disputes",
-				icon: VideoIcon,
-				description: `${scopedDisputesCount} interview ${scopedDisputesCount === 1 ? "dispute" : "disputes"} pending`,
-				cta: "View disputes",
-				href: `${ADMIN_ROUTES.reviews}?tab=open&category=interview_dispute`,
-			});
+		if (selectedTrackId === "all" && summaryQuery.data) {
+			return (
+				summaryQuery.data.interviewsToday.peerRooms +
+				summaryQuery.data.interviewsToday.professionalBookings
+			);
 		}
-		if (scopedMentorsCount > 0) {
-			items.push({
-				id: "att-mentors",
-				icon: UsersIcon,
-				description: `${scopedMentorsCount} ${scopedMentorsCount === 1 ? "mentor needs" : "mentors need"} recalibration`,
-				cta: "View mentors",
-				href: `${ADMIN_ROUTES.users}?tab=mentors&calibration=recalibration_required`,
-			});
-		}
+		return 0;
+	}, [selectedTrackId, summaryQuery.data, todaysInterviewsQuery.data]);
 
-		return items.slice(0, 3);
-	}, [
-		mentors,
-		mentorsNeedingRecalibrationCount,
-		pendingDisputesCount,
-		pendingPaymentsVerificationCount,
-		reviews,
-		selectedTrackId,
-		transactions,
-	]);
+	const pendingReviews = summaryQuery.data?.pendingReviews ?? 0;
+
+	const attentionItems = useMemo(
+		() => (attentionQuery.data?.items ?? []).slice(0, 5),
+		[attentionQuery.data?.items],
+	);
 
 	const trackQuerySuffix =
 		selectedTrackId !== "all"
 			? `&track=${encodeURIComponent(selectedTrackId)}`
 			: "";
+
+	const isKpiLoading =
+		summaryQuery.isLoading ||
+		(selectedTrackId !== "all" &&
+			(tracksStatsQuery.isLoading || todaysInterviewsQuery.isLoading));
+
+	if (summaryQuery.isError) {
+		return (
+			<ErrorState
+				title="Unable to load Platform Admin overview"
+				description={getErrorMessage(summaryQuery.error)}
+				onRetry={() => {
+					void summaryQuery.refetch();
+					void tracksStatsQuery.refetch();
+					void todaysInterviewsQuery.refetch();
+					void trendsQuery.refetch();
+					void attentionQuery.refetch();
+				}}
+			/>
+		);
+	}
 
 	return (
 		<div className="flex flex-col gap-6">
@@ -247,9 +234,13 @@ export default function AdminOverviewScreen() {
 							<p className="truncate text-sm font-medium text-muted-foreground">
 								Active paid learners
 							</p>
-							<p className="mt-0.5 text-3xl font-bold tracking-tight text-foreground tabular-nums">
-								{activePaidLearners.toLocaleString()}
-							</p>
+							{isKpiLoading ? (
+								<Skeleton className="mt-1.5 h-8 w-20" />
+							) : (
+								<p className="mt-0.5 text-3xl font-bold tracking-tight text-foreground tabular-nums">
+									{activePaidLearners.toLocaleString()}
+								</p>
+							)}
 						</div>
 					</div>
 					<ChevronRightIcon
@@ -270,9 +261,13 @@ export default function AdminOverviewScreen() {
 							<p className="truncate text-sm font-medium text-muted-foreground">
 								Today&apos;s interviews
 							</p>
-							<p className="mt-0.5 text-3xl font-bold tracking-tight text-foreground tabular-nums">
-								{scopedTodayInterviews.toLocaleString()}
-							</p>
+							{isKpiLoading ? (
+								<Skeleton className="mt-1.5 h-8 w-16" />
+							) : (
+								<p className="mt-0.5 text-3xl font-bold tracking-tight text-foreground tabular-nums">
+									{scopedTodayInterviews.toLocaleString()}
+								</p>
+							)}
 						</div>
 					</div>
 					<ChevronRightIcon
@@ -293,9 +288,13 @@ export default function AdminOverviewScreen() {
 							<p className="truncate text-sm font-medium text-muted-foreground">
 								Pending reviews
 							</p>
-							<p className="mt-0.5 text-3xl font-bold tracking-tight text-foreground tabular-nums">
-								{scopedPendingReviews.toLocaleString()}
-							</p>
+							{summaryQuery.isLoading ? (
+								<Skeleton className="mt-1.5 h-8 w-16" />
+							) : (
+								<p className="mt-0.5 text-3xl font-bold tracking-tight text-foreground tabular-nums">
+									{pendingReviews.toLocaleString()}
+								</p>
+							)}
 						</div>
 					</div>
 					<ChevronRightIcon
@@ -306,7 +305,13 @@ export default function AdminOverviewScreen() {
 			</section>
 
 			{/* Row 2: Full-Width Needs Attention Card (Hidden when zero issues) */}
-			{attentionItems.length > 0 ? (
+			{attentionQuery.isError ? (
+				<ErrorState
+					title="Could not load attention alerts"
+					description={getErrorMessage(attentionQuery.error)}
+					onRetry={() => void attentionQuery.refetch()}
+				/>
+			) : attentionItems.length > 0 ? (
 				<section
 					aria-labelledby="needs-attention-heading"
 					className="border border-border bg-card"
@@ -321,11 +326,12 @@ export default function AdminOverviewScreen() {
 					</div>
 					<ul className="divide-y divide-border">
 						{attentionItems.map((item) => {
-							const Icon = item.icon;
+							const ui = mapAttentionItemUi(item);
+							const Icon = ui.icon;
 							return (
-								<li key={item.id}>
+								<li key={item.dedupeKey}>
 									<AppLink
-										href={item.href}
+										href={ui.href}
 										className="group flex flex-col gap-2 px-5 py-3.5 transition-colors hover:bg-surface/60 sm:flex-row sm:items-center sm:justify-between"
 									>
 										<div className="flex min-w-0 items-center gap-3">
@@ -334,11 +340,11 @@ export default function AdminOverviewScreen() {
 												aria-hidden="true"
 											/>
 											<span className="text-sm text-foreground">
-												{item.description}
+												{item.title}
 											</span>
 										</div>
 										<span className="inline-flex shrink-0 items-center gap-1.5 text-sm font-semibold text-primary group-hover:underline">
-											{item.cta}
+											{ui.cta}
 											<ArrowRightIcon
 												className="size-3.5 transition-transform group-hover:translate-x-0.5"
 												aria-hidden="true"
@@ -371,10 +377,20 @@ export default function AdminOverviewScreen() {
 							<ArrowRightIcon className="size-3.5" aria-hidden="true" />
 						</AppLink>
 					</div>
-					<LearnersByTrackChart
-						tracks={tracks}
-						selectedTrackId={selectedTrackId}
-					/>
+					{tracksStatsQuery.isLoading ? (
+						<Skeleton className="h-[224px] w-full" />
+					) : tracksStatsQuery.isError ? (
+						<ErrorState
+							title="Failed to load track metrics"
+							description={getErrorMessage(tracksStatsQuery.error)}
+							onRetry={() => void tracksStatsQuery.refetch()}
+						/>
+					) : (
+						<LearnersByTrackChart
+							tracks={tracksStatsQuery.data ?? []}
+							selectedTrackId={selectedTrackId}
+						/>
+					)}
 				</div>
 
 				{/* Right: Paid Pass Activations */}
@@ -403,11 +419,20 @@ export default function AdminOverviewScreen() {
 							</SelectContent>
 						</Select>
 					</div>
-					<PaidPassActivationsChart
-						series={dailyActivations}
-						rangeDays={rangeDays}
-						selectedTrackId={selectedTrackId}
-					/>
+					{trendsQuery.isLoading ? (
+						<Skeleton className="h-[224px] w-full" />
+					) : trendsQuery.isError ? (
+						<ErrorState
+							title="Failed to load activation trends"
+							description={getErrorMessage(trendsQuery.error)}
+							onRetry={() => void trendsQuery.refetch()}
+						/>
+					) : (
+						<PaidPassActivationsChart
+							series={trendsQuery.data?.series ?? []}
+							rangeDays={rangeDays}
+						/>
+					)}
 				</div>
 			</section>
 		</div>
