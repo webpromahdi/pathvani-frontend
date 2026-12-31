@@ -2,10 +2,13 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { mentorClient } from "@/api/clients/mentor.client";
 import type {
+	MentorCalibrationAssessmentSummary,
 	MentorInterviewListItem,
 	MentorNextInterview,
+	MentorProfileResponse,
 } from "@/api/contracts/mentor";
 import { ServiceError } from "@/api/errors";
+import { resolveMentorOnboardingModel } from "@/features/mentor/lib/onboarding-state";
 import {
 	excludeNextInterviewFromUpcoming,
 	formatBdtAmountString,
@@ -409,5 +412,265 @@ describe("Mentor Dashboard — Live HTTP Client Integration", () => {
 				assert.equal(calRes.agreement.passedThreshold, true);
 			},
 		);
+	});
+});
+
+function buildBaseProfile(
+	overrides: Partial<{
+		accountStatus: string;
+		screeningStatus: string;
+		isActive: boolean;
+		calibrationStatus: MentorProfileResponse["calibration"]["status"];
+		isCalibrationActive: boolean;
+		calibrationExpiresAt: string | null;
+	}> = {},
+): MentorProfileResponse {
+	return {
+		account: {
+			id: "mentor-1",
+			fullName: "Rafiq Islam",
+			email: "rafiq@example.com",
+			phone: null,
+			status: overrides.accountStatus ?? "active",
+			emailVerified: true,
+			phoneVerified: false,
+			mustChangePassword: false,
+			createdAt: "2026-12-01T00:00:00.000Z",
+		},
+		profile: {
+			headline: "Software Engineer",
+			bio: "I help developers practise backend design and cloud interviews.",
+			title: "Software Engineer",
+			company: null,
+			avatarUrl: null,
+			credentials: null,
+			focusCriteria: [],
+			weeklyCapacity: 5,
+			payoutMethod: null,
+		},
+		verification: {
+			screeningStatus: overrides.screeningStatus ?? "approved",
+			isActive: overrides.isActive ?? true,
+			approvedSpecializations: [
+				{
+					id: "track-1",
+					slug: "backend-developer",
+					name: "Backend Developer",
+					category: "Engineering",
+				},
+				{
+					id: "track-2",
+					slug: "cloud-engineer",
+					name: "Cloud Engineer",
+					category: "Infrastructure",
+				},
+			],
+		},
+		calibration: {
+			status: overrides.calibrationStatus ?? "uncalibrated",
+			isCalibrationActive: overrides.isCalibrationActive ?? false,
+			calibratedAt: null,
+			calibrationExpiresAt: overrides.calibrationExpiresAt ?? null,
+			recalibrationRequired: !(overrides.isCalibrationActive ?? false),
+			canSubmitQualifyingScorecards: overrides.isCalibrationActive ?? false,
+			passportApprovalReady: overrides.isCalibrationActive ?? false,
+		},
+		notificationPreferences: {
+			emailReminders: true,
+			inAppReminders: true,
+			pendingScorecardAlerts: true,
+			disputeAlerts: true,
+			calibrationAlerts: true,
+			payoutAlerts: true,
+		},
+	};
+}
+
+function buildAssessment(
+	overrides: Partial<MentorCalibrationAssessmentSummary> = {},
+): MentorCalibrationAssessmentSummary {
+	return {
+		id: "assess-1",
+		title: "Backend Developer Sample Evaluation",
+		careerTrackId: "track-1",
+		careerTrackName: "Backend Developer",
+		packId: "pack-1",
+		packVersion: "v1.0",
+		status: "assigned",
+		agreementThresholdPercent: 80,
+		agreementScorePercent: null,
+		dueAt: "2027-01-15T00:00:00.000Z",
+		submittedAt: null,
+		createdAt: "2026-12-30T00:00:00.000Z",
+		...overrides,
+	};
+}
+
+describe("Mentor Onboarding State Machine — All 8 Lifecycle States", () => {
+	const fixedNowMs = new Date("2026-12-31T12:00:00.000Z").getTime();
+
+	it("1. awaiting_admin_approval: shows Proposed career tracks, 1/4 complete, Pending badge, and never Start assessment", () => {
+		const model = resolveMentorOnboardingModel({
+			profile: buildBaseProfile({
+				screeningStatus: "pending",
+				isActive: false,
+			}),
+			assessments: [],
+			nowMs: fixedNowMs,
+		});
+		assert.equal(model.state, "awaiting_admin_approval");
+		assert.equal(model.isOnboardingMode, true);
+		assert.equal(model.canManageAvailability, false);
+		assert.equal(model.checklist.completedCount, 1);
+		assert.equal(model.sidebarBadge.label, "Pending");
+		assert.equal(model.tracksCardHeading, "Proposed career tracks");
+		assert.equal(model.banner.ctaAction, "open_verification");
+		assert.notEqual(model.banner.ctaLabel, "Start assessment");
+	});
+
+	it("2. awaiting_calibration_assignment: shows 2/4 complete, Pending badge, and never Start assessment", () => {
+		const model = resolveMentorOnboardingModel({
+			profile: buildBaseProfile({
+				screeningStatus: "approved",
+				isActive: true,
+				calibrationStatus: "uncalibrated",
+				isCalibrationActive: false,
+			}),
+			assessments: [],
+			nowMs: fixedNowMs,
+		});
+		assert.equal(model.state, "awaiting_calibration_assignment");
+		assert.equal(model.isOnboardingMode, true);
+		assert.equal(model.canManageAvailability, false);
+		assert.equal(model.checklist.completedCount, 2);
+		assert.equal(model.sidebarBadge.label, "Pending");
+		assert.equal(model.tracksCardHeading, "Career tracks");
+		assert.equal(model.banner.ctaAction, "open_verification");
+		assert.equal(model.verificationCallout.showStartAssessment, false);
+	});
+
+	it("3. assessment_assigned: shows Start assessment CTA and Action badge only when assignment is actionable", () => {
+		const model = resolveMentorOnboardingModel({
+			profile: buildBaseProfile(),
+			assessments: [buildAssessment({ status: "assigned" })],
+			nowMs: fixedNowMs,
+		});
+		assert.equal(model.state, "assessment_assigned");
+		assert.equal(model.isOnboardingMode, true);
+		assert.equal(model.sidebarBadge.label, "Action");
+		assert.equal(model.banner.ctaAction, "start_assessment");
+		assert.equal(model.banner.ctaLabel, "Start assessment");
+		assert.equal(model.actionableAssessment?.id, "assess-1");
+		assert.equal(model.verificationCallout.showStartAssessment, true);
+
+		// Past-due assigned assessment must NOT be treated as actionable
+		const expiredDueModel = resolveMentorOnboardingModel({
+			profile: buildBaseProfile(),
+			assessments: [
+				buildAssessment({
+					status: "assigned",
+					dueAt: "2026-12-30T00:00:00.000Z",
+				}),
+			],
+			nowMs: fixedNowMs,
+		});
+		assert.equal(expiredDueModel.state, "awaiting_calibration_assignment");
+		assert.equal(expiredDueModel.actionableAssessment, null);
+		assert.equal(expiredDueModel.banner.ctaAction, "open_verification");
+	});
+
+	it("4. assessment_under_review: shows In Review badge and hides Start assessment", () => {
+		const model = resolveMentorOnboardingModel({
+			profile: buildBaseProfile(),
+			assessments: [
+				buildAssessment({
+					status: "submitted",
+					submittedAt: "2026-12-31T08:00:00.000Z",
+				}),
+			],
+			nowMs: fixedNowMs,
+		});
+		assert.equal(model.state, "assessment_under_review");
+		assert.equal(model.isOnboardingMode, true);
+		assert.equal(model.sidebarBadge.label, "In Review");
+		assert.equal(model.banner.ctaAction, "open_verification");
+		assert.equal(model.verificationCallout.showStartAssessment, false);
+	});
+
+	it("5. recalibration_required: shows Start assessment ONLY if a new assignment exists", () => {
+		const withoutAssignment = resolveMentorOnboardingModel({
+			profile: buildBaseProfile({
+				calibrationStatus: "recalibration_required",
+			}),
+			assessments: [buildAssessment({ status: "recalibration_required" })],
+			nowMs: fixedNowMs,
+		});
+		assert.equal(withoutAssignment.state, "recalibration_required");
+		assert.equal(withoutAssignment.banner.ctaAction, "open_verification");
+		assert.equal(
+			withoutAssignment.verificationCallout.showStartAssessment,
+			false,
+		);
+
+		const withAssignment = resolveMentorOnboardingModel({
+			profile: buildBaseProfile({
+				calibrationStatus: "recalibration_required",
+			}),
+			assessments: [buildAssessment({ id: "assess-new", status: "assigned" })],
+			nowMs: fixedNowMs,
+		});
+		assert.equal(withAssignment.state, "recalibration_required");
+		assert.equal(withAssignment.banner.ctaAction, "start_assessment");
+		assert.equal(withAssignment.actionableAssessment?.id, "assess-new");
+	});
+
+	it("6. calibration_expired: requires renewal and only offers Start assessment when assigned", () => {
+		const model = resolveMentorOnboardingModel({
+			profile: buildBaseProfile({
+				calibrationStatus: "expired",
+				calibrationExpiresAt: "2026-12-20T00:00:00.000Z",
+			}),
+			assessments: [],
+			nowMs: fixedNowMs,
+		});
+		assert.equal(model.state, "calibration_expired");
+		assert.equal(model.isOnboardingMode, true);
+		assert.equal(model.canManageAvailability, false);
+		assert.equal(model.banner.ctaAction, "open_verification");
+	});
+
+	it("7. fully_verified_active: exits onboarding mode, unlocks availability, and shows Verified badge", () => {
+		const model = resolveMentorOnboardingModel({
+			profile: buildBaseProfile({
+				screeningStatus: "approved",
+				isActive: true,
+				calibrationStatus: "calibrated",
+				isCalibrationActive: true,
+				calibrationExpiresAt: "2027-06-30T00:00:00.000Z",
+			}),
+			assessments: [buildAssessment({ status: "passed" })],
+			nowMs: fixedNowMs,
+		});
+		assert.equal(model.state, "fully_verified_active");
+		assert.equal(model.isOnboardingMode, false);
+		assert.equal(model.canManageAvailability, true);
+		assert.equal(model.canSubmitScorecards, true);
+		assert.equal(model.sidebarBadge.label, "Verified");
+		assert.equal(model.checklist.completedCount, 4);
+	});
+
+	it("8. suspended_or_restricted: locks availability & scorecards and shows Restricted badge", () => {
+		const suspended = resolveMentorOnboardingModel({
+			profile: buildBaseProfile({ accountStatus: "suspended" }),
+			assessments: [buildAssessment({ status: "assigned" })],
+			nowMs: fixedNowMs,
+		});
+		assert.equal(suspended.state, "suspended_or_restricted");
+		assert.equal(suspended.isOnboardingMode, true);
+		assert.equal(suspended.canManageAvailability, false);
+		assert.equal(suspended.canSubmitScorecards, false);
+		assert.equal(suspended.sidebarBadge.label, "Restricted");
+		assert.equal(suspended.actionableAssessment, null);
+		assert.equal(suspended.banner.ctaAction, "open_verification");
 	});
 });

@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { type ReactNode, useEffect, useMemo, useRef } from "react";
 import AppShell from "@/components/shells/AppShell";
 import type { NotificationItem } from "@/components/shells/components/NotificationMenu";
+import { Badge } from "@/components/ui/badge";
 import {
 	Tooltip,
 	TooltipContent,
@@ -15,8 +16,14 @@ import { useLogout } from "@/features/auth/hooks/use-logout";
 import { useSession } from "@/features/auth/hooks/use-session";
 import { formatIsoTimestampInDhaka } from "@/lib/dhaka-date";
 import { cn } from "@/lib/utils";
+import type { WorkspaceNavItem } from "@/types/navigation";
+import {
+	resolveMentorOnboardingModel,
+	type StatusTone,
+} from "../../lib/onboarding-state";
 import {
 	useMentorActionRequired,
+	useMentorCalibrationAssessments,
 	useMentorNotifications,
 	useMentorProfile,
 	useSyncMentorNotifications,
@@ -26,14 +33,46 @@ import { buildMentorNavigation } from "../navigation";
 import { getMentorRouteHandle } from "../route-meta";
 import ProfileVerificationSheet from "./ProfileVerificationSheet";
 
+function getSidebarBadgeClasses(tone: StatusTone): string {
+	switch (tone) {
+		case "success":
+			return "bg-success/15 text-success";
+		case "warning":
+			return "bg-warning/15 text-warning";
+		case "primary":
+			return "bg-secondary text-primary";
+		case "destructive":
+			return "bg-destructive/15 text-destructive";
+		case "muted":
+			return "bg-muted text-muted-foreground";
+	}
+}
+
+function getCollapsedDotClasses(tone: StatusTone): string {
+	switch (tone) {
+		case "success":
+			return "bg-success";
+		case "warning":
+			return "bg-warning";
+		case "primary":
+			return "bg-primary";
+		case "destructive":
+			return "bg-destructive";
+		case "muted":
+			return "bg-muted-foreground";
+	}
+}
+
 /** Live backend-integrated Mentor workspace shell built on the shared AppShell. */
 export default function MentorShell({ children }: { children: ReactNode }) {
 	const pathname = usePathname();
 	const { user } = useSession();
 	const logout = useLogout();
-	const { profileSheetOpen, setProfileSheetOpen } = useMentorUi();
+	const { profileSheetOpen, setProfileSheetOpen, openProfileSheet } =
+		useMentorUi();
 
 	const profileQuery = useMentorProfile();
+	const assessmentsQuery = useMentorCalibrationAssessments({ limit: 20 });
 	const notificationsQuery = useMentorNotifications({ limit: 20 });
 	const actionRequiredQuery = useMentorActionRequired();
 	const syncNotificationsMutation = useSyncMentorNotifications();
@@ -46,6 +85,14 @@ export default function MentorShell({ children }: { children: ReactNode }) {
 	}, [syncNotificationsMutation, user]);
 
 	const navGroups = useMemo(() => buildMentorNavigation(), []);
+
+	const onboardingModel = useMemo(() => {
+		if (!profileQuery.data) return null;
+		return resolveMentorOnboardingModel({
+			profile: profileQuery.data,
+			assessments: assessmentsQuery.data?.items ?? [],
+		});
+	}, [assessmentsQuery.data?.items, profileQuery.data]);
 
 	const notifications = useMemo<NotificationItem[]>(() => {
 		const persisted = notificationsQuery.data?.items ?? [];
@@ -69,14 +116,17 @@ export default function MentorShell({ children }: { children: ReactNode }) {
 		}));
 	}, [actionRequiredQuery.data?.items, notificationsQuery.data?.items]);
 
+	const isNavItemLocked = (item: WorkspaceNavItem) => {
+		if (item.id === "mentor-availability") {
+			return Boolean(onboardingModel && !onboardingModel.canManageAvailability);
+		}
+		return false;
+	};
+
 	if (!user) return null;
 
 	const handle = getMentorRouteHandle(pathname);
-	const calibration = profileQuery.data?.calibration;
-	const needsAttention = Boolean(
-		calibration?.recalibrationRequired ||
-			(calibration && !calibration.isCalibrationActive),
-	);
+	const sidebarBadge = onboardingModel?.sidebarBadge ?? null;
 
 	return (
 		<>
@@ -88,6 +138,7 @@ export default function MentorShell({ children }: { children: ReactNode }) {
 				homeLabel="Pathvani Mentor workspace"
 				navLabel="Mentor navigation"
 				navGroups={navGroups}
+				isLocked={isNavItemLocked}
 				title={handle.title}
 				breadcrumbPage={handle.breadcrumbPage}
 				crumbs={handle.crumbs}
@@ -96,9 +147,9 @@ export default function MentorShell({ children }: { children: ReactNode }) {
 				settingsHref={MENTOR_ROUTES.settings}
 				notifications={notifications}
 				sidebarBottomSlot={({ collapsed, onNavigate }) => {
-					const openSheet = () => {
+					const handleOpenSheet = () => {
 						onNavigate?.();
-						setProfileSheetOpen(true);
+						openProfileSheet({ tab: "profile" });
 					};
 
 					if (collapsed) {
@@ -108,18 +159,25 @@ export default function MentorShell({ children }: { children: ReactNode }) {
 									<TooltipTrigger asChild>
 										<button
 											type="button"
-											onClick={openSheet}
-											aria-label="Profile & Verification"
-											className="relative flex size-10 items-center justify-center text-sidebar-foreground/85 transition-colors outline-none hover:bg-sidebar-accent/70 hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+											onClick={handleOpenSheet}
+											aria-label={
+												sidebarBadge
+													? `Profile & Verification (${sidebarBadge.label})`
+													: "Profile & Verification"
+											}
+											className="relative flex size-10 cursor-pointer items-center justify-center text-sidebar-foreground/85 transition-colors outline-none hover:bg-sidebar-accent/70 hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring"
 										>
 											<UserIcon
 												className="size-[18px] shrink-0"
 												aria-hidden="true"
 											/>
-											{needsAttention ? (
+											{sidebarBadge && sidebarBadge.tone !== "success" ? (
 												<span
 													aria-hidden="true"
-													className="absolute top-2 right-2 size-2 bg-warning"
+													className={cn(
+														"absolute top-2 right-2 size-2",
+														getCollapsedDotClasses(sidebarBadge.tone),
+													)}
 												/>
 											) : null}
 										</button>
@@ -128,6 +186,11 @@ export default function MentorShell({ children }: { children: ReactNode }) {
 										<span className="font-medium">
 											Profile &amp; Verification
 										</span>
+										{sidebarBadge ? (
+											<span className="ml-1.5 text-[11px] opacity-75">
+												· {sidebarBadge.label}
+											</span>
+										) : null}
 									</TooltipContent>
 								</Tooltip>
 							</div>
@@ -137,7 +200,7 @@ export default function MentorShell({ children }: { children: ReactNode }) {
 					return (
 						<button
 							type="button"
-							onClick={openSheet}
+							onClick={handleOpenSheet}
 							className={cn(
 								"group/nav flex min-h-9 w-full cursor-pointer items-center gap-2.5 border-l-[3px] border-transparent px-3 text-left text-[13px] font-medium text-sidebar-foreground/90 transition-colors outline-none hover:bg-sidebar-accent/70 hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:ring-inset",
 							)}
@@ -149,14 +212,16 @@ export default function MentorShell({ children }: { children: ReactNode }) {
 							<span className="flex-1 whitespace-nowrap">
 								Profile &amp; Verification
 							</span>
-							{needsAttention ? (
-								<>
-									<span
-										aria-hidden="true"
-										className="size-2 shrink-0 bg-warning"
-									/>
-									<span className="sr-only">Calibration attention needed</span>
-								</>
+							{sidebarBadge ? (
+								<Badge
+									variant="secondary"
+									className={cn(
+										"shrink-0 px-1.5 py-0.5 text-[11px] font-semibold leading-none",
+										getSidebarBadgeClasses(sidebarBadge.tone),
+									)}
+								>
+									{sidebarBadge.label}
+								</Badge>
 							) : null}
 						</button>
 					);

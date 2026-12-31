@@ -6,7 +6,7 @@ import {
 } from "lucide-react";
 import type { UserAccount } from "@/api/contracts/auth";
 import AppLink from "@/components/shared/AppLink";
-import InitialsAvatar from "@/components/shared/InitialsAvatar";
+import UserAvatar from "@/components/shared/UserAvatar";
 import { Button } from "@/components/ui/button";
 import {
 	DropdownMenu,
@@ -42,7 +42,11 @@ export default function UserMenu({
 					className="h-10 gap-2.5 pr-3 pl-1.5 text-sm"
 					aria-label={`Account menu for ${user.fullName}`}
 				>
-					<InitialsAvatar name={user.fullName} size="sm" />
+					<UserAvatar
+						name={user.fullName}
+						avatarUrl={user.avatarUrl}
+						size="sm"
+					/>
 					<span className="hidden max-w-36 truncate font-medium md:inline">
 						{user.fullName}
 					</span>
@@ -50,7 +54,11 @@ export default function UserMenu({
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end" className="w-64">
 				<DropdownMenuLabel className="flex items-center gap-2.5 px-2 py-2 font-normal">
-					<InitialsAvatar name={user.fullName} size="sm" />
+					<UserAvatar
+						name={user.fullName}
+						avatarUrl={user.avatarUrl}
+						size="sm"
+					/>
 					<div className="flex min-w-0 flex-1 flex-col gap-0.5">
 						<span className="truncate text-sm font-medium text-foreground">
 							{user.fullName}

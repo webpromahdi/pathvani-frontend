@@ -3,6 +3,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import AppearanceSettings from "@/components/shared/AppearanceSettings";
 import AppLink from "@/components/shared/AppLink";
+import ProfileSettings from "@/components/shared/ProfileSettings";
 import { ErrorState } from "@/components/shared/QueryState";
 import SecuritySettings from "@/components/shared/SecuritySettings";
 import WorkspaceSkeleton from "@/components/shared/WorkspaceSkeleton";
@@ -10,9 +11,12 @@ import WorkspacePageHeader from "@/components/shells/components/WorkspacePageHea
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { LEARNER_ROUTES } from "@/config/routes";
-import { useLogout, useLogoutAll } from "@/features/auth/hooks/use-logout";
+import {
+	useCurrentDeviceLogout,
+	useLogoutAll,
+} from "@/features/auth/hooks/use-logout";
+import { useSession } from "@/features/auth/hooks/use-session";
 import PreferencesSettingsForm from "@/features/learner/settings/components/PreferencesSettingsForm";
-import ProfileSettingsForm from "@/features/learner/settings/components/ProfileSettingsForm";
 import { useLearnerJourney } from "@/features/learner/shared/hooks/use-learner-queries";
 
 const tabs = [
@@ -24,25 +28,26 @@ const tabs = [
 
 export default function LearnerSettingsView() {
 	const router = useRouter();
+	const { user } = useSession();
 	const journey = useLearnerJourney();
-	const logout = useLogout();
+	const { logout, isPending: logoutPending } = useCurrentDeviceLogout();
 	const { logoutAll, isPending: logoutAllPending } = useLogoutAll();
 	const params = useSearchParams();
 	const active = tabs.some((tab) => tab.value === params.get("tab"))
 		? (params.get("tab") as string)
 		: "profile";
 
-	if (journey.isPending) return <WorkspaceSkeleton />;
+	if (journey.isPending || !user) return <WorkspaceSkeleton />;
 	if (journey.isError) return <ErrorState onRetry={() => journey.refetch()} />;
 
 	const profile = journey.data.enrollment?.intakeProfile;
 
 	return (
-		<div className="flex flex-col gap-10">
+		<div className="flex flex-col gap-8">
 			<WorkspacePageHeader
 				eyebrow="Account"
 				title="Settings"
-				description="Manage your profile, preparation preferences, appearance and account security."
+				description="Manage your profile, preparation preferences, appearance, and account security."
 			/>
 			<Tabs
 				value={active}
@@ -66,7 +71,7 @@ export default function LearnerSettingsView() {
 					))}
 				</TabsList>
 				<TabsContent value="profile">
-					<ProfileSettingsForm learner={journey.data.learner} />
+					<ProfileSettings user={user} />
 				</TabsContent>
 				<TabsContent value="preferences">
 					{profile && journey.data.enrollment ? (
@@ -99,8 +104,16 @@ export default function LearnerSettingsView() {
 				</TabsContent>
 				<TabsContent value="security">
 					<SecuritySettings
-						account={journey.data.learner}
+						account={{
+							email: user.email || journey.data.learner.email,
+							emailVerified:
+								Boolean(user.emailVerifiedAt) ||
+								journey.data.learner.emailVerified,
+							provider: user.provider,
+							hasPassword: user.hasPassword,
+						}}
 						onLogout={logout}
+						logoutPending={logoutPending}
 						onLogoutAll={logoutAll}
 						logoutAllPending={logoutAllPending}
 					/>

@@ -221,7 +221,7 @@ npm run typecheck   # tsc --noEmit
 npm test            # Node v24+ native TS test runner via scripts/ts-alias-loader.mjs
 npm run build       # Full Next.js production build (catches cacheComponents / Suspense errors)
 ```
-- `npm test` runs `src/api/__tests__/auth-integration.test.ts`, `src/api/__tests__/tracks-pricing-enrollment.test.ts`, `src/api/__tests__/learner-profile-cv-diagnostic-subscription.test.ts`, `src/api/__tests__/payments-batch-sprint-integration.test.ts`, `src/api/__tests__/diagnostic-results-unified.test.ts`, `src/api/__tests__/career-quest-skill-map-integration.test.ts`, `src/api/__tests__/learner-dashboard-selectors.test.ts`, `src/api/__tests__/interviews-and-skill-progress-integration.test.ts`, `src/api/__tests__/admin-dashboard-data.test.ts`, and `src/api/__tests__/mentor-dashboard-integration.test.ts`. When adding new test files, update the `test` script in `package.json`.
+- `npm test` runs `src/api/__tests__/auth-integration.test.ts`, `src/api/__tests__/tracks-pricing-enrollment.test.ts`, `src/api/__tests__/learner-profile-cv-diagnostic-subscription.test.ts`, `src/api/__tests__/payments-batch-sprint-integration.test.ts`, `src/api/__tests__/diagnostic-results-unified.test.ts`, `src/api/__tests__/career-quest-skill-map-integration.test.ts`, `src/api/__tests__/learner-dashboard-selectors.test.ts`, `src/api/__tests__/interviews-and-skill-progress-integration.test.ts`, `src/api/__tests__/admin-dashboard-data.test.ts`, `src/api/__tests__/mentor-dashboard-integration.test.ts`, and `src/api/__tests__/settings-avatar-integration.test.ts`. When adding new test files, update the `test` script in `package.json`.
 
 ### Common Pitfalls
 - Importing `@/mocks/*` in features/components/pages (blocked by Biome `noRestrictedImports`).

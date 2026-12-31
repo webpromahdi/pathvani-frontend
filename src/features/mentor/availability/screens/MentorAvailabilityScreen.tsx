@@ -1,9 +1,11 @@
 "use client";
 
 import {
+	ArrowRightIcon,
 	ChevronLeftIcon,
 	ChevronRightIcon,
 	GlobeIcon,
+	LockIcon,
 	PlusIcon,
 	Trash2Icon,
 } from "lucide-react";
@@ -23,6 +25,7 @@ import {
 } from "@/components/ui/table";
 import { addCalendarDays, toDhakaDateString } from "@/lib/dhaka-date";
 import { cn } from "@/lib/utils";
+import { resolveMentorOnboardingModel } from "../../lib/onboarding-state";
 import {
 	formatDhakaFullDayHeading,
 	formatDhakaWeekHeaderRange,
@@ -34,9 +37,12 @@ import CandidatePreparationSheet from "../../shared/components/CandidatePreparat
 import ScoringGuideSheet from "../../shared/components/ScoringGuideSheet";
 import {
 	useDeleteAvailabilitySlot,
+	useMentorCalibrationAssessments,
 	useMentorCapacityAndTracks,
+	useMentorProfile,
 	useMentorWeeklyCalendar,
 } from "../../shared/hooks/use-mentor-queries";
+import { useMentorUi } from "../../shared/MentorUiContext";
 import AddAvailabilityDialog from "../components/AddAvailabilityDialog";
 
 export default function MentorAvailabilityScreen() {
@@ -57,11 +63,24 @@ export default function MentorAvailabilityScreen() {
 	);
 	const [guideInterviewId, setGuideInterviewId] = useState<string | null>(null);
 
+	const { openProfileSheet } = useMentorUi();
+	const profileQuery = useMentorProfile();
+	const assessmentsQuery = useMentorCalibrationAssessments({ limit: 20 });
 	const calendarQuery = useMentorWeeklyCalendar({
 		weekStartDate: weekStart ?? undefined,
 	});
 	const capacityQuery = useMentorCapacityAndTracks(weekStart ?? undefined);
 	const deleteSlotMutation = useDeleteAvailabilitySlot();
+
+	const onboardingModel = useMemo(() => {
+		if (!profileQuery.data) return null;
+		return resolveMentorOnboardingModel({
+			profile: profileQuery.data,
+			assessments: assessmentsQuery.data?.items ?? [],
+		});
+	}, [assessmentsQuery.data?.items, profileQuery.data]);
+
+	const canManageAvailability = onboardingModel?.canManageAvailability ?? true;
 
 	const resolvedWeekStart =
 		weekStart ?? calendarQuery.data?.weekStartDate ?? null;
@@ -139,7 +158,11 @@ export default function MentorAvailabilityScreen() {
 				</div>
 				<Button
 					type="button"
-					disabled={!resolvedWeekStart || !resolvedSelectedDate}
+					disabled={
+						!resolvedWeekStart ||
+						!resolvedSelectedDate ||
+						!canManageAvailability
+					}
 					onClick={() => setAddOpen(true)}
 					className="h-10 gap-2 px-4 text-sm font-semibold"
 				>
@@ -147,6 +170,45 @@ export default function MentorAvailabilityScreen() {
 					Add availability
 				</Button>
 			</div>
+
+			{onboardingModel && !canManageAvailability ? (
+				<section
+					role="status"
+					className="flex flex-wrap items-center justify-between gap-4 border border-border bg-surface p-5"
+				>
+					<div className="flex items-start gap-3">
+						<span
+							aria-hidden="true"
+							className="flex size-9 shrink-0 items-center justify-center bg-secondary text-primary"
+						>
+							<LockIcon className="size-4" />
+						</span>
+						<div className="min-w-0">
+							<p className="text-sm font-semibold text-foreground">
+								Availability unlocks after verification and calibration
+							</p>
+							<p className="mt-0.5 text-xs/relaxed text-muted-foreground">
+								{onboardingModel.banner.description}
+							</p>
+						</div>
+					</div>
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						onClick={() =>
+							openProfileSheet({
+								tab: "verification",
+								assessmentId: onboardingModel.actionableAssessment?.id ?? null,
+							})
+						}
+						className="gap-1.5 border-primary/30 text-primary hover:bg-secondary hover:text-primary"
+					>
+						<span>{onboardingModel.banner.ctaLabel}</span>
+						<ArrowRightIcon className="size-3.5" aria-hidden="true" />
+					</Button>
+				</section>
+			) : null}
 
 			{calendarQuery.isPending || !resolvedWeekStart ? (
 				<LoadingState label="Loading weekly availability calendar" />
@@ -289,16 +351,18 @@ export default function MentorAvailabilityScreen() {
 											Add 10-minute slots for your approved Career Tracks.
 											Booked slots are protected from accidental deletion.
 										</p>
-										<Button
-											type="button"
-											variant="outline"
-											size="sm"
-											onClick={() => setAddOpen(true)}
-											className="gap-1.5"
-										>
-											<PlusIcon className="size-3.5" aria-hidden="true" />
-											Add availability for this day
-										</Button>
+										{canManageAvailability ? (
+											<Button
+												type="button"
+												variant="outline"
+												size="sm"
+												onClick={() => setAddOpen(true)}
+												className="gap-1.5"
+											>
+												<PlusIcon className="size-3.5" aria-hidden="true" />
+												Add availability for this day
+											</Button>
+										) : null}
 									</div>
 								) : (
 									<Table>

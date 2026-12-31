@@ -779,7 +779,9 @@ export interface MentorSubmittedScorecardDetail {
 
 export interface MentorNotificationPreferences {
 	emailReminders?: boolean;
-	scorecardReminders?: boolean;
+	inAppReminders?: boolean;
+	upcomingInterviewLeadMinutes?: number;
+	pendingScorecardAlerts?: boolean;
 	disputeAlerts?: boolean;
 	calibrationAlerts?: boolean;
 	payoutAlerts?: boolean;
@@ -789,6 +791,7 @@ export interface MentorProfileResponse {
 	account: {
 		id: string;
 		fullName: string;
+		avatarUrl?: string | null;
 		email: string;
 		phone: string | null;
 		status: string;

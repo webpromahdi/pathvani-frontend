@@ -23,6 +23,7 @@ export function buildMentorNavigation(): WorkspaceNavGroup[] {
 					icon: CalendarDaysIcon,
 					href: MENTOR_ROUTES.availability,
 					status: "available",
+					lockLabel: "Unlocks after mentor verification and calibration",
 				},
 			],
 		},

@@ -40,9 +40,10 @@ export function isNavItemActive(item: WorkspaceNavItem, pathname: string) {
 }
 
 const lockLabel = (item: WorkspaceNavItem) =>
-	item.access === "eligibility"
+	item.lockLabel ??
+	(item.access === "eligibility"
 		? "Unlocks through eligibility"
-		: "Requires the 3-Month Pass";
+		: "Requires the 3-Month Pass");
 
 function NavItem({
 	item,
