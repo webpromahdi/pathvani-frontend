@@ -59,6 +59,11 @@ export interface AppShellProps {
 	navGroups: WorkspaceNavGroup[];
 	/** Optional navigation items pinned at the bottom of the sidebar above the account footer. */
 	bottomNavItems?: WorkspaceNavItem[];
+	/** Optional custom interactive slot rendered above the account footer across desktop, tablet, and mobile drawers. */
+	sidebarBottomSlot?: (props: {
+		collapsed: boolean;
+		onNavigate?: () => void;
+	}) => ReactNode;
 	isLocked?: (item: WorkspaceNavItem) => boolean;
 	onItemPrefetch?: (item: WorkspaceNavItem) => void;
 	title: string;
@@ -91,6 +96,7 @@ export default function AppShell({
 	navLabel,
 	navGroups,
 	bottomNavItems,
+	sidebarBottomSlot,
 	isLocked,
 	onItemPrefetch,
 	title,
@@ -235,6 +241,16 @@ export default function AppShell({
 						/>
 					</div>
 				) : null}
+				{sidebarBottomSlot ? (
+					<div
+						className={cn(
+							"shrink-0 pb-2",
+							desktopCollapsed ? "px-2" : "px-2.5",
+						)}
+					>
+						{sidebarBottomSlot({ collapsed: desktopCollapsed })}
+					</div>
+				) : null}
 				<SidebarAccount
 					user={user}
 					subtitle={accountSubtitle}
@@ -277,6 +293,11 @@ export default function AppShell({
 							collapsed
 							label="Secondary navigation"
 						/>
+					</div>
+				) : null}
+				{sidebarBottomSlot ? (
+					<div className="shrink-0 px-2 pb-2">
+						{sidebarBottomSlot({ collapsed: true })}
 					</div>
 				) : null}
 				<SidebarAccount
@@ -334,6 +355,14 @@ export default function AppShell({
 									collapsed={false}
 									label="Secondary navigation"
 								/>
+							</div>
+						) : null}
+						{sidebarBottomSlot ? (
+							<div className="shrink-0 px-2.5 pb-2">
+								{sidebarBottomSlot({
+									collapsed: false,
+									onNavigate: closeTablet,
+								})}
 							</div>
 						) : null}
 						<SidebarAccount
@@ -431,6 +460,14 @@ export default function AppShell({
 												collapsed={false}
 												label="Secondary navigation"
 											/>
+										</div>
+									) : null}
+									{sidebarBottomSlot ? (
+										<div className="shrink-0 px-2.5 pb-2">
+											{sidebarBottomSlot({
+												collapsed: false,
+												onNavigate: closeMobile,
+											})}
 										</div>
 									) : null}
 

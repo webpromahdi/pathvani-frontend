@@ -45,6 +45,12 @@ export const LEARNER_ROUTES = {
 
 export const MENTOR_ROUTES = {
 	home: "/mentor",
+	availability: "/mentor/availability",
+	earnings: "/mentor/earnings",
+	interviewRoom: (interviewId: string) =>
+		`/mentor/interviews/${interviewId}/room`,
+	scorecard: (interviewId: string) =>
+		`/mentor/interviews/${interviewId}/scorecard`,
 	settings: "/mentor/settings",
 	profile: "/mentor/settings?tab=profile",
 	settingsTab: (tab: "profile" | "appearance" | "security") =>
