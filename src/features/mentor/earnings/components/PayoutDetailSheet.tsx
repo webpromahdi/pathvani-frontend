@@ -1,8 +1,11 @@
 "use client";
 
-import { Building2Icon, CheckCircle2Icon, InfoIcon } from "lucide-react";
-import { useState } from "react";
+import { Building2Icon, CheckCircle2Icon } from "lucide-react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import type { MentorPayoutProvider } from "@/api/contracts/mentor";
+import { getErrorMessage } from "@/api/errors";
+import { ErrorState, LoadingState } from "@/components/shared/QueryState";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -24,53 +27,82 @@ import {
 	SheetTitle,
 } from "@/components/ui/sheet";
 import { formatDhakaDateDayMonthYear } from "@/lib/dhaka-date";
-import { formatCurrency } from "@/lib/format";
-import { useMentorStore } from "../../store/MentorStoreContext";
-import type { PayoutDetails, PayoutRecord } from "../../types";
+import { cn } from "@/lib/utils";
+import { formatBdtAmountString } from "../../lib/schedule-utils";
+import {
+	useMentorPaymentDetail,
+	useMentorProfile,
+	useUpdateMentorProfile,
+} from "../../shared/hooks/use-mentor-queries";
 
 interface PayoutDetailSheetProps {
-	payout: PayoutRecord | null;
+	paymentId: string | null;
 	mode: "batch" | "settings";
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }
 
+const PROVIDER_LABELS: Record<MentorPayoutProvider, string> = {
+	bank: "Bangladesh Bank Transfer (BEFTN)",
+	bkash: "bKash Wallet",
+	nagad: "Nagad Wallet",
+};
+
 export default function PayoutDetailSheet({
-	payout,
+	paymentId,
 	mode,
 	open,
 	onOpenChange,
 }: PayoutDetailSheetProps) {
-	const { payoutDetails, updatePayoutDetails } = useMentorStore();
+	const paymentDetailQuery = useMentorPaymentDetail(
+		open && mode === "batch" ? paymentId : null,
+	);
+	const profileQuery = useMentorProfile();
+	const updateProfileMutation = useUpdateMentorProfile();
 
-	const [method, setMethod] = useState<PayoutDetails["method"]>(
-		payoutDetails.method,
-	);
-	const [institutionName, setInstitutionName] = useState(
-		payoutDetails.institutionName,
-	);
-	const [accountHolderName, setAccountHolderName] = useState(
-		payoutDetails.accountHolderName,
-	);
-	const [accountMask, setAccountMask] = useState(payoutDetails.accountMask);
-	const [routingNote, setRoutingNote] = useState(payoutDetails.routingNote);
+	const currentPayoutMethod = profileQuery.data?.profile.payoutMethod ?? null;
 
-	const handleSavePayoutDetails = (e: React.FormEvent) => {
+	const [provider, setProvider] = useState<MentorPayoutProvider>(
+		currentPayoutMethod?.provider ?? "bank",
+	);
+	const [accountMasked, setAccountMasked] = useState(
+		currentPayoutMethod?.accountMasked ?? "",
+	);
+
+	useEffect(() => {
+		if (!open || mode !== "settings") return;
+		setProvider(currentPayoutMethod?.provider ?? "bank");
+		setAccountMasked(currentPayoutMethod?.accountMasked ?? "");
+	}, [
+		currentPayoutMethod?.accountMasked,
+		currentPayoutMethod?.provider,
+		mode,
+		open,
+	]);
+
+	const handleSavePayoutDetails = async (e: React.FormEvent) => {
 		e.preventDefault();
-		if (!institutionName.trim() || !accountHolderName.trim()) {
-			toast.error("Please provide institution and account holder names.");
+		if (accountMasked.trim().length < 4) {
+			toast.error(
+				"Enter a masked account or wallet identifier (at least 4 characters).",
+			);
 			return;
 		}
-		updatePayoutDetails({
-			method,
-			institutionName: institutionName.trim(),
-			accountHolderName: accountHolderName.trim(),
-			accountMask: accountMask.trim() || "•••• 4821",
-			routingNote: routingNote.trim(),
-		});
-		toast.success("Payout details updated locally.");
-		onOpenChange(false);
+		try {
+			await updateProfileMutation.mutateAsync({
+				payoutMethod: {
+					provider,
+					accountMasked: accountMasked.trim(),
+				},
+			});
+			toast.success("Payout details saved.");
+			onOpenChange(false);
+		} catch (error) {
+			toast.error(getErrorMessage(error));
+		}
 	};
+
+	const detail = paymentDetailQuery.data;
 
 	return (
 		<Sheet open={open} onOpenChange={onOpenChange}>
@@ -80,76 +112,149 @@ export default function PayoutDetailSheet({
 			>
 				<SheetHeader className="border-b px-6 py-5">
 					<SheetTitle className="text-lg font-bold tracking-tight">
-						{mode === "batch" && payout
-							? `Payout ${payout.referenceCode}`
+						{mode === "batch"
+							? `Payout ${detail?.providerRef ?? detail?.id.slice(0, 8) ?? "details"}`
 							: "Payout details"}
 					</SheetTitle>
 					<SheetDescription>
-						{mode === "batch" && payout
-							? `Period ${payout.periodLabel} · Bangladesh time (UTC+6)`
-							: "Illustrative BDT settlement destination and payout schedule."}
+						{mode === "batch"
+							? "Settlement breakdown and covered interviews (Asia/Dhaka)."
+							: "Configure your BDT payout destination for weekly releases."}
 					</SheetDescription>
 				</SheetHeader>
 
 				<ScrollArea className="min-h-0 flex-1">
 					<div className="flex flex-col gap-6 p-6">
-						{mode === "batch" && payout ? (
-							<>
-								<div className="flex items-center justify-between border bg-surface p-4">
-									<div>
-										<p className="text-xs text-muted-foreground">
-											Total payout (illustrative)
-										</p>
-										<p className="mt-1 text-2xl font-bold tabular-nums text-foreground">
-											{formatCurrency(payout.totalAmountBdt, "BDT")}
-										</p>
+						{mode === "batch" ? (
+							paymentDetailQuery.isPending ? (
+								<LoadingState label="Loading payout details" />
+							) : paymentDetailQuery.isError || !detail ? (
+								<ErrorState
+									description={getErrorMessage(paymentDetailQuery.error)}
+									onRetry={() => void paymentDetailQuery.refetch()}
+								/>
+							) : (
+								<>
+									<div className="flex items-center justify-between border bg-surface p-4">
+										<div>
+											<p className="text-xs text-muted-foreground">
+												Total payout
+											</p>
+											<p className="mt-1 text-2xl font-bold tabular-nums text-foreground">
+												{formatBdtAmountString(detail.amountBdt)}
+											</p>
+										</div>
+										<Badge
+											variant="secondary"
+											className={cn(
+												"gap-1 text-xs font-medium",
+												detail.status === "completed"
+													? "bg-success/15 text-success"
+													: "bg-warning/15 text-warning",
+											)}
+										>
+											<CheckCircle2Icon
+												className="size-3.5"
+												aria-hidden="true"
+											/>
+											{detail.status === "completed"
+												? "Paid"
+												: detail.status.replaceAll("_", " ")}
+										</Badge>
 									</div>
-									<Badge
-										variant="secondary"
-										className="gap-1 bg-success/15 text-xs font-medium text-success"
-									>
-										<CheckCircle2Icon className="size-3.5" aria-hidden="true" />
-										{payout.status === "paid" ? "Paid" : "Processing"}
-									</Badge>
-								</div>
 
-								<dl className="divide-y border bg-card text-sm">
-									<div className="flex items-center justify-between gap-4 px-4 py-3">
-										<dt className="text-xs text-muted-foreground">
-											Payout date
-										</dt>
-										<dd className="font-medium text-foreground">
-											{formatDhakaDateDayMonthYear(payout.payoutDate)}
-										</dd>
-									</div>
-									<div className="flex items-center justify-between gap-4 px-4 py-3">
-										<dt className="text-xs text-muted-foreground">
-											Qualifying interviews
-										</dt>
-										<dd className="font-medium tabular-nums text-foreground">
-											{payout.interviewCount} ×{" "}
-											{formatCurrency(payout.ratePerInterviewBdt, "BDT")}
-										</dd>
-									</div>
-									<div className="flex items-center justify-between gap-4 px-4 py-3">
-										<dt className="text-xs text-muted-foreground">
-											Settlement account
-										</dt>
-										<dd className="font-medium text-foreground">
-											{payout.methodLabel} ({payout.accountMask})
-										</dd>
-									</div>
-									<div className="flex items-center justify-between gap-4 px-4 py-3">
-										<dt className="text-xs text-muted-foreground">Reference</dt>
-										<dd className="font-mono text-xs text-foreground">
-											{payout.referenceCode}
-										</dd>
-									</div>
-								</dl>
-							</>
+									<dl className="divide-y border bg-card text-sm">
+										<div className="flex items-center justify-between gap-4 px-4 py-3">
+											<dt className="text-xs text-muted-foreground">
+												Settlement date
+											</dt>
+											<dd className="font-medium text-foreground">
+												{detail.settledAt
+													? formatDhakaDateDayMonthYear(detail.settledAt)
+													: "Pending settlement"}
+											</dd>
+										</div>
+										<div className="flex items-center justify-between gap-4 px-4 py-3">
+											<dt className="text-xs text-muted-foreground">
+												Qualifying interviews
+											</dt>
+											<dd className="font-medium tabular-nums text-foreground">
+												{detail.breakdown.interviewsCount}
+											</dd>
+										</div>
+										<div className="flex items-center justify-between gap-4 px-4 py-3">
+											<dt className="text-xs text-muted-foreground">
+												Base subtotal
+											</dt>
+											<dd className="font-medium tabular-nums text-foreground">
+												{formatBdtAmountString(
+													detail.breakdown.baseTotalPoisha / 100,
+												)}
+											</dd>
+										</div>
+										<div className="flex items-center justify-between gap-4 px-4 py-3">
+											<dt className="text-xs text-muted-foreground">
+												Quality bonuses
+											</dt>
+											<dd className="font-medium tabular-nums text-success">
+												+
+												{formatBdtAmountString(
+													detail.breakdown.qualityBonusTotalPoisha / 100,
+												)}
+											</dd>
+										</div>
+										{detail.breakdown.penaltyDeductionTotalPoisha > 0 ? (
+											<div className="flex items-center justify-between gap-4 px-4 py-3">
+												<dt className="text-xs text-muted-foreground">
+													Deductions
+												</dt>
+												<dd className="font-medium tabular-nums text-destructive">
+													-
+													{formatBdtAmountString(
+														detail.breakdown.penaltyDeductionTotalPoisha / 100,
+													)}
+												</dd>
+											</div>
+										) : null}
+										<div className="flex items-center justify-between gap-4 px-4 py-3">
+											<dt className="text-xs text-muted-foreground">
+												Reference
+											</dt>
+											<dd className="font-mono text-xs text-foreground">
+												{detail.providerRef ?? detail.id.slice(0, 12)}
+											</dd>
+										</div>
+									</dl>
+
+									{detail.coveredInterviews.length > 0 ? (
+										<section className="flex flex-col gap-2">
+											<h3 className="text-xs font-semibold text-foreground">
+												Covered interviews ({detail.coveredInterviews.length})
+											</h3>
+											<ul className="divide-y border bg-card text-xs">
+												{detail.coveredInterviews.map((item) => (
+													<li
+														key={item.interviewId}
+														className="flex items-center justify-between gap-3 px-4 py-2.5"
+													>
+														<span className="font-medium text-foreground">
+															{item.careerTrackName}
+														</span>
+														<span className="font-mono text-[11px] text-muted-foreground">
+															{formatDhakaDateDayMonthYear(
+																item.scheduledStartAt,
+															)}
+														</span>
+													</li>
+												))}
+											</ul>
+										</section>
+									) : null}
+								</>
+							)
 						) : (
 							<form
-								onSubmit={handleSavePayoutDetails}
+								onSubmit={(e) => void handleSavePayoutDetails(e)}
 								className="flex flex-col gap-4"
 								noValidate
 							>
@@ -160,71 +265,49 @@ export default function PayoutDetailSheet({
 									/>
 									<div className="text-xs leading-relaxed text-muted-foreground">
 										<p className="font-semibold text-foreground">
-											{payoutDetails.institutionName} (
-											{payoutDetails.accountMask})
+											{currentPayoutMethod
+												? `${PROVIDER_LABELS[currentPayoutMethod.provider]} (${currentPayoutMethod.accountMasked})`
+												: "No payout method configured yet"}
 										</p>
-										<p className="mt-0.5">{payoutDetails.scheduleNote}</p>
+										<p className="mt-0.5">
+											Qualifying earnings are settled in BDT after the staged
+											release hold period.
+										</p>
 									</div>
 								</div>
 
 								<Separator />
 
 								<div className="flex flex-col gap-1.5">
-									<Label htmlFor="payout-method">Payout method</Label>
+									<Label htmlFor="payout-method">Payout provider</Label>
 									<Select
-										value={method}
+										value={provider}
 										onValueChange={(val) =>
-											setMethod(val as PayoutDetails["method"])
+											setProvider(val as MentorPayoutProvider)
 										}
 									>
 										<SelectTrigger id="payout-method">
 											<SelectValue />
 										</SelectTrigger>
 										<SelectContent>
-											<SelectItem value="bank_transfer">
+											<SelectItem value="bank">
 												Bangladesh Bank Transfer (BEFTN)
 											</SelectItem>
-											<SelectItem value="bkash">
-												bKash Merchant / Personal
-											</SelectItem>
+											<SelectItem value="bkash">bKash Wallet</SelectItem>
 											<SelectItem value="nagad">Nagad Wallet</SelectItem>
 										</SelectContent>
 									</Select>
 								</div>
 
 								<div className="flex flex-col gap-1.5">
-									<Label htmlFor="payout-inst">Bank or provider name</Label>
-									<Input
-										id="payout-inst"
-										value={institutionName}
-										onChange={(e) => setInstitutionName(e.target.value)}
-									/>
-								</div>
-
-								<div className="flex flex-col gap-1.5">
-									<Label htmlFor="payout-holder">Account holder name</Label>
-									<Input
-										id="payout-holder"
-										value={accountHolderName}
-										onChange={(e) => setAccountHolderName(e.target.value)}
-									/>
-								</div>
-
-								<div className="flex flex-col gap-1.5">
-									<Label htmlFor="payout-mask">Masked account / wallet</Label>
+									<Label htmlFor="payout-mask">
+										Masked account / wallet number
+									</Label>
 									<Input
 										id="payout-mask"
-										value={accountMask}
-										onChange={(e) => setAccountMask(e.target.value)}
-									/>
-								</div>
-
-								<div className="flex flex-col gap-1.5">
-									<Label htmlFor="payout-routing">Branch / routing note</Label>
-									<Input
-										id="payout-routing"
-										value={routingNote}
-										onChange={(e) => setRoutingNote(e.target.value)}
+										value={accountMasked}
+										onChange={(e) => setAccountMasked(e.target.value)}
+										placeholder="e.g. DBBL •••• 4821 or 017••••1234"
 									/>
 								</div>
 
@@ -236,21 +319,17 @@ export default function PayoutDetailSheet({
 									>
 										Cancel
 									</Button>
-									<Button type="submit">Save payout details</Button>
+									<Button
+										type="submit"
+										disabled={updateProfileMutation.isPending}
+									>
+										{updateProfileMutation.isPending
+											? "Saving..."
+											: "Save payout details"}
+									</Button>
 								</div>
 							</form>
 						)}
-
-						<div className="flex items-start gap-2 border bg-surface px-3.5 py-3 text-xs text-muted-foreground">
-							<InfoIcon
-								className="mt-0.5 size-4 shrink-0 text-primary"
-								aria-hidden="true"
-							/>
-							<span>
-								All payout records and BDT amounts are illustrative mock data
-								for local preview only. No live payments are initiated.
-							</span>
-						</div>
 					</div>
 				</ScrollArea>
 			</SheetContent>

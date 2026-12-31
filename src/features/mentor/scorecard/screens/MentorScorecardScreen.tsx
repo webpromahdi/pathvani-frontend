@@ -16,9 +16,19 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import {
+	MENTOR_SCORING_LEVEL_LABEL,
+	MENTOR_SCORING_LEVELS,
+	type MentorScorecardCriterionInput,
+	type MentorScorecardMustHaveFlag,
+	type MentorScorecardValidationResponse,
+	type MentorScoringLevelInt,
+} from "@/api/contracts/mentor";
+import { getErrorMessage } from "@/api/errors";
 import AppLink from "@/components/shared/AppLink";
 import BrandLogo from "@/components/shared/BrandLogo";
 import ModeToggle from "@/components/shared/ModeToggle";
+import { ErrorState, LoadingState } from "@/components/shared/QueryState";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -42,7 +52,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { MENTOR_ROUTES } from "@/config/routes";
-import { useSession } from "@/features/auth/hooks/use-session";
 import { useDebouncedCallback } from "@/hooks/use-debounced-callback";
 import {
 	formatDhakaDateDayMonthYear,
@@ -50,21 +59,21 @@ import {
 } from "@/lib/dhaka-date";
 import { cn } from "@/lib/utils";
 import {
-	canSubmitQualifyingScorecard,
-	formatScorecardDateTime,
-	generateSimulatedAiNote,
-	isScorecardReadyForSubmission,
-	SCORING_LEVEL_LABELS,
+	formatScorecardIsoDhaka,
+	getInitialsFromName,
 } from "../../lib/schedule-utils";
 import DisputeCorrectionSheet from "../../shared/components/DisputeCorrectionSheet";
 import ProfileVerificationSheet from "../../shared/components/ProfileVerificationSheet";
 import ScoringGuideSheet from "../../shared/components/ScoringGuideSheet";
-import { useMentorStore } from "../../store/MentorStoreContext";
 import {
-	type MentorScorecard,
-	SCORING_LEVELS,
-	type ScoringLevel,
-} from "../../types";
+	useGenerateAiScorecardNote,
+	useMentorInterviewDetail,
+	useMentorScorecardInit,
+	useSaveMentorScorecardDraft,
+	useSubmitMentorScorecard,
+	useValidateMentorScorecard,
+} from "../../shared/hooks/use-mentor-queries";
+import { useMentorUi } from "../../shared/MentorUiContext";
 
 interface MentorScorecardScreenProps {
 	interviewId: string;
@@ -73,156 +82,167 @@ interface MentorScorecardScreenProps {
 export default function MentorScorecardScreen({
 	interviewId,
 }: MentorScorecardScreenProps) {
-	const { user } = useSession();
-	const {
-		profile,
-		interviews,
-		scorecards,
-		recoveredDraftIds,
-		scoringGuides,
-		corrections,
-		disputes,
-		saveScorecardDraft,
-		submitScorecard,
-		profileSheetOpen,
-		setProfileSheetOpen,
-	} = useMentorStore();
+	const { profileSheetOpen, setProfileSheetOpen } = useMentorUi();
 
-	const interview = interviews.find((item) => item.id === interviewId) ?? null;
-	const storedScorecard = scorecards[interviewId];
-	const guide = interview ? scoringGuides[interview.trackId] : null;
-	const isSubmitted = storedScorecard?.status === "submitted";
+	const initQuery = useMentorScorecardInit(interviewId);
+	const detailQuery = useMentorInterviewDetail(interviewId);
 
-	const [ratings, setRatings] = useState<Record<string, ScoringLevel | null>>(
-		() => {
-			if (storedScorecard) return storedScorecard.ratings;
-			const empty: Record<string, ScoringLevel | null> = {};
-			for (const c of interview?.criteriaPrompts ?? []) {
-				empty[c.criterionId] = null;
-			}
-			return empty;
-		},
-	);
-	const [strength, setStrength] = useState(storedScorecard?.strength ?? "");
-	const [improvement, setImprovement] = useState(
-		storedScorecard?.improvement ?? "",
-	);
-	const [assessmentNote, setAssessmentNote] = useState(
-		storedScorecard?.assessmentNote ?? "",
-	);
-	const [mustHaveFlags, setMustHaveFlags] = useState<string[]>(
-		storedScorecard?.mustHaveFlags ?? [],
-	);
-	const [recommendedTopics, setRecommendedTopics] = useState<string[]>(
-		storedScorecard?.recommendedTopics ?? [],
-	);
-	const [aiDraftUsed, setAiDraftUsed] = useState(
-		storedScorecard?.aiDraftUsed ?? false,
-	);
-	const [customTopic, setCustomTopic] = useState("");
-	const [isDraftingAi, setIsDraftingAi] = useState(false);
+	const saveDraftMutation = useSaveMentorScorecardDraft();
+	const aiDraftMutation = useGenerateAiScorecardNote();
+	const validateMutation = useValidateMentorScorecard();
+	const submitMutation = useSubmitMentorScorecard();
+
+	const [ratings, setRatings] = useState<
+		Record<string, MentorScoringLevelInt | undefined>
+	>({});
+	const [strength, setStrength] = useState("");
+	const [improvementPoint, setImprovementPoint] = useState("");
+	const [assessmentNote, setAssessmentNote] = useState("");
+	const [mustHaveFlags, setMustHaveFlags] = useState<
+		MentorScorecardMustHaveFlag[]
+	>([]);
+	const [recommendedTopicIds, setRecommendedTopicIds] = useState<string[]>([]);
+	const [aiDraftUsed, setAiDraftUsed] = useState(false);
 	const [lastSavedLabel, setLastSavedLabel] = useState<string | null>(null);
+	const [recoveredDraftAt, setRecoveredDraftAt] = useState<string | null>(null);
 
 	const [guideOpen, setGuideOpen] = useState(false);
 	const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
+	const [validationPreview, setValidationPreview] =
+		useState<MentorScorecardValidationResponse | null>(null);
 	const [correctionOpen, setCorrectionOpen] = useState(false);
 
-	// Hydrate state if recovered draft finishes loading on client mount
-	const syncedTimestampRef = useRef<string | undefined>(
-		storedScorecard?.updatedAtIso,
-	);
-	useEffect(() => {
-		if (!storedScorecard) return;
-		if (storedScorecard.updatedAtIso === syncedTimestampRef.current) return;
-		syncedTimestampRef.current = storedScorecard.updatedAtIso;
-		setRatings(storedScorecard.ratings);
-		setStrength(storedScorecard.strength);
-		setImprovement(storedScorecard.improvement);
-		setAssessmentNote(storedScorecard.assessmentNote);
-		setMustHaveFlags(storedScorecard.mustHaveFlags);
-		setRecommendedTopics(storedScorecard.recommendedTopics);
-		setAiDraftUsed(storedScorecard.aiDraftUsed);
-	}, [storedScorecard]);
+	const hydratedKeyRef = useRef<string | null>(null);
+	const initData = initQuery.data;
+	const detailData = detailQuery.data;
+	const submittedCard = initData?.submittedScorecard ?? null;
+	const isSubmitted = Boolean(submittedCard);
 
+	const criteria = useMemo(
+		() => (initData?.scoringGuide?.criteria ?? []).slice(0, 4),
+		[initData?.scoringGuide?.criteria],
+	);
+
+	// Hydrate form cleanly from submitted scorecard OR recovered backend draft
+	useEffect(() => {
+		if (!initData) return;
+		const hydrateKey = `${initData.interviewId}:${initData.submittedScorecard?.id ?? "draft"}:${initData.draft?.updatedAt ?? "new"}`;
+		if (hydratedKeyRef.current === hydrateKey) return;
+		hydratedKeyRef.current = hydrateKey;
+
+		if (initData.submittedScorecard) {
+			const sc = initData.submittedScorecard;
+			const map: Record<string, MentorScoringLevelInt | undefined> = {};
+			for (const c of sc.criteriaScores) {
+				map[c.criterionKey] = c.level;
+			}
+			setRatings(map);
+			setStrength(sc.strength);
+			setImprovementPoint(sc.improvementPoint);
+			setAssessmentNote(sc.assessmentNote);
+			setMustHaveFlags(sc.mustHaveFlags ?? []);
+			setRecommendedTopicIds(sc.recommendedTopicIds ?? []);
+			setRecoveredDraftAt(null);
+			return;
+		}
+
+		if (initData.draft) {
+			const p = initData.draft.payload;
+			const map: Record<string, MentorScoringLevelInt | undefined> = {};
+			for (const c of p.criteriaScores ?? []) {
+				map[c.criterionKey] = c.level;
+			}
+			setRatings(map);
+			setStrength(p.strength ?? "");
+			setImprovementPoint(p.improvementPoint ?? "");
+			setAssessmentNote(p.assessmentNote || p.aiDraftNote || "");
+			setMustHaveFlags(p.mustHaveFlags ?? []);
+			setRecommendedTopicIds(p.recommendedTopicIds ?? []);
+			setAiDraftUsed(Boolean(p.aiDraftNote));
+			setRecoveredDraftAt(initData.draft.updatedAt);
+		}
+	}, [initData]);
+
+	const buildCriteriaScores = (
+		ratingMap: Record<string, MentorScoringLevelInt | undefined>,
+	): MentorScorecardCriterionInput[] => {
+		const list: MentorScorecardCriterionInput[] = [];
+		for (const c of criteria) {
+			const lvl = ratingMap[c.key];
+			if (!lvl) continue;
+			list.push({
+				criterionKey: c.key,
+				criterionName: c.name,
+				level: lvl,
+				weight: c.weight,
+			});
+		}
+		return list;
+	};
+
+	const saveDraftMutate = saveDraftMutation.mutate;
 	const debouncedAutosave = useDebouncedCallback(
 		(payload: {
-			ratings: Record<string, ScoringLevel | null>;
+			criteriaScores: MentorScorecardCriterionInput[];
 			strength: string;
-			improvement: string;
+			improvementPoint: string;
 			assessmentNote: string;
-			mustHaveFlags: string[];
-			recommendedTopics: string[];
-			aiDraftUsed: boolean;
+			mustHaveFlags: MentorScorecardMustHaveFlag[];
+			recommendedTopicIds: string[];
 		}) => {
-			if (!interview || isSubmitted) return;
-			saveScorecardDraft(interview.id, payload);
-			setLastSavedLabel(formatDhakaTimeShort(new Date().toISOString()));
+			if (isSubmitted) return;
+			saveDraftMutate(
+				{ interviewId, body: payload },
+				{
+					onSuccess: (saved) => {
+						setLastSavedLabel(formatDhakaTimeShort(saved.updatedAt));
+					},
+				},
+			);
 		},
-		450,
+		650,
 	);
 
 	const scheduleAutosave = (
 		overrides?: Partial<{
-			ratings: Record<string, ScoringLevel | null>;
+			ratings: Record<string, MentorScoringLevelInt | undefined>;
 			strength: string;
-			improvement: string;
+			improvementPoint: string;
 			assessmentNote: string;
-			mustHaveFlags: string[];
-			recommendedTopics: string[];
-			aiDraftUsed: boolean;
+			mustHaveFlags: MentorScorecardMustHaveFlag[];
+			recommendedTopicIds: string[];
 		}>,
 	) => {
 		if (isSubmitted) return;
+		const nextRatings = overrides?.ratings ?? ratings;
 		debouncedAutosave.debounced({
-			ratings: overrides?.ratings ?? ratings,
+			criteriaScores: buildCriteriaScores(nextRatings),
 			strength: overrides?.strength ?? strength,
-			improvement: overrides?.improvement ?? improvement,
+			improvementPoint: overrides?.improvementPoint ?? improvementPoint,
 			assessmentNote: overrides?.assessmentNote ?? assessmentNote,
 			mustHaveFlags: overrides?.mustHaveFlags ?? mustHaveFlags,
-			recommendedTopics: overrides?.recommendedTopics ?? recommendedTopics,
-			aiDraftUsed: overrides?.aiDraftUsed ?? aiDraftUsed,
+			recommendedTopicIds:
+				overrides?.recommendedTopicIds ?? recommendedTopicIds,
 		});
 	};
 
-	const submissionGate = useMemo(
-		() => canSubmitQualifyingScorecard(profile),
-		[profile],
-	);
-
-	const currentDraftObj: MentorScorecard | null = interview
-		? {
-				interviewId: interview.id,
-				status: isSubmitted ? "submitted" : "draft",
-				ratings,
-				strength,
-				improvement,
-				assessmentNote,
-				mustHaveFlags,
-				recommendedTopics,
-				aiDraftUsed,
-				updatedAtIso: storedScorecard?.updatedAtIso ?? new Date().toISOString(),
-				submittedAtIso: storedScorecard?.submittedAtIso,
-				countedTowardVerification: true,
-			}
-		: null;
-
-	const readinessCheck = useMemo(() => {
-		if (!interview || !currentDraftObj) {
-			return { ready: false, missing: [] as string[] };
-		}
-		return isScorecardReadyForSubmission(interview, currentDraftObj);
-	}, [currentDraftObj, interview]);
-
-	if (!interview || !guide) {
+	if (initQuery.isPending || detailQuery.isPending) {
 		return (
-			<div className="mx-auto flex min-h-svh max-w-lg flex-col items-center justify-center gap-4 px-6 text-center">
-				<h1 className="text-xl font-bold text-foreground">
-					Scorecard not found
-				</h1>
-				<p className="text-sm text-muted-foreground">
-					This interview is not assigned to your mentor workspace.
-				</p>
-				<Button asChild variant="outline">
+			<LoadingState label="Loading mentor scorecard" className="min-h-svh" />
+		);
+	}
+
+	if (initQuery.isError || !initData) {
+		return (
+			<div className="mx-auto flex min-h-svh max-w-xl flex-col justify-center gap-4 px-6">
+				<ErrorState
+					description={getErrorMessage(initQuery.error)}
+					onRetry={() => {
+						void initQuery.refetch();
+						void detailQuery.refetch();
+					}}
+				/>
+				<Button asChild variant="outline" className="w-fit">
 					<AppLink href={MENTOR_ROUTES.home}>
 						<ArrowLeftIcon className="mr-1.5 size-4" aria-hidden="true" />
 						Back to My Interviews
@@ -232,134 +252,186 @@ export default function MentorScorecardScreen({
 		);
 	}
 
-	const interviewCorrections = corrections.filter(
-		(c) => c.interviewId === interview.id,
+	const candidateName = detailData?.candidate?.fullName ?? "Assigned Candidate";
+	const scheduledStartIso = detailData?.interview.scheduledStartAt ?? null;
+	const topicMap = new Map(
+		initData.recommendedTopics.map((t) => [t.id, t.name]),
 	);
-	const interviewDisputes = disputes.filter(
-		(d) => d.interviewId === interview.id,
-	);
-	const availableTopics = guide.recommendedTopicPool.filter(
-		(t) => !recommendedTopics.includes(t),
+	const availableTopics = initData.recommendedTopics.filter(
+		(t) => !recommendedTopicIds.includes(t.id),
 	);
 
-	const handleRateCriterion = (criterionId: string, level: ScoringLevel) => {
+	const canSubmitByEligibility =
+		initData.mentorEligibility.canSubmitQualifyingScorecard;
+	const isCalibrationBlocked =
+		!isSubmitted && !initData.mentorEligibility.isCalibrationActive;
+
+	const handleRateCriterion = (
+		criterionKey: string,
+		level: MentorScoringLevelInt,
+	) => {
 		if (isSubmitted) return;
-		const nextRatings = { ...ratings, [criterionId]: level };
+		const nextRatings = { ...ratings, [criterionKey]: level };
 		setRatings(nextRatings);
 		scheduleAutosave({ ratings: nextRatings });
 	};
 
-	const handleToggleMustHaveFlag = (skill: string) => {
+	const handleToggleMustHaveFlag = (skill: {
+		skillNodeId: string;
+		skillName: string;
+	}) => {
 		if (isSubmitted) return;
-		const nextFlags = mustHaveFlags.includes(skill)
-			? mustHaveFlags.filter((s) => s !== skill)
-			: [...mustHaveFlags, skill];
+		const exists = mustHaveFlags.some(
+			(f) => f.skillNodeId === skill.skillNodeId,
+		);
+		const nextFlags: MentorScorecardMustHaveFlag[] = exists
+			? mustHaveFlags.filter((f) => f.skillNodeId !== skill.skillNodeId)
+			: [
+					...mustHaveFlags,
+					{
+						skillNodeId: skill.skillNodeId,
+						skillName: skill.skillName,
+						level: 1,
+					},
+				];
 		setMustHaveFlags(nextFlags);
 		scheduleAutosave({ mustHaveFlags: nextFlags });
 	};
 
-	const handleAddTopic = (topic: string) => {
+	const handleAddTopic = (topicId: string) => {
+		if (isSubmitted || recommendedTopicIds.includes(topicId)) return;
+		const nextIds = [...recommendedTopicIds, topicId];
+		setRecommendedTopicIds(nextIds);
+		scheduleAutosave({ recommendedTopicIds: nextIds });
+	};
+
+	const handleRemoveTopic = (topicId: string) => {
 		if (isSubmitted) return;
-		const trimmed = topic.trim();
-		if (!trimmed || recommendedTopics.includes(trimmed)) return;
-		const nextTopics = [...recommendedTopics, trimmed];
-		setRecommendedTopics(nextTopics);
-		setCustomTopic("");
-		scheduleAutosave({ recommendedTopics: nextTopics });
+		const nextIds = recommendedTopicIds.filter((id) => id !== topicId);
+		setRecommendedTopicIds(nextIds);
+		scheduleAutosave({ recommendedTopicIds: nextIds });
 	};
 
-	const handleRemoveTopic = (topic: string) => {
-		if (isSubmitted) return;
-		const nextTopics = recommendedTopics.filter((t) => t !== topic);
-		setRecommendedTopics(nextTopics);
-		scheduleAutosave({ recommendedTopics: nextTopics });
-	};
-
-	const handleDraftWithAi = () => {
-		if (isSubmitted || isDraftingAi) return;
-		setIsDraftingAi(true);
-		window.setTimeout(() => {
-			const synthesized = generateSimulatedAiNote({
-				candidateName: interview.candidateName,
-				criteria: interview.criteriaPrompts.map((p) => ({
-					id: p.criterionId,
-					name: p.criterionName,
-				})),
-				ratings,
-				strength,
-				improvement,
-				recommendedTopics,
-			});
-			setAssessmentNote(synthesized);
-			setAiDraftUsed(true);
-			setIsDraftingAi(false);
-			saveScorecardDraft(interview.id, {
-				ratings,
-				strength,
-				improvement,
-				assessmentNote: synthesized,
-				mustHaveFlags,
-				recommendedTopics,
-				aiDraftUsed: true,
-			});
-			setLastSavedLabel(formatDhakaTimeShort(new Date().toISOString()));
-			toast.success(
-				"Simulated AI draft generated. Review and approve before submitting.",
-			);
-		}, 420);
-	};
-
-	const handleSaveDraftClick = () => {
+	const handleSaveDraftClick = async () => {
 		if (isSubmitted) return;
 		debouncedAutosave.cancel();
-		saveScorecardDraft(interview.id, {
-			ratings,
-			strength,
-			improvement,
-			assessmentNote,
-			mustHaveFlags,
-			recommendedTopics,
-			aiDraftUsed,
-		});
-		setLastSavedLabel(formatDhakaTimeShort(new Date().toISOString()));
-		toast.success("Scorecard draft saved locally for recovery.");
+		try {
+			const saved = await saveDraftMutation.mutateAsync({
+				interviewId,
+				body: {
+					criteriaScores: buildCriteriaScores(ratings),
+					strength,
+					improvementPoint,
+					assessmentNote,
+					mustHaveFlags,
+					recommendedTopicIds,
+				},
+			});
+			setLastSavedLabel(formatDhakaTimeShort(saved.updatedAt));
+			toast.success("Scorecard draft saved.");
+		} catch (error) {
+			toast.error(getErrorMessage(error));
+		}
 	};
 
-	const handleOpenReviewDialog = () => {
-		if (!submissionGate.allowed) {
+	const handleDraftWithAi = async () => {
+		if (isSubmitted) return;
+		const scored = buildCriteriaScores(ratings);
+		if (scored.length < 3) {
 			toast.error(
-				submissionGate.reason ??
-					"Current verification and calibration are required before submission.",
+				"Rate at least 3 assessment criteria before generating an AI draft note.",
 			);
 			return;
 		}
-		if (!readinessCheck.ready) {
-			toast.error(readinessCheck.missing[0] ?? "Complete all required fields.");
-			return;
+		try {
+			const res = await aiDraftMutation.mutateAsync({
+				interviewId,
+				criteriaScores: scored,
+				strength,
+				improvementPoint,
+				mustHaveFlags,
+			});
+			setAssessmentNote(res.draftAssessmentNote);
+			setAiDraftUsed(true);
+			scheduleAutosave({ assessmentNote: res.draftAssessmentNote });
+			toast.success(
+				"AI assessment note draft ready. Review and edit before submitting.",
+			);
+		} catch (error) {
+			toast.error(getErrorMessage(error));
 		}
-		setConfirmSubmitOpen(true);
 	};
 
-	const handleConfirmSubmit = () => {
-		debouncedAutosave.cancel();
-		const res = submitScorecard(interview.id, {
-			ratings,
-			strength,
-			improvement,
-			assessmentNote,
-			mustHaveFlags,
-			recommendedTopics,
-			aiDraftUsed,
-		});
-		setConfirmSubmitOpen(false);
-		if (!res.ok) {
-			toast.error(res.error ?? "Unable to submit scorecard.");
+	const handleReviewAndSubmit = async () => {
+		const scored = buildCriteriaScores(ratings);
+		if (scored.length < 3 || scored.length < Math.min(3, criteria.length)) {
+			toast.error(`Rate all ${criteria.length} assessment criteria first.`);
 			return;
 		}
-		toast.success(
-			"Mentor Scorecard submitted and locked. Candidate mastery and weekly earnings updated.",
-		);
+		if (strength.trim().length < 5) {
+			toast.error("Candidate strength must be at least 5 characters.");
+			return;
+		}
+		if (improvementPoint.trim().length < 5) {
+			toast.error("Improvement point must be at least 5 characters.");
+			return;
+		}
+		if (assessmentNote.trim().length < 5) {
+			toast.error("Assessment note must be at least 5 characters.");
+			return;
+		}
+
+		try {
+			const validation = await validateMutation.mutateAsync({
+				interviewId,
+				body: {
+					criteriaScores: scored,
+					strength: strength.trim(),
+					improvementPoint: improvementPoint.trim(),
+					assessmentNote: assessmentNote.trim(),
+					mustHaveFlags,
+					recommendedTopicIds,
+				},
+			});
+			setValidationPreview(validation);
+			setConfirmSubmitOpen(true);
+		} catch (error) {
+			toast.error(getErrorMessage(error));
+		}
 	};
+
+	const handleConfirmSubmit = async () => {
+		debouncedAutosave.cancel();
+		const scored = buildCriteriaScores(ratings);
+		try {
+			await submitMutation.mutateAsync({
+				interviewId,
+				body: {
+					criteriaScores: scored,
+					strength: strength.trim(),
+					improvementPoint: improvementPoint.trim(),
+					assessmentNote: assessmentNote.trim(),
+					mustHaveFlags,
+					recommendedTopicIds,
+				},
+			});
+			setConfirmSubmitOpen(false);
+			toast.success(
+				"Mentor Scorecard submitted and locked. Candidate Readiness Score updated.",
+			);
+			await initQuery.refetch();
+		} catch (error) {
+			toast.error(getErrorMessage(error));
+		}
+	};
+
+	const displayedCriteria = isSubmitted
+		? (submittedCard?.criteriaScores ?? []).map((c) => ({
+				key: c.criterionKey,
+				name: c.criterionName,
+				weight: c.weight,
+			}))
+		: criteria;
 
 	return (
 		<div className="flex min-h-svh flex-col bg-background">
@@ -403,18 +475,17 @@ export default function MentorScorecardScreen({
 					<div className="flex flex-wrap items-center justify-between gap-4">
 						<div className="flex items-center gap-3.5">
 							<span className="flex size-11 shrink-0 items-center justify-center bg-secondary font-mono text-sm font-bold text-primary">
-								{interview.candidateInitials}
+								{getInitialsFromName(candidateName)}
 							</span>
 							<div>
 								<p className="text-base font-bold text-foreground">
-									{interview.candidateName}
+									{candidateName}
 								</p>
 								<p className="text-sm text-muted-foreground">
-									{interview.trackName} ·{" "}
-									{formatScorecardDateTime(
-										interview.date,
-										interview.startMinute,
-									)}
+									{initData.careerTrack.name}
+									{scheduledStartIso
+										? ` · ${formatScorecardIsoDhaka(scheduledStartIso)}`
+										: ""}
 								</p>
 							</div>
 						</div>
@@ -431,7 +502,7 @@ export default function MentorScorecardScreen({
 							>
 								{isSubmitted ? "Submitted" : "Draft"}
 							</Badge>
-							{isSubmitted ? (
+							{submittedCard ? (
 								<Button
 									type="button"
 									variant="outline"
@@ -440,10 +511,7 @@ export default function MentorScorecardScreen({
 									className="gap-1.5 text-xs"
 								>
 									<FileEditIcon className="size-3.5" aria-hidden="true" />
-									{interviewCorrections.length > 0 ||
-									interviewDisputes.length > 0
-										? "Disputes & corrections"
-										: "Request correction"}
+									Request correction
 								</Button>
 							) : null}
 						</div>
@@ -451,7 +519,7 @@ export default function MentorScorecardScreen({
 				</div>
 
 				{/* Calibration / Verification Gate Notice */}
-				{!isSubmitted && !submissionGate.allowed ? (
+				{isCalibrationBlocked ? (
 					<div
 						role="alert"
 						className="flex flex-wrap items-center justify-between gap-3 border border-destructive/35 bg-destructive/10 px-4 py-3.5 text-sm text-destructive"
@@ -466,7 +534,8 @@ export default function MentorScorecardScreen({
 									Current verification &amp; calibration required to submit
 								</p>
 								<p className="mt-0.5 text-xs text-destructive/90">
-									{submissionGate.reason} You can still save your draft now.
+									Only mentors with active verification and calibration can
+									submit qualifying Scorecards. You can save your draft now.
 								</p>
 							</div>
 						</div>
@@ -482,8 +551,8 @@ export default function MentorScorecardScreen({
 					</div>
 				) : null}
 
-				{/* Draft Recovered Notice */}
-				{!isSubmitted && recoveredDraftIds[interview.id] ? (
+				{/* Server Draft Recovered Notice */}
+				{!isSubmitted && recoveredDraftAt ? (
 					<div
 						role="status"
 						className="flex items-center gap-2 border border-primary/20 bg-surface px-4 py-2.5 text-xs text-foreground"
@@ -493,14 +562,15 @@ export default function MentorScorecardScreen({
 							aria-hidden="true"
 						/>
 						<span>
-							Saved draft recovered automatically. Continue editing and submit
-							when ready.
+							Saved draft recovered from{" "}
+							{formatDhakaDateDayMonthYear(recoveredDraftAt)} ·{" "}
+							{formatDhakaTimeShort(recoveredDraftAt)}.
 						</span>
 					</div>
 				) : null}
 
 				{/* Read-Only Submitted Banner */}
-				{isSubmitted ? (
+				{submittedCard ? (
 					<div
 						role="status"
 						className="flex flex-wrap items-center justify-between gap-3 border border-success/30 bg-success/10 px-4 py-3 text-xs text-success"
@@ -509,10 +579,10 @@ export default function MentorScorecardScreen({
 							<LockIcon className="size-4 shrink-0" aria-hidden="true" />
 							<span>
 								Submitted{" "}
-								{storedScorecard?.submittedAtIso
-									? `${formatDhakaDateDayMonthYear(storedScorecard.submittedAtIso)} · ${formatDhakaTimeShort(storedScorecard.submittedAtIso)}`
-									: ""}{" "}
-								— Counted toward professional verification. Read-only.
+								{formatDhakaDateDayMonthYear(submittedCard.submittedAt)} ·{" "}
+								{formatDhakaTimeShort(submittedCard.submittedAt)} — Normalized{" "}
+								{Number(submittedCard.overallNormalized).toFixed(1)}/100 ·
+								Read-only.
 							</span>
 						</div>
 						<button
@@ -520,12 +590,12 @@ export default function MentorScorecardScreen({
 							onClick={() => setCorrectionOpen(true)}
 							className="cursor-pointer font-semibold underline-offset-4 hover:underline"
 						>
-							Request correction →
+							Disputes &amp; corrections →
 						</button>
 					</div>
 				) : null}
 
-				{/* Section 1: Assessment Criteria Matrix (3–4 criteria × 4 levels) */}
+				{/* Section 1: Assessment Criteria Matrix */}
 				<section
 					aria-labelledby="criteria-heading"
 					className="flex flex-col gap-3"
@@ -547,101 +617,109 @@ export default function MentorScorecardScreen({
 						</button>
 					</div>
 
-					<div className="overflow-x-auto border bg-card">
-						<table className="w-full min-w-[600px] border-collapse text-left text-sm">
-							<thead>
-								<tr className="border-b bg-surface">
-									<th
-										scope="col"
-										className="w-[34%] border-r px-4 py-3 text-xs font-semibold text-foreground"
-									>
-										Criterion
-									</th>
-									{SCORING_LEVELS.map((lvl, idx) => (
+					{displayedCriteria.length === 0 ? (
+						<div className="border bg-surface p-5 text-xs text-muted-foreground">
+							No scoring criteria are configured on the active Role Knowledge
+							Pack for this Career Track.
+						</div>
+					) : (
+						<div className="overflow-x-auto border bg-card">
+							<table className="w-full min-w-[600px] border-collapse text-left text-sm">
+								<thead>
+									<tr className="border-b bg-surface">
 										<th
-											key={lvl.value}
 											scope="col"
-											className={cn(
-												"w-[16.5%] px-3 py-3 text-center text-xs font-semibold text-foreground",
-												idx < SCORING_LEVELS.length - 1 && "border-r",
-											)}
+											className="w-[34%] border-r px-4 py-3 text-xs font-semibold text-foreground"
 										>
-											{lvl.label}
+											Criterion
 										</th>
-									))}
-								</tr>
-							</thead>
-							<tbody className="divide-y">
-								{interview.criteriaPrompts.map((criterion) => {
-									const selected = ratings[criterion.criterionId] ?? null;
-									return (
-										<tr key={criterion.criterionId}>
+										{MENTOR_SCORING_LEVELS.map((lvl, idx) => (
 											<th
-												scope="row"
-												className="border-r px-4 py-3.5 text-sm font-medium text-foreground"
+												key={lvl.level}
+												scope="col"
+												className={cn(
+													"w-[16.5%] px-3 py-3 text-center text-xs font-semibold text-foreground",
+													idx < MENTOR_SCORING_LEVELS.length - 1 && "border-r",
+												)}
 											>
-												{criterion.criterionName}
+												{lvl.label}
 											</th>
-											{SCORING_LEVELS.map((lvl, idx) => {
-												const isChecked = selected === lvl.value;
-												const inputId = `rate-${criterion.criterionId}-${lvl.value}`;
-												return (
-													<td
-														key={lvl.value}
-														className={cn(
-															"px-3 py-3.5 text-center",
-															idx < SCORING_LEVELS.length - 1 && "border-r",
-														)}
-													>
-														<label
-															htmlFor={inputId}
+										))}
+									</tr>
+								</thead>
+								<tbody className="divide-y">
+									{displayedCriteria.map((criterion) => {
+										const selected = ratings[criterion.key];
+										return (
+											<tr key={criterion.key}>
+												<th
+													scope="row"
+													className="border-r px-4 py-3.5 text-sm font-medium text-foreground"
+												>
+													{criterion.name}
+												</th>
+												{MENTOR_SCORING_LEVELS.map((lvl, idx) => {
+													const isChecked = selected === lvl.level;
+													const inputId = `rate-${criterion.key}-${lvl.level}`;
+													return (
+														<td
+															key={lvl.level}
 															className={cn(
-																"inline-flex size-8 items-center justify-center",
-																isSubmitted
-																	? "cursor-default"
-																	: "cursor-pointer",
+																"px-3 py-3.5 text-center",
+																idx < MENTOR_SCORING_LEVELS.length - 1 &&
+																	"border-r",
 															)}
 														>
-															<input
-																id={inputId}
-																type="radio"
-																name={`criterion-${criterion.criterionId}`}
-																value={lvl.value}
-																checked={isChecked}
-																disabled={isSubmitted}
-																onChange={() =>
-																	handleRateCriterion(
-																		criterion.criterionId,
-																		lvl.value,
-																	)
-																}
-																aria-label={`${criterion.criterionName}: ${lvl.label}`}
-																className="peer sr-only"
-															/>
-															<span
-																aria-hidden="true"
+															<label
+																htmlFor={inputId}
 																className={cn(
-																	"flex size-5 items-center justify-center rounded-full border-2 transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2",
-																	isChecked
-																		? "border-primary"
-																		: "border-input hover:border-primary/60",
-																	isSubmitted && "opacity-80",
+																	"inline-flex size-8 items-center justify-center",
+																	isSubmitted
+																		? "cursor-default"
+																		: "cursor-pointer",
 																)}
 															>
-																{isChecked ? (
-																	<span className="size-2.5 rounded-full bg-primary" />
-																) : null}
-															</span>
-														</label>
-													</td>
-												);
-											})}
-										</tr>
-									);
-								})}
-							</tbody>
-						</table>
-					</div>
+																<input
+																	id={inputId}
+																	type="radio"
+																	name={`criterion-${criterion.key}`}
+																	value={lvl.level}
+																	checked={isChecked}
+																	disabled={isSubmitted}
+																	onChange={() =>
+																		handleRateCriterion(
+																			criterion.key,
+																			lvl.level,
+																		)
+																	}
+																	aria-label={`${criterion.name}: ${lvl.label}`}
+																	className="peer sr-only"
+																/>
+																<span
+																	aria-hidden="true"
+																	className={cn(
+																		"flex size-5 items-center justify-center rounded-full border-2 transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2",
+																		isChecked
+																			? "border-primary"
+																			: "border-input hover:border-primary/60",
+																		isSubmitted && "opacity-80",
+																	)}
+																>
+																	{isChecked ? (
+																		<span className="size-2.5 rounded-full bg-primary" />
+																	) : null}
+																</span>
+															</label>
+														</td>
+													);
+												})}
+											</tr>
+										);
+									})}
+								</tbody>
+							</table>
+						</div>
+					)}
 				</section>
 
 				{/* Section 2: Professional Feedback */}
@@ -656,7 +734,6 @@ export default function MentorScorecardScreen({
 						Professional feedback
 					</h2>
 
-					{/* Candidate strength + Improvement point */}
 					<div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
 						<div className="flex flex-col gap-1.5">
 							<Label
@@ -687,11 +764,11 @@ export default function MentorScorecardScreen({
 							</Label>
 							<Input
 								id="sc-improvement"
-								value={improvement}
+								value={improvementPoint}
 								disabled={isSubmitted}
 								onChange={(e) => {
-									setImprovement(e.target.value);
-									scheduleAutosave({ improvement: e.target.value });
+									setImprovementPoint(e.target.value);
+									scheduleAutosave({ improvementPoint: e.target.value });
 								}}
 								placeholder="One specific next practice focus for the candidate"
 								className="h-10 bg-card"
@@ -699,7 +776,7 @@ export default function MentorScorecardScreen({
 						</div>
 					</div>
 
-					{/* Assessment note + Simulated Draft with AI */}
+					{/* Assessment note + Live AI Draft */}
 					<div className="flex flex-col gap-1.5">
 						<div className="flex flex-wrap items-center gap-3">
 							<Label
@@ -711,11 +788,11 @@ export default function MentorScorecardScreen({
 							{!isSubmitted ? (
 								<button
 									type="button"
-									disabled={isDraftingAi}
-									onClick={handleDraftWithAi}
+									disabled={aiDraftMutation.isPending}
+									onClick={() => void handleDraftWithAi()}
 									className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-primary underline-offset-4 hover:underline disabled:cursor-wait disabled:opacity-60"
 								>
-									{isDraftingAi ? (
+									{aiDraftMutation.isPending ? (
 										<Loader2Icon
 											className="size-3.5 animate-spin"
 											aria-hidden="true"
@@ -723,7 +800,9 @@ export default function MentorScorecardScreen({
 									) : (
 										<SparklesIcon className="size-3.5" aria-hidden="true" />
 									)}
-									{isDraftingAi ? "Drafting note..." : "Draft with AI"}
+									{aiDraftMutation.isPending
+										? "Drafting note..."
+										: "Draft with AI"}
 								</button>
 							) : null}
 							{aiDraftUsed ? (
@@ -780,31 +859,36 @@ export default function MentorScorecardScreen({
 									align="start"
 									className="w-[var(--radix-dropdown-menu-trigger-width)] p-2"
 								>
-									<p className="px-2 pb-2 text-xs text-muted-foreground">
-										Flag critical must-have gaps observed during the session:
-									</p>
-									<div className="flex flex-col gap-1">
-										{guide.mustHaveSkills.map((skill) => {
-											const checked = mustHaveFlags.includes(skill);
-											return (
-												<DropdownMenuItem
-													key={skill}
-													onSelect={(e) => {
-														e.preventDefault();
-														handleToggleMustHaveFlag(skill);
-													}}
-													className="flex cursor-pointer items-center gap-2.5 px-2 py-2 text-xs"
-												>
-													<Checkbox
-														checked={checked}
-														aria-hidden="true"
-														tabIndex={-1}
-													/>
-													<span>{skill}</span>
-												</DropdownMenuItem>
-											);
-										})}
-									</div>
+									{initData.mustHaveSkills.length === 0 ? (
+										<p className="px-2 py-2 text-xs text-muted-foreground">
+											No must-have skills configured on this track.
+										</p>
+									) : (
+										<div className="flex flex-col gap-1">
+											{initData.mustHaveSkills.map((skill) => {
+												const checked = mustHaveFlags.some(
+													(f) => f.skillNodeId === skill.skillNodeId,
+												);
+												return (
+													<DropdownMenuItem
+														key={skill.skillNodeId}
+														onSelect={(e) => {
+															e.preventDefault();
+															handleToggleMustHaveFlag(skill);
+														}}
+														className="flex cursor-pointer items-center gap-2.5 px-2 py-2 text-xs"
+													>
+														<Checkbox
+															checked={checked}
+															aria-hidden="true"
+															tabIndex={-1}
+														/>
+														<span>{skill.skillName}</span>
+													</DropdownMenuItem>
+												);
+											})}
+										</div>
+									)}
 								</DropdownMenuContent>
 							</DropdownMenu>
 
@@ -812,14 +896,14 @@ export default function MentorScorecardScreen({
 								<div className="mt-1 flex flex-wrap gap-1.5">
 									{mustHaveFlags.map((flag) => (
 										<span
-											key={flag}
+											key={flag.skillNodeId}
 											className="inline-flex items-center gap-1.5 bg-warning/15 px-2.5 py-1 text-xs font-medium text-warning"
 										>
-											{flag}
+											{flag.skillName}
 											{!isSubmitted ? (
 												<button
 													type="button"
-													aria-label={`Remove flag ${flag}`}
+													aria-label={`Remove flag ${flag.skillName}`}
 													onClick={() => handleToggleMustHaveFlag(flag)}
 													className="cursor-pointer hover:text-foreground"
 												>
@@ -838,32 +922,35 @@ export default function MentorScorecardScreen({
 								Recommended topics
 							</Label>
 							<div className="flex min-h-10 flex-wrap items-center gap-1.5 border border-input bg-card px-2.5 py-1.5">
-								{recommendedTopics.length === 0 && isSubmitted ? (
+								{recommendedTopicIds.length === 0 && isSubmitted ? (
 									<span className="text-sm text-muted-foreground">
 										None selected
 									</span>
 								) : null}
 
-								{recommendedTopics.map((topic) => (
-									<span
-										key={topic}
-										className="inline-flex items-center gap-1.5 bg-secondary px-2.5 py-1 text-xs font-medium text-primary"
-									>
-										{topic}
-										{!isSubmitted ? (
-											<button
-												type="button"
-												aria-label={`Remove topic ${topic}`}
-												onClick={() => handleRemoveTopic(topic)}
-												className="cursor-pointer text-primary/75 hover:text-primary"
-											>
-												<XIcon className="size-3" aria-hidden="true" />
-											</button>
-										) : null}
-									</span>
-								))}
+								{recommendedTopicIds.map((topicId) => {
+									const label = topicMap.get(topicId) ?? topicId.slice(0, 8);
+									return (
+										<span
+											key={topicId}
+											className="inline-flex items-center gap-1.5 bg-secondary px-2.5 py-1 text-xs font-medium text-primary"
+										>
+											{label}
+											{!isSubmitted ? (
+												<button
+													type="button"
+													aria-label={`Remove topic ${label}`}
+													onClick={() => handleRemoveTopic(topicId)}
+													className="cursor-pointer text-primary/75 hover:text-primary"
+												>
+													<XIcon className="size-3" aria-hidden="true" />
+												</button>
+											) : null}
+										</span>
+									);
+								})}
 
-								{!isSubmitted ? (
+								{!isSubmitted && availableTopics.length > 0 ? (
 									<DropdownMenu modal={false}>
 										<DropdownMenuTrigger asChild>
 											<button
@@ -874,43 +961,19 @@ export default function MentorScorecardScreen({
 												Add topic
 											</button>
 										</DropdownMenuTrigger>
-										<DropdownMenuContent align="start" className="w-64 p-2">
-											{availableTopics.length > 0 ? (
-												<div className="flex flex-col gap-0.5">
-													{availableTopics.map((topic) => (
-														<DropdownMenuItem
-															key={topic}
-															onSelect={() => handleAddTopic(topic)}
-															className="cursor-pointer text-xs"
-														>
-															{topic}
-														</DropdownMenuItem>
-													))}
-												</div>
-											) : null}
-											<div className="mt-2 flex items-center gap-1.5 border-t pt-2">
-												<Input
-													value={customTopic}
-													onChange={(e) => setCustomTopic(e.target.value)}
-													onKeyDown={(e) => {
-														if (e.key === "Enter") {
-															e.preventDefault();
-															handleAddTopic(customTopic);
-														}
-													}}
-													placeholder="Custom topic..."
-													className="h-8 text-xs"
-												/>
-												<Button
-													type="button"
-													size="sm"
-													variant="outline"
-													className="h-8 px-2.5 text-xs"
-													onClick={() => handleAddTopic(customTopic)}
+										<DropdownMenuContent
+											align="start"
+											className="max-h-60 w-64 overflow-y-auto p-1.5"
+										>
+											{availableTopics.map((topic) => (
+												<DropdownMenuItem
+													key={topic.id}
+													onSelect={() => handleAddTopic(topic.id)}
+													className="cursor-pointer text-xs"
 												>
-													Add
-												</Button>
-											</div>
+													{topic.name}
+												</DropdownMenuItem>
+											))}
 										</DropdownMenuContent>
 									</DropdownMenu>
 								) : null}
@@ -934,7 +997,7 @@ export default function MentorScorecardScreen({
 					</div>
 
 					<div className="flex flex-wrap items-center gap-3">
-						{isSubmitted ? (
+						{submittedCard ? (
 							<>
 								<Button
 									type="button"
@@ -956,17 +1019,28 @@ export default function MentorScorecardScreen({
 								<Button
 									type="button"
 									variant="outline"
-									onClick={handleSaveDraftClick}
+									disabled={saveDraftMutation.isPending}
+									onClick={() => void handleSaveDraftClick()}
 									className="h-10 border-primary/35 px-5 font-semibold text-primary hover:bg-secondary hover:text-primary"
 								>
-									Save draft
+									{saveDraftMutation.isPending ? "Saving..." : "Save draft"}
 								</Button>
 								<Button
 									type="button"
-									disabled={!submissionGate.allowed}
-									onClick={handleOpenReviewDialog}
+									disabled={
+										!canSubmitByEligibility ||
+										validateMutation.isPending ||
+										submitMutation.isPending
+									}
+									onClick={() => void handleReviewAndSubmit()}
 									className="h-10 gap-2 px-5 font-semibold"
 								>
+									{validateMutation.isPending ? (
+										<Loader2Icon
+											className="size-4 animate-spin"
+											aria-hidden="true"
+										/>
+									) : null}
 									Review &amp; submit
 									<ArrowRightIcon className="size-4" aria-hidden="true" />
 								</Button>
@@ -976,7 +1050,7 @@ export default function MentorScorecardScreen({
 				</div>
 			</footer>
 
-			{/* Confirm Final Submission Dialog */}
+			{/* Confirm Final Submission Dialog (Backed by Dry-Run Validation) */}
 			<AlertDialog open={confirmSubmitOpen} onOpenChange={setConfirmSubmitOpen}>
 				<AlertDialogContent className="sm:max-w-lg">
 					<AlertDialogHeader>
@@ -984,66 +1058,90 @@ export default function MentorScorecardScreen({
 						<AlertDialogDescription>
 							Once submitted, this Scorecard for{" "}
 							<strong className="font-medium text-foreground">
-								{interview.candidateName}
+								{candidateName}
 							</strong>{" "}
-							becomes read-only and counts toward their professional
-							verification. Changes afterward require a Scorecard Correction
-							request.
+							becomes read-only and updates their Mastery and Readiness Score.
 						</AlertDialogDescription>
 					</AlertDialogHeader>
 
 					<div className="flex flex-col gap-3 border bg-surface p-4 text-xs">
+						{validationPreview && !validationPreview.valid ? (
+							<div className="border border-destructive/30 bg-destructive/10 p-3 text-destructive">
+								<p className="font-semibold">Submission blocked:</p>
+								<ul className="mt-1 list-disc pl-4">
+									{validationPreview.blockingIssues.map((issue) => (
+										<li key={issue}>{issue}</li>
+									))}
+								</ul>
+							</div>
+						) : null}
+
 						<div className="grid grid-cols-1 gap-1.5">
-							{interview.criteriaPrompts.map((c) => {
-								const lvl = ratings[c.criterionId];
+							{displayedCriteria.map((c) => {
+								const lvl = ratings[c.key];
 								return (
 									<div
-										key={c.criterionId}
+										key={c.key}
 										className="flex items-center justify-between gap-2"
 									>
-										<span className="text-muted-foreground">
-											{c.criterionName}
-										</span>
+										<span className="text-muted-foreground">{c.name}</span>
 										<span className="font-semibold text-primary">
-											{lvl ? SCORING_LEVEL_LABELS[lvl] : "Unrated"}
+											{lvl ? MENTOR_SCORING_LEVEL_LABEL[lvl] : "Unrated"}
 										</span>
 									</div>
 								);
 							})}
 						</div>
-						<div className="border-t pt-2.5 text-muted-foreground">
-							<p>
-								<strong className="font-medium text-foreground">
-									Strength:
-								</strong>{" "}
-								{strength}
-							</p>
-							<p className="mt-1">
-								<strong className="font-medium text-foreground">
-									Improvement:
-								</strong>{" "}
-								{improvement}
-							</p>
-						</div>
+
+						{validationPreview ? (
+							<div className="flex items-center justify-between border-t pt-2.5 font-medium text-foreground">
+								<span>Server normalized preview</span>
+								<span className="font-mono text-primary">
+									{validationPreview.preview.overallNormalized.toFixed(1)}/100 (
+									{validationPreview.preview.assessmentLevel.replaceAll(
+										"_",
+										" ",
+									)}
+									)
+								</span>
+							</div>
+						) : null}
 					</div>
 
 					<AlertDialogFooter>
 						<AlertDialogCancel>Continue editing</AlertDialogCancel>
-						<AlertDialogAction onClick={handleConfirmSubmit}>
-							Confirm &amp; submit
+						<AlertDialogAction
+							disabled={
+								submitMutation.isPending ||
+								(validationPreview ? !validationPreview.valid : false)
+							}
+							onClick={() => void handleConfirmSubmit()}
+						>
+							{submitMutation.isPending ? "Submitting..." : "Confirm & submit"}
 						</AlertDialogAction>
 					</AlertDialogFooter>
 				</AlertDialogContent>
 			</AlertDialog>
 
 			<ScoringGuideSheet
-				trackId={interview.trackId}
+				interviewId={interviewId}
 				open={guideOpen}
 				onOpenChange={setGuideOpen}
+				preloaded={{
+					trackName: initData.careerTrack.name,
+					packVersion: initData.pack.version,
+					scoringGuide: initData.scoringGuide,
+					mustHaveSkills: initData.mustHaveSkills.map((s) => ({
+						id: s.skillNodeId,
+						name: s.skillName,
+					})),
+				}}
 			/>
 
 			<DisputeCorrectionSheet
-				interview={interview}
+				scorecardId={submittedCard?.id ?? null}
+				candidateName={candidateName}
+				trackName={initData.careerTrack.name}
 				open={correctionOpen}
 				onOpenChange={setCorrectionOpen}
 				initialMode="request_correction"
@@ -1052,7 +1150,6 @@ export default function MentorScorecardScreen({
 			<ProfileVerificationSheet
 				open={profileSheetOpen}
 				onOpenChange={setProfileSheetOpen}
-				accountName={user?.fullName}
 			/>
 		</div>
 	);

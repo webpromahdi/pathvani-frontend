@@ -2,7 +2,7 @@
 
 import { UserIcon } from "lucide-react";
 import { usePathname } from "next/navigation";
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useEffect, useMemo, useRef } from "react";
 import AppShell from "@/components/shells/AppShell";
 import type { NotificationItem } from "@/components/shells/components/NotificationMenu";
 import {
@@ -13,101 +13,70 @@ import {
 import { MENTOR_ROUTES } from "@/config/routes";
 import { useLogout } from "@/features/auth/hooks/use-logout";
 import { useSession } from "@/features/auth/hooks/use-session";
+import { formatIsoTimestampInDhaka } from "@/lib/dhaka-date";
 import { cn } from "@/lib/utils";
 import {
-	formatRelativeInterviewDateTime,
-	selectNextAndUpcomingInterviews,
-} from "../../lib/schedule-utils";
-import { useMentorStore } from "../../store/MentorStoreContext";
+	useMentorActionRequired,
+	useMentorNotifications,
+	useMentorProfile,
+	useSyncMentorNotifications,
+} from "../hooks/use-mentor-queries";
+import { useMentorUi } from "../MentorUiContext";
 import { buildMentorNavigation } from "../navigation";
 import { getMentorRouteHandle } from "../route-meta";
 import ProfileVerificationSheet from "./ProfileVerificationSheet";
 
-/** Mentor workspace shell built on the shared AppShell with Profile & Verification sheet. */
+/** Live backend-integrated Mentor workspace shell built on the shared AppShell. */
 export default function MentorShell({ children }: { children: ReactNode }) {
 	const pathname = usePathname();
 	const { user } = useSession();
 	const logout = useLogout();
-	const {
-		profile,
-		interviews,
-		disputes,
-		todayDhaka,
-		profileSheetOpen,
-		setProfileSheetOpen,
-	} = useMentorStore();
+	const { profileSheetOpen, setProfileSheetOpen } = useMentorUi();
+
+	const profileQuery = useMentorProfile();
+	const notificationsQuery = useMentorNotifications({ limit: 20 });
+	const actionRequiredQuery = useMentorActionRequired();
+	const syncNotificationsMutation = useSyncMentorNotifications();
+
+	const syncedRef = useRef(false);
+	useEffect(() => {
+		if (!user || syncedRef.current) return;
+		syncedRef.current = true;
+		syncNotificationsMutation.mutate();
+	}, [syncNotificationsMutation, user]);
 
 	const navGroups = useMemo(() => buildMentorNavigation(), []);
 
-	const pendingScorecardsCount = useMemo(
-		() => interviews.filter((i) => i.status === "awaiting_scorecard").length,
-		[interviews],
-	);
-
-	const { nextInterview } = useMemo(
-		() => selectNextAndUpcomingInterviews(interviews),
-		[interviews],
-	);
-
 	const notifications = useMemo<NotificationItem[]>(() => {
-		const list: NotificationItem[] = [];
-		if (nextInterview) {
-			list.push({
-				id: `notif-next-${nextInterview.id}`,
-				title: `Upcoming: ${nextInterview.candidateName}`,
-				description: `${nextInterview.trackName} · ${formatRelativeInterviewDateTime(nextInterview.date, nextInterview.startMinute, todayDhaka)}`,
-				timestamp:
-					nextInterview.startsInMinutes !== undefined
-						? `Starts in ${nextInterview.startsInMinutes} min`
-						: "Scheduled",
-				read: false,
-			});
+		const persisted = notificationsQuery.data?.items ?? [];
+		if (persisted.length > 0) {
+			return persisted.map((item) => ({
+				id: item.id,
+				title: item.title,
+				description: item.message,
+				timestamp: formatIsoTimestampInDhaka(item.createdAt),
+				read: item.isRead,
+			}));
 		}
-		if (pendingScorecardsCount > 0) {
-			list.push({
-				id: "notif-pending-scorecards",
-				title: `${pendingScorecardsCount} ${pendingScorecardsCount === 1 ? "scorecard" : "scorecards"} awaiting submission`,
-				description:
-					"Submit pending Scorecards so candidate mastery and weekly earnings stay up to date.",
-				timestamp: "Action required",
-				read: false,
-			});
-		}
-		if (profile.calibrationStatus === "recalibration_required") {
-			list.push({
-				id: "notif-calibration-due",
-				title: "Calibration required",
-				description:
-					"Complete an assigned sample assessment in Profile & Verification to restore Scorecard submission.",
-				timestamp: "Urgent",
-				read: false,
-			});
-		}
-		const activeDispute = disputes.find((d) => d.status !== "resolved");
-		if (activeDispute) {
-			list.push({
-				id: `notif-dispute-${activeDispute.id}`,
-				title: `Dispute under review · ${activeDispute.candidateName}`,
-				description: activeDispute.reason,
-				timestamp: activeDispute.interviewDateLabel,
-				read: true,
-			});
-		}
-		return list;
-	}, [
-		disputes,
-		nextInterview,
-		pendingScorecardsCount,
-		profile.calibrationStatus,
-		todayDhaka,
-	]);
+		const actionItems = actionRequiredQuery.data?.items ?? [];
+		return actionItems.map((item, idx) => ({
+			id: `action-${item.type}-${item.targetId ?? idx}`,
+			title: item.title,
+			description: item.message,
+			timestamp:
+				item.severity === "critical" ? "Action required" : "Attention needed",
+			read: false,
+		}));
+	}, [actionRequiredQuery.data?.items, notificationsQuery.data?.items]);
 
 	if (!user) return null;
 
 	const handle = getMentorRouteHandle(pathname);
-	const needsAttention =
-		profile.calibrationStatus === "recalibration_required" ||
-		profile.calibrationStatus === "expiring_soon";
+	const calibration = profileQuery.data?.calibration;
+	const needsAttention = Boolean(
+		calibration?.recalibrationRequired ||
+			(calibration && !calibration.isCalibrationActive),
+	);
 
 	return (
 		<>
@@ -199,7 +168,6 @@ export default function MentorShell({ children }: { children: ReactNode }) {
 			<ProfileVerificationSheet
 				open={profileSheetOpen}
 				onOpenChange={setProfileSheetOpen}
-				accountName={user.fullName}
 			/>
 		</>
 	);

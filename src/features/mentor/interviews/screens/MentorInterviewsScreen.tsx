@@ -5,13 +5,17 @@ import {
 	ArrowRightIcon,
 	BookOpenIcon,
 	CalendarIcon,
+	ChevronLeftIcon,
+	ChevronRightIcon,
 	ClipboardListIcon,
 	ClockIcon,
 	MessageSquareWarningIcon,
 	VideoIcon,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { getErrorMessage } from "@/api/errors";
 import AppLink from "@/components/shared/AppLink";
+import { ErrorState, LoadingState } from "@/components/shared/QueryState";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -23,145 +27,203 @@ import {
 	TableRow,
 } from "@/components/ui/table";
 import { MENTOR_ROUTES } from "@/config/routes";
+import { toDhakaDateString } from "@/lib/dhaka-date";
 import { cn } from "@/lib/utils";
 import {
-	compareInterviewsChronologically,
+	excludeNextInterviewFromUpcoming,
+	formatCountdownToInterview,
 	formatDhakaShortDayHeading,
-	formatRelativeInterviewDateTime,
-	formatScorecardDateTime,
-	formatSlotTimeRange,
-	selectNextAndUpcomingInterviews,
+	formatIsoSlotRangeDhaka,
+	formatRelativeIsoDhaka,
+	formatScorecardIsoDhaka,
+	getInitialsFromName,
 } from "../../lib/schedule-utils";
 import CandidatePreparationSheet from "../../shared/components/CandidatePreparationSheet";
 import DisputeCorrectionSheet from "../../shared/components/DisputeCorrectionSheet";
 import ScoringGuideSheet from "../../shared/components/ScoringGuideSheet";
-import { useMentorStore } from "../../store/MentorStoreContext";
-import type { MentorInterview, MentorTrackId } from "../../types";
+import {
+	useMentorActionRequired,
+	useMentorDashboardSummary,
+	useMentorDisputesList,
+	useMentorInterviewsList,
+	useMentorNextInterview,
+} from "../../shared/hooks/use-mentor-queries";
+import { useMentorUi } from "../../shared/MentorUiContext";
 
 type InterviewsTab = "upcoming" | "pending" | "history";
+const HISTORY_PAGE_SIZE = 10;
 
 export default function MentorInterviewsScreen() {
-	const {
-		todayDhaka,
-		profile,
-		interviews,
-		scorecards,
-		disputes,
-		corrections,
-		setProfileSheetOpen,
-	} = useMentorStore();
+	const { setProfileSheetOpen } = useMentorUi();
 
 	const [activeTab, setActiveTab] = useState<InterviewsTab>("upcoming");
-	const [prepInterview, setPrepInterview] = useState<MentorInterview | null>(
-		null,
-	);
-	const [guideTrackId, setGuideTrackId] = useState<MentorTrackId | null>(null);
-	const [disputeInterview, setDisputeInterview] =
-		useState<MentorInterview | null>(null);
-	const [disputeSheetMode, setDisputeSheetMode] = useState<
-		"overview" | "request_correction"
-	>("overview");
+	const [historyPage, setHistoryPage] = useState(1);
+	const [prepInterviewId, setPrepInterviewId] = useState<string | null>(null);
+	const [guideInterviewId, setGuideInterviewId] = useState<string | null>(null);
+	const [disputeSheetState, setDisputeSheetState] = useState<{
+		scorecardId: string;
+		candidateName?: string;
+		trackName?: string;
+		mode: "overview" | "request_correction";
+	} | null>(null);
 
-	const { nextInterview, upcomingExcludingNext } = useMemo(
-		() => selectNextAndUpcomingInterviews(interviews),
-		[interviews],
-	);
-
-	const pendingScorecards = useMemo(
-		() =>
-			interviews
-				.filter((i) => i.status === "awaiting_scorecard")
-				.sort((a, b) => compareInterviewsChronologically(b, a)),
-		[interviews],
-	);
-
-	const historyInterviews = useMemo(
-		() =>
-			interviews
-				.filter((i) => i.status === "completed")
-				.sort((a, b) => compareInterviewsChronologically(b, a)),
-		[interviews],
-	);
-
-	// Smooth live countdown for the Next Interview banner
-	const initialCountdownSec =
-		nextInterview?.startsInMinutes !== undefined
-			? nextInterview.startsInMinutes * 60
-			: null;
-	const [countdownSec, setCountdownSec] = useState<number | null>(
-		initialCountdownSec,
-	);
-	const [countdownInterviewId, setCountdownInterviewId] = useState<
-		string | undefined
-	>(nextInterview?.id);
-
-	if (nextInterview?.id !== countdownInterviewId) {
-		setCountdownInterviewId(nextInterview?.id);
-		setCountdownSec(initialCountdownSec);
-	}
-
-	const hasActiveCountdown = countdownSec !== null && countdownSec > 0;
-
+	// Client-live clock (never evaluated directly during static prerender)
+	const [nowMs, setNowMs] = useState<number | null>(null);
 	useEffect(() => {
-		if (!hasActiveCountdown) return;
-		const timer = window.setInterval(() => {
-			setCountdownSec((prev) => (prev !== null && prev > 0 ? prev - 1 : prev));
-		}, 1000);
+		setNowMs(Date.now());
+		const timer = window.setInterval(() => setNowMs(Date.now()), 15_000);
 		return () => window.clearInterval(timer);
-	}, [hasActiveCountdown]);
+	}, []);
+
+	const summaryQuery = useMentorDashboardSummary();
+	const nextInterviewQuery = useMentorNextInterview();
+	const actionRequiredQuery = useMentorActionRequired();
+	const upcomingQuery = useMentorInterviewsList({
+		scope: "upcoming",
+		sortBy: "scheduledStartAt",
+		sortOrder: "asc",
+		page: 1,
+		limit: 25,
+	});
+	const pendingQuery = useMentorInterviewsList({
+		scope: "pending_scorecard",
+		sortBy: "scheduledStartAt",
+		sortOrder: "asc",
+		page: 1,
+		limit: 25,
+	});
+	const historyQuery = useMentorInterviewsList({
+		scope: "history",
+		sortBy: "scheduledStartAt",
+		sortOrder: "desc",
+		page: historyPage,
+		limit: HISTORY_PAGE_SIZE,
+	});
+	const disputesQuery = useMentorDisputesList({ limit: 50 });
+
+	const todayDhaka = useMemo(() => {
+		if (summaryQuery.data?.asOfDate) {
+			return toDhakaDateString(summaryQuery.data.asOfDate);
+		}
+		if (nowMs !== null) {
+			return toDhakaDateString(new Date(nowMs));
+		}
+		return null;
+	}, [nowMs, summaryQuery.data?.asOfDate]);
+
+	const nextInterview = nextInterviewQuery.data ?? null;
+	const upcomingExcludingNext = useMemo(
+		() =>
+			excludeNextInterviewFromUpcoming(
+				upcomingQuery.data?.items ?? [],
+				nextInterview,
+			),
+		[nextInterview, upcomingQuery.data?.items],
+	);
+
+	const pendingScorecards = pendingQuery.data?.items ?? [];
+	const pendingCount =
+		summaryQuery.data?.kpis.pendingScorecardsCount ?? pendingScorecards.length;
+
+	const historyItems = historyQuery.data?.items ?? [];
+	const historyMeta = historyQuery.data?.meta;
+	const historyTotalPages = historyMeta
+		? Math.max(1, Math.ceil(historyMeta.total / historyMeta.limit))
+		: 1;
+
+	const disputesByScorecardId = useMemo(() => {
+		const map = new Map<
+			string,
+			{ disputes: number; openDisputes: number; corrections: number }
+		>();
+		for (const item of disputesQuery.data?.items ?? []) {
+			const bucket = map.get(item.targetId) ?? {
+				disputes: 0,
+				openDisputes: 0,
+				corrections: 0,
+			};
+			if (item.requestType === "score_dispute") {
+				bucket.disputes += 1;
+				if (item.status === "open" || item.status === "in_review") {
+					bucket.openDisputes += 1;
+				}
+			} else if (item.requestType === "scorecard_correction") {
+				bucket.corrections += 1;
+			}
+			map.set(item.targetId, bucket);
+		}
+		return map;
+	}, [disputesQuery.data?.items]);
+
+	const actionItems = actionRequiredQuery.data?.items ?? [];
+	const calibrationAlert = actionItems.find(
+		(a) =>
+			a.type === "calibration_required" ||
+			a.type === "calibration_expiring_soon",
+	);
+	const disputeAlertsCount = actionItems.filter(
+		(a) => a.type === "dispute_response_needed",
+	).length;
 
 	const countdownLabel = useMemo(() => {
 		if (!nextInterview) return null;
-		if (nextInterview.status === "in_progress") return "In progress";
-		if (countdownSec === null) {
-			return formatRelativeInterviewDateTime(
-				nextInterview.date,
-				nextInterview.startMinute,
-				todayDhaka,
-			);
+		if (nowMs === null) {
+			if (nextInterview.status === "in_progress") return "In progress";
+			if (nextInterview.minutesUntilStart <= 0) return "Starting now";
+			return `Starts in ${nextInterview.minutesUntilStart} min`;
 		}
-		if (countdownSec <= 0) return "Starting now";
-		if (countdownSec >= 60) {
-			const mins = Math.ceil(countdownSec / 60);
-			return `Starts in ${mins} min`;
-		}
-		return `Starts in ${countdownSec}s`;
-	}, [countdownSec, nextInterview, todayDhaka]);
+		return formatCountdownToInterview(
+			nextInterview.scheduledStartAt,
+			nextInterview.status,
+			nowMs,
+		);
+	}, [nextInterview, nowMs]);
 
-	const openDisputeCount = useMemo(
-		() => disputes.filter((d) => d.status === "open").length,
-		[disputes],
-	);
+	const isInitialLoading =
+		summaryQuery.isPending && nextInterviewQuery.isPending;
 
-	const needsRecalibration =
-		profile.calibrationStatus === "recalibration_required";
-	const calibrationExpiring = profile.calibrationStatus === "expiring_soon";
+	if (isInitialLoading) {
+		return <LoadingState label="Loading your interviews" />;
+	}
+
+	if (summaryQuery.isError && nextInterviewQuery.isError) {
+		return (
+			<ErrorState
+				description={getErrorMessage(summaryQuery.error)}
+				onRetry={() => {
+					void summaryQuery.refetch();
+					void nextInterviewQuery.refetch();
+					void upcomingQuery.refetch();
+					void pendingQuery.refetch();
+				}}
+			/>
+		);
+	}
 
 	return (
 		<div className="flex flex-col gap-6">
-			{/* Page Heading + Today Date */}
+			{/* Page Heading + Asia/Dhaka Date */}
 			<div className="flex flex-wrap items-center justify-between gap-3">
 				<h1 className="text-page font-bold tracking-tight text-foreground">
 					My Interviews
 				</h1>
-				<div className="inline-flex items-center gap-2 text-sm text-muted-foreground">
-					<CalendarIcon className="size-4 text-primary" aria-hidden="true" />
-					<span>{formatDhakaShortDayHeading(todayDhaka)}</span>
-				</div>
+				{todayDhaka ? (
+					<div className="inline-flex items-center gap-2 text-sm text-muted-foreground">
+						<CalendarIcon className="size-4 text-primary" aria-hidden="true" />
+						<span>{formatDhakaShortDayHeading(todayDhaka)}</span>
+					</div>
+				) : null}
 			</div>
 
 			{/* Conditional Alerts */}
-			{(needsRecalibration ||
-				calibrationExpiring ||
-				pendingScorecards.length > 0 ||
-				openDisputeCount > 0) && (
+			{(calibrationAlert || pendingCount > 0 || disputeAlertsCount > 0) && (
 				<div className="flex flex-col gap-2.5">
-					{needsRecalibration || calibrationExpiring ? (
+					{calibrationAlert ? (
 						<div
 							role="alert"
 							className={cn(
 								"flex flex-wrap items-center justify-between gap-3 border px-4 py-3 text-sm",
-								needsRecalibration
+								calibrationAlert.severity === "critical"
 									? "border-destructive/35 bg-destructive/10 text-destructive"
 									: "border-warning/35 bg-warning/10 text-warning",
 							)}
@@ -171,11 +233,7 @@ export default function MentorInterviewsScreen() {
 									className="size-4 shrink-0"
 									aria-hidden="true"
 								/>
-								<span>
-									{needsRecalibration
-										? "Recalibration required before submitting qualifying Scorecards"
-										: "Mentor calibration expires soon — complete your assigned sample assessment"}
-								</span>
+								<span>{calibrationAlert.message}</span>
 							</div>
 							<button
 								type="button"
@@ -188,7 +246,7 @@ export default function MentorInterviewsScreen() {
 						</div>
 					) : null}
 
-					{pendingScorecards.length > 0 ? (
+					{pendingCount > 0 ? (
 						<div
 							role="status"
 							className="flex flex-wrap items-center justify-between gap-3 border border-primary/20 bg-surface-strong px-4 py-3 text-sm text-primary"
@@ -199,8 +257,8 @@ export default function MentorInterviewsScreen() {
 									aria-hidden="true"
 								/>
 								<span>
-									{pendingScorecards.length}{" "}
-									{pendingScorecards.length === 1
+									{pendingCount}{" "}
+									{pendingCount === 1
 										? "scorecard awaiting submission"
 										: "scorecards awaiting submission"}
 								</span>
@@ -216,7 +274,7 @@ export default function MentorInterviewsScreen() {
 						</div>
 					) : null}
 
-					{openDisputeCount > 0 ? (
+					{disputeAlertsCount > 0 ? (
 						<div
 							role="status"
 							className="flex flex-wrap items-center justify-between gap-3 border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-warning"
@@ -227,8 +285,8 @@ export default function MentorInterviewsScreen() {
 									aria-hidden="true"
 								/>
 								<span>
-									{openDisputeCount}{" "}
-									{openDisputeCount === 1
+									{disputeAlertsCount}{" "}
+									{disputeAlertsCount === 1
 										? "scorecard dispute awaits mentor clarification"
 										: "scorecard disputes await mentor clarification"}
 								</span>
@@ -252,7 +310,6 @@ export default function MentorInterviewsScreen() {
 					aria-label="Next interview"
 					className="relative overflow-hidden border border-brand-purple-strong border-t-2 border-t-highlight bg-brand-purple p-6 text-brand-white sm:p-7"
 				>
-					{/* Subtle decorative magenta/lavender wave matching reference */}
 					<svg
 						aria-hidden="true"
 						viewBox="0 0 800 220"
@@ -288,27 +345,33 @@ export default function MentorInterviewsScreen() {
 							</p>
 							<div className="flex items-center gap-3.5">
 								<span className="flex size-12 shrink-0 items-center justify-center bg-brand-white/90 font-mono text-base font-bold text-brand-purple">
-									{nextInterview.candidateInitials}
+									{getInitialsFromName(
+										nextInterview.candidate?.fullName ?? "Candidate",
+									)}
 								</span>
 								<div className="min-w-0">
 									<h2 className="truncate text-2xl font-bold tracking-tight text-brand-white sm:text-[28px]">
-										{nextInterview.candidateName}
+										{nextInterview.candidate?.fullName ?? "Assigned Candidate"}
 									</h2>
 									<p className="text-sm text-brand-white/85">
-										{nextInterview.trackName}
+										{nextInterview.careerTrackName}
 									</p>
 								</div>
 							</div>
 							<p className="mt-1 inline-flex items-center gap-2 text-sm text-brand-white/90">
 								<ClockIcon className="size-4 shrink-0" aria-hidden="true" />
 								<span>
-									{nextInterview.date === todayDhaka
+									{todayDhaka &&
+									toDhakaDateString(nextInterview.scheduledStartAt) ===
+										todayDhaka
 										? "Today"
-										: formatDhakaShortDayHeading(nextInterview.date)}
+										: formatDhakaShortDayHeading(
+												toDhakaDateString(nextInterview.scheduledStartAt),
+											)}
 									,{" "}
-									{formatSlotTimeRange(
-										nextInterview.startMinute,
-										nextInterview.endMinute,
+									{formatIsoSlotRangeDhaka(
+										nextInterview.scheduledStartAt,
+										nextInterview.scheduledEndAt,
 									)}
 								</span>
 							</p>
@@ -328,7 +391,7 @@ export default function MentorInterviewsScreen() {
 								<Button
 									type="button"
 									variant="outline"
-									onClick={() => setPrepInterview(nextInterview)}
+									onClick={() => setPrepInterviewId(nextInterview.interviewId)}
 									className="h-10 border-brand-white/55 bg-brand-purple-strong/40 px-4 text-sm font-medium text-brand-white hover:bg-brand-white/15 hover:text-brand-white"
 								>
 									View preparation
@@ -337,7 +400,11 @@ export default function MentorInterviewsScreen() {
 									asChild
 									className="h-10 gap-2 bg-brand-white px-4 text-sm font-semibold text-brand-purple hover:bg-brand-white/90"
 								>
-									<AppLink href={MENTOR_ROUTES.interviewRoom(nextInterview.id)}>
+									<AppLink
+										href={MENTOR_ROUTES.interviewRoom(
+											nextInterview.interviewId,
+										)}
+									>
 										<VideoIcon className="size-4" aria-hidden="true" />
 										Join interview
 									</AppLink>
@@ -356,8 +423,8 @@ export default function MentorInterviewsScreen() {
 							No upcoming booked interviews right now
 						</h2>
 						<p className="mt-1 text-sm text-muted-foreground">
-							Add 10-minute slots in My Availability so eligible learners can
-							book a session.
+							Publish 10-minute slots in My Availability so eligible learners
+							can book a session with you.
 						</p>
 					</div>
 					<Button asChild>
@@ -380,7 +447,7 @@ export default function MentorInterviewsScreen() {
 							{ id: "upcoming", label: "Upcoming" },
 							{
 								id: "pending",
-								label: `Pending Scorecards (${pendingScorecards.length})`,
+								label: `Pending Scorecards (${pendingCount})`,
 							},
 							{ id: "history", label: "History" },
 						] as const
@@ -406,10 +473,21 @@ export default function MentorInterviewsScreen() {
 					})}
 				</div>
 
-				{/* Tab 1: Upcoming (strictly excludes Next Interview to prevent duplicates) */}
+				{/* Tab 1: Upcoming (excludes Next Interview hero to prevent duplicates) */}
 				{activeTab === "upcoming" ? (
 					<div className="border bg-card">
-						{upcomingExcludingNext.length === 0 ? (
+						{upcomingQuery.isPending ? (
+							<div className="p-6">
+								<LoadingState label="Loading upcoming interviews" />
+							</div>
+						) : upcomingQuery.isError ? (
+							<div className="p-6">
+								<ErrorState
+									description={getErrorMessage(upcomingQuery.error)}
+									onRetry={() => void upcomingQuery.refetch()}
+								/>
+							</div>
+						) : upcomingExcludingNext.length === 0 ? (
 							<div className="px-6 py-12 text-center">
 								<p className="text-sm font-medium text-foreground">
 									{nextInterview
@@ -440,45 +518,47 @@ export default function MentorInterviewsScreen() {
 									</TableRow>
 								</TableHeader>
 								<TableBody>
-									{upcomingExcludingNext.map((item) => (
-										<TableRow key={item.id}>
-											<TableCell className="px-5 py-3.5">
-												<div className="flex items-center gap-3">
-													<span className="flex size-8 shrink-0 items-center justify-center bg-secondary font-mono text-xs font-semibold text-primary">
-														{item.candidateInitials}
-													</span>
-													<span className="font-semibold text-foreground">
-														{item.candidateName}
-													</span>
-												</div>
-											</TableCell>
-											<TableCell className="px-5 py-3.5 text-sm text-foreground">
-												{item.trackName}
-											</TableCell>
-											<TableCell className="px-5 py-3.5 text-sm text-muted-foreground">
-												{formatRelativeInterviewDateTime(
-													item.date,
-													item.startMinute,
-													todayDhaka,
-												)}
-											</TableCell>
-											<TableCell className="px-5 py-3.5 text-right">
-												<Button
-													type="button"
-													variant="outline"
-													size="sm"
-													onClick={() => setPrepInterview(item)}
-													className="gap-1.5 border-primary/25 text-primary hover:bg-secondary hover:text-primary"
-												>
-													View details
-													<ArrowRightIcon
-														className="size-3.5"
-														aria-hidden="true"
-													/>
-												</Button>
-											</TableCell>
-										</TableRow>
-									))}
+									{upcomingExcludingNext.map((item) => {
+										const name = item.candidate?.fullName ?? "Candidate";
+										return (
+											<TableRow key={item.interviewId}>
+												<TableCell className="px-5 py-3.5">
+													<div className="flex items-center gap-3">
+														<span className="flex size-8 shrink-0 items-center justify-center bg-secondary font-mono text-xs font-semibold text-primary">
+															{getInitialsFromName(name)}
+														</span>
+														<span className="font-semibold text-foreground">
+															{name}
+														</span>
+													</div>
+												</TableCell>
+												<TableCell className="px-5 py-3.5 text-sm text-foreground">
+													{item.careerTrackName}
+												</TableCell>
+												<TableCell className="px-5 py-3.5 text-sm text-muted-foreground">
+													{formatRelativeIsoDhaka(
+														item.scheduledStartAt,
+														todayDhaka ?? undefined,
+													)}
+												</TableCell>
+												<TableCell className="px-5 py-3.5 text-right">
+													<Button
+														type="button"
+														variant="outline"
+														size="sm"
+														onClick={() => setPrepInterviewId(item.interviewId)}
+														className="gap-1.5 border-primary/25 text-primary hover:bg-secondary hover:text-primary"
+													>
+														View details
+														<ArrowRightIcon
+															className="size-3.5"
+															aria-hidden="true"
+														/>
+													</Button>
+												</TableCell>
+											</TableRow>
+										);
+									})}
 								</TableBody>
 							</Table>
 						)}
@@ -488,14 +568,25 @@ export default function MentorInterviewsScreen() {
 				{/* Tab 2: Pending Scorecards */}
 				{activeTab === "pending" ? (
 					<div className="border bg-card">
-						{pendingScorecards.length === 0 ? (
+						{pendingQuery.isPending ? (
+							<div className="p-6">
+								<LoadingState label="Loading pending scorecards" />
+							</div>
+						) : pendingQuery.isError ? (
+							<div className="p-6">
+								<ErrorState
+									description={getErrorMessage(pendingQuery.error)}
+									onRetry={() => void pendingQuery.refetch()}
+								/>
+							</div>
+						) : pendingScorecards.length === 0 ? (
 							<div className="px-6 py-12 text-center">
 								<p className="text-sm font-medium text-foreground">
 									All scorecards are submitted.
 								</p>
 								<p className="mt-1 text-xs text-muted-foreground">
-									Completed interviews awaiting evaluation will appear here
-									immediately after a session ends.
+									Completed interviews awaiting evaluation appear here
+									immediately after a session finishes.
 								</p>
 							</div>
 						) : (
@@ -521,50 +612,34 @@ export default function MentorInterviewsScreen() {
 								</TableHeader>
 								<TableBody>
 									{pendingScorecards.map((item) => {
-										const sc = scorecards[item.id];
-										const ratedCount = item.criteriaPrompts.filter((c) =>
-											Boolean(sc?.ratings[c.criterionId]),
-										).length;
-										const hasDraftProgress =
-											ratedCount > 0 ||
-											Boolean(sc?.strength.trim()) ||
-											Boolean(sc?.assessmentNote.trim());
-
+										const name = item.candidate?.fullName ?? "Candidate";
 										return (
-											<TableRow key={item.id}>
+											<TableRow key={item.interviewId}>
 												<TableCell className="px-5 py-3.5">
 													<div className="flex items-center gap-3">
 														<span className="flex size-8 shrink-0 items-center justify-center bg-secondary font-mono text-xs font-semibold text-primary">
-															{item.candidateInitials}
+															{getInitialsFromName(name)}
 														</span>
 														<span className="font-semibold text-foreground">
-															{item.candidateName}
+															{name}
 														</span>
 													</div>
 												</TableCell>
 												<TableCell className="px-5 py-3.5 text-sm text-foreground">
-													{item.trackName}
+													{item.careerTrackName}
 												</TableCell>
 												<TableCell className="px-5 py-3.5 text-sm text-muted-foreground">
-													{formatRelativeInterviewDateTime(
-														item.date,
-														item.startMinute,
-														todayDhaka,
+													{formatRelativeIsoDhaka(
+														item.scheduledStartAt,
+														todayDhaka ?? undefined,
 													)}
 												</TableCell>
 												<TableCell className="px-5 py-3.5">
 													<Badge
 														variant="secondary"
-														className={cn(
-															"text-xs font-medium",
-															hasDraftProgress
-																? "bg-secondary text-primary"
-																: "bg-warning/15 text-warning",
-														)}
+														className="bg-warning/15 text-xs font-medium text-warning"
 													>
-														{hasDraftProgress
-															? `Draft (${ratedCount}/${item.criteriaPrompts.length})`
-															: "Not started"}
+														Pending submission
 													</Badge>
 												</TableCell>
 												<TableCell className="px-5 py-3.5 text-right">
@@ -573,7 +648,9 @@ export default function MentorInterviewsScreen() {
 															type="button"
 															variant="ghost"
 															size="sm"
-															onClick={() => setGuideTrackId(item.trackId)}
+															onClick={() =>
+																setGuideInterviewId(item.interviewId)
+															}
 															className="gap-1.5 text-xs text-muted-foreground hover:text-foreground"
 														>
 															<BookOpenIcon
@@ -583,7 +660,9 @@ export default function MentorInterviewsScreen() {
 															Guide
 														</Button>
 														<Button asChild size="sm" className="gap-1.5">
-															<AppLink href={MENTOR_ROUTES.scorecard(item.id)}>
+															<AppLink
+																href={MENTOR_ROUTES.scorecard(item.interviewId)}
+															>
 																Complete scorecard
 																<ArrowRightIcon
 																	className="size-3.5"
@@ -605,128 +684,224 @@ export default function MentorInterviewsScreen() {
 				{/* Tab 3: History */}
 				{activeTab === "history" ? (
 					<div className="border bg-card">
-						{historyInterviews.length === 0 ? (
+						{historyQuery.isPending ? (
+							<div className="p-6">
+								<LoadingState label="Loading interview history" />
+							</div>
+						) : historyQuery.isError ? (
+							<div className="p-6">
+								<ErrorState
+									description={getErrorMessage(historyQuery.error)}
+									onRetry={() => void historyQuery.refetch()}
+								/>
+							</div>
+						) : historyItems.length === 0 ? (
 							<div className="px-6 py-12 text-center">
 								<p className="text-sm font-medium text-foreground">
 									No completed interview history yet.
 								</p>
 							</div>
 						) : (
-							<Table>
-								<TableHeader>
-									<TableRow className="bg-surface/70 hover:bg-surface/70">
-										<TableHead className="px-5 py-3 text-xs font-semibold text-foreground">
-											Candidate
-										</TableHead>
-										<TableHead className="px-5 py-3 text-xs font-semibold text-foreground">
-											Career Track
-										</TableHead>
-										<TableHead className="px-5 py-3 text-xs font-semibold text-foreground">
-											Date &amp; Time
-										</TableHead>
-										<TableHead className="px-5 py-3 text-xs font-semibold text-foreground">
-											Status
-										</TableHead>
-										<TableHead className="px-5 py-3 text-right text-xs font-semibold text-foreground">
-											Actions
-										</TableHead>
-									</TableRow>
-								</TableHeader>
-								<TableBody>
-									{historyInterviews.map((item) => {
-										const itemDisputes = disputes.filter(
-											(d) => d.interviewId === item.id,
-										);
-										const itemCorrections = corrections.filter(
-											(c) => c.interviewId === item.id,
-										);
-										const hasActiveDispute = itemDisputes.some(
-											(d) => d.status !== "resolved",
-										);
+							<>
+								<Table>
+									<TableHeader>
+										<TableRow className="bg-surface/70 hover:bg-surface/70">
+											<TableHead className="px-5 py-3 text-xs font-semibold text-foreground">
+												Candidate
+											</TableHead>
+											<TableHead className="px-5 py-3 text-xs font-semibold text-foreground">
+												Career Track
+											</TableHead>
+											<TableHead className="px-5 py-3 text-xs font-semibold text-foreground">
+												Date &amp; Time
+											</TableHead>
+											<TableHead className="px-5 py-3 text-xs font-semibold text-foreground">
+												Status
+											</TableHead>
+											<TableHead className="px-5 py-3 text-right text-xs font-semibold text-foreground">
+												Actions
+											</TableHead>
+										</TableRow>
+									</TableHeader>
+									<TableBody>
+										{historyItems.map((item) => {
+											const name = item.candidate?.fullName ?? "Candidate";
+											const reviewStats = item.scorecardId
+												? disputesByScorecardId.get(item.scorecardId)
+												: undefined;
 
-										return (
-											<TableRow key={item.id}>
-												<TableCell className="px-5 py-3.5">
-													<div className="flex items-center gap-3">
-														<span className="flex size-8 shrink-0 items-center justify-center bg-secondary font-mono text-xs font-semibold text-primary">
-															{item.candidateInitials}
-														</span>
-														<span className="font-semibold text-foreground">
-															{item.candidateName}
-														</span>
-													</div>
-												</TableCell>
-												<TableCell className="px-5 py-3.5 text-sm text-foreground">
-													{item.trackName}
-												</TableCell>
-												<TableCell className="px-5 py-3.5 text-sm text-muted-foreground">
-													{formatScorecardDateTime(item.date, item.startMinute)}
-												</TableCell>
-												<TableCell className="px-5 py-3.5">
-													<div className="flex flex-wrap items-center gap-1.5">
-														<Badge
-															variant="secondary"
-															className="bg-success/15 text-xs font-medium text-success"
-														>
-															Submitted
-														</Badge>
-														{hasActiveDispute ? (
+											return (
+												<TableRow key={item.interviewId}>
+													<TableCell className="px-5 py-3.5">
+														<div className="flex items-center gap-3">
+															<span className="flex size-8 shrink-0 items-center justify-center bg-secondary font-mono text-xs font-semibold text-primary">
+																{getInitialsFromName(name)}
+															</span>
+															<span className="font-semibold text-foreground">
+																{name}
+															</span>
+														</div>
+													</TableCell>
+													<TableCell className="px-5 py-3.5 text-sm text-foreground">
+														{item.careerTrackName}
+													</TableCell>
+													<TableCell className="px-5 py-3.5 text-sm text-muted-foreground">
+														{formatScorecardIsoDhaka(item.scheduledStartAt)}
+													</TableCell>
+													<TableCell className="px-5 py-3.5">
+														<div className="flex flex-wrap items-center gap-1.5">
 															<Badge
 																variant="secondary"
-																className="bg-warning/15 text-xs font-medium text-warning"
+																className={cn(
+																	"text-xs font-medium",
+																	item.scorecardStatus === "submitted"
+																		? "bg-success/15 text-success"
+																		: item.status === "completed"
+																			? "bg-warning/15 text-warning"
+																			: "bg-muted text-muted-foreground",
+																)}
 															>
-																Dispute
+																{item.scorecardStatus === "submitted"
+																	? "Submitted"
+																	: item.status === "completed"
+																		? "Awaiting scorecard"
+																		: item.status.replaceAll("_", " ")}
 															</Badge>
-														) : null}
-														{itemCorrections.length > 0 ? (
-															<Badge
-																variant="outline"
-																className="text-xs font-normal text-muted-foreground"
-															>
-																{itemCorrections.length} correction
-																{itemCorrections.length === 1 ? "" : "s"}
-															</Badge>
-														) : null}
-													</div>
-												</TableCell>
-												<TableCell className="px-5 py-3.5 text-right">
-													<div className="flex flex-wrap items-center justify-end gap-2">
-														<Button
-															type="button"
-															variant="ghost"
-															size="sm"
-															onClick={() => {
-																setDisputeInterview(item);
-																setDisputeSheetMode("overview");
-															}}
-															className="text-xs text-muted-foreground hover:text-foreground"
-														>
-															{itemDisputes.length > 0 ||
-															itemCorrections.length > 0
-																? "Disputes & corrections"
-																: "Request correction"}
-														</Button>
-														<Button
-															asChild
-															variant="outline"
-															size="sm"
-															className="gap-1.5 border-primary/25 text-primary hover:bg-secondary hover:text-primary"
-														>
-															<AppLink href={MENTOR_ROUTES.scorecard(item.id)}>
-																View scorecard
-																<ArrowRightIcon
-																	className="size-3.5"
-																	aria-hidden="true"
-																/>
-															</AppLink>
-														</Button>
-													</div>
-												</TableCell>
-											</TableRow>
-										);
-									})}
-								</TableBody>
-							</Table>
+															{(reviewStats?.openDisputes ?? 0) > 0 ? (
+																<Badge
+																	variant="secondary"
+																	className="bg-warning/15 text-xs font-medium text-warning"
+																>
+																	Dispute
+																</Badge>
+															) : null}
+															{(reviewStats?.corrections ?? 0) > 0 ? (
+																<Badge
+																	variant="outline"
+																	className="text-xs font-normal text-muted-foreground"
+																>
+																	{reviewStats?.corrections} correction
+																	{reviewStats?.corrections === 1 ? "" : "s"}
+																</Badge>
+															) : null}
+														</div>
+													</TableCell>
+													<TableCell className="px-5 py-3.5 text-right">
+														<div className="flex flex-wrap items-center justify-end gap-2">
+															{item.scorecardId ? (
+																<Button
+																	type="button"
+																	variant="ghost"
+																	size="sm"
+																	onClick={() =>
+																		setDisputeSheetState({
+																			scorecardId: item.scorecardId as string,
+																			candidateName: name,
+																			trackName: item.careerTrackName,
+																			mode:
+																				(reviewStats?.disputes ?? 0) > 0 ||
+																				(reviewStats?.corrections ?? 0) > 0
+																					? "overview"
+																					: "request_correction",
+																		})
+																	}
+																	className="text-xs text-muted-foreground hover:text-foreground"
+																>
+																	{(reviewStats?.disputes ?? 0) > 0 ||
+																	(reviewStats?.corrections ?? 0) > 0
+																		? "Disputes & corrections"
+																		: "Request correction"}
+																</Button>
+															) : null}
+															{item.status === "completed" ? (
+																<Button
+																	asChild
+																	variant="outline"
+																	size="sm"
+																	className="gap-1.5 border-primary/25 text-primary hover:bg-secondary hover:text-primary"
+																>
+																	<AppLink
+																		href={MENTOR_ROUTES.scorecard(
+																			item.interviewId,
+																		)}
+																	>
+																		{item.scorecardStatus === "submitted"
+																			? "View scorecard"
+																			: "Complete scorecard"}
+																		<ArrowRightIcon
+																			className="size-3.5"
+																			aria-hidden="true"
+																		/>
+																	</AppLink>
+																</Button>
+															) : (
+																<Button
+																	type="button"
+																	variant="outline"
+																	size="sm"
+																	onClick={() =>
+																		setPrepInterviewId(item.interviewId)
+																	}
+																>
+																	Details
+																</Button>
+															)}
+														</div>
+													</TableCell>
+												</TableRow>
+											);
+										})}
+									</TableBody>
+								</Table>
+
+								{historyTotalPages > 1 ? (
+									<div className="flex flex-wrap items-center justify-between gap-3 border-t px-5 py-3 text-xs text-muted-foreground">
+										<p className="tabular-nums">
+											Total {historyMeta?.total ?? historyItems.length}{" "}
+											interviews
+										</p>
+										<div className="flex items-center gap-2">
+											<Button
+												type="button"
+												variant="outline"
+												size="sm"
+												disabled={historyPage <= 1}
+												onClick={() =>
+													setHistoryPage((p) => Math.max(1, p - 1))
+												}
+												className="h-8 gap-1 px-2.5 text-xs"
+											>
+												<ChevronLeftIcon
+													className="size-3.5"
+													aria-hidden="true"
+												/>
+												Previous
+											</Button>
+											<span className="px-2 font-medium tabular-nums text-foreground">
+												{historyPage} / {historyTotalPages}
+											</span>
+											<Button
+												type="button"
+												variant="outline"
+												size="sm"
+												disabled={historyPage >= historyTotalPages}
+												onClick={() =>
+													setHistoryPage((p) =>
+														Math.min(historyTotalPages, p + 1),
+													)
+												}
+												className="h-8 gap-1 px-2.5 text-xs"
+											>
+												Next
+												<ChevronRightIcon
+													className="size-3.5"
+													aria-hidden="true"
+												/>
+											</Button>
+										</div>
+									</div>
+								) : null}
+							</>
 						)}
 					</div>
 				) : null}
@@ -734,33 +909,33 @@ export default function MentorInterviewsScreen() {
 
 			{/* Preparation, Scoring Guide, and Disputes/Corrections Sheets */}
 			<CandidatePreparationSheet
-				interview={prepInterview}
-				open={Boolean(prepInterview)}
+				interviewId={prepInterviewId}
+				open={Boolean(prepInterviewId)}
 				onOpenChange={(open) => {
-					if (!open) setPrepInterview(null);
+					if (!open) setPrepInterviewId(null);
 				}}
-				onOpenScoringGuide={(trackId) => {
-					setGuideTrackId(trackId);
+				onOpenScoringGuide={(id) => {
+					setGuideInterviewId(id);
 				}}
 			/>
 
-			{guideTrackId ? (
-				<ScoringGuideSheet
-					trackId={guideTrackId}
-					open={Boolean(guideTrackId)}
-					onOpenChange={(open) => {
-						if (!open) setGuideTrackId(null);
-					}}
-				/>
-			) : null}
+			<ScoringGuideSheet
+				interviewId={guideInterviewId}
+				open={Boolean(guideInterviewId)}
+				onOpenChange={(open) => {
+					if (!open) setGuideInterviewId(null);
+				}}
+			/>
 
 			<DisputeCorrectionSheet
-				interview={disputeInterview}
-				open={Boolean(disputeInterview)}
+				scorecardId={disputeSheetState?.scorecardId ?? null}
+				candidateName={disputeSheetState?.candidateName}
+				trackName={disputeSheetState?.trackName}
+				open={Boolean(disputeSheetState)}
 				onOpenChange={(open) => {
-					if (!open) setDisputeInterview(null);
+					if (!open) setDisputeSheetState(null);
 				}}
-				initialMode={disputeSheetMode}
+				initialMode={disputeSheetState?.mode ?? "overview"}
 			/>
 		</div>
 	);

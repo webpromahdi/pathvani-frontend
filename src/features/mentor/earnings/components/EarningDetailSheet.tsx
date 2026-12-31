@@ -1,6 +1,10 @@
 "use client";
 
 import { ArrowRightIcon, InfoIcon } from "lucide-react";
+import type {
+	InterviewReleaseStage,
+	MentorInterviewEarningItem,
+} from "@/api/contracts/mentor";
 import AppLink from "@/components/shared/AppLink";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,16 +16,30 @@ import {
 	SheetTitle,
 } from "@/components/ui/sheet";
 import { MENTOR_ROUTES } from "@/config/routes";
-import { formatCurrency } from "@/lib/format";
+import { formatDhakaDateDayMonthYear } from "@/lib/dhaka-date";
 import { cn } from "@/lib/utils";
-import { formatEarningDateTime } from "../../lib/schedule-utils";
-import { useMentorStore } from "../../store/MentorStoreContext";
-import type { InterviewEarningRecord } from "../../types";
+import {
+	formatBdtAmountString,
+	formatEarningIsoDhaka,
+} from "../../lib/schedule-utils";
 
 interface EarningDetailSheetProps {
-	record: InterviewEarningRecord | null;
+	record: MentorInterviewEarningItem | null;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
+}
+
+function releaseStageLabel(stage: InterviewReleaseStage): string {
+	switch (stage) {
+		case "paid":
+			return "Released";
+		case "payout_pending":
+			return "Payout pending";
+		case "ready_for_release":
+			return "Ready for release";
+		case "in_hold_period":
+			return "In hold period";
+	}
 }
 
 export default function EarningDetailSheet({
@@ -29,13 +47,9 @@ export default function EarningDetailSheet({
 	open,
 	onOpenChange,
 }: EarningDetailSheetProps) {
-	const { payouts } = useMentorStore();
-
 	if (!record) return null;
 
-	const linkedPayout = record.payoutId
-		? (payouts.find((p) => p.id === record.payoutId) ?? null)
-		: null;
+	const isReleased = record.releaseStage === "paid";
 
 	return (
 		<Sheet open={open} onOpenChange={onOpenChange}>
@@ -48,30 +62,28 @@ export default function EarningDetailSheet({
 						Interview earning details
 					</SheetTitle>
 					<SheetDescription>
-						{formatEarningDateTime(record.date, record.startMinute)}
+						{formatEarningIsoDhaka(record.completedAt)}
 					</SheetDescription>
 				</SheetHeader>
 
 				<div className="flex flex-1 flex-col gap-5 p-6">
 					<div className="flex items-center justify-between border bg-surface p-4">
 						<div>
-							<p className="text-xs text-muted-foreground">
-								Illustrative amount
-							</p>
+							<p className="text-xs text-muted-foreground">Net compensation</p>
 							<p className="mt-1 text-2xl font-bold tabular-nums text-foreground">
-								{formatCurrency(record.amountBdt, "BDT")}
+								{formatBdtAmountString(record.netBdt)}
 							</p>
 						</div>
 						<Badge
 							variant="secondary"
 							className={cn(
 								"text-xs font-medium",
-								record.status === "released"
+								isReleased
 									? "bg-success/15 text-success"
 									: "bg-warning/15 text-warning",
 							)}
 						>
-							{record.status === "released" ? "Released" : "Pending"}
+							{releaseStageLabel(record.releaseStage)}
 						</Badge>
 					</div>
 
@@ -79,7 +91,7 @@ export default function EarningDetailSheet({
 						<div className="flex items-center justify-between gap-4 px-4 py-3">
 							<dt className="text-xs text-muted-foreground">Career Track</dt>
 							<dd className="font-medium text-foreground">
-								{record.trackName}
+								{record.careerTrackName}
 							</dd>
 						</div>
 						<div className="flex items-center justify-between gap-4 px-4 py-3">
@@ -91,21 +103,35 @@ export default function EarningDetailSheet({
 							</dd>
 						</div>
 						<div className="flex items-center justify-between gap-4 px-4 py-3">
-							<dt className="text-xs text-muted-foreground">
-								Scorecard status
-							</dt>
-							<dd className="font-medium text-foreground">
-								{record.scorecardSubmitted
-									? "Submitted & verified"
-									: "Awaiting submission"}
+							<dt className="text-xs text-muted-foreground">Base rate</dt>
+							<dd className="font-medium tabular-nums text-foreground">
+								{formatBdtAmountString(record.basePoisha / 100)}
 							</dd>
 						</div>
 						<div className="flex items-center justify-between gap-4 px-4 py-3">
-							<dt className="text-xs text-muted-foreground">Payout batch</dt>
-							<dd className="font-mono text-xs text-foreground">
-								{linkedPayout
-									? `${linkedPayout.referenceCode} (${linkedPayout.periodLabel})`
-									: "Scheduled for next weekly release"}
+							<dt className="text-xs text-muted-foreground">
+								Quality incentive
+							</dt>
+							<dd className="font-medium tabular-nums text-success">
+								+{formatBdtAmountString(record.qualityBonusPoisha / 100)}
+							</dd>
+						</div>
+						{record.penaltyDeductionPoisha > 0 ? (
+							<div className="flex items-center justify-between gap-4 px-4 py-3">
+								<dt className="text-xs text-muted-foreground">
+									Dispute deduction
+								</dt>
+								<dd className="font-medium tabular-nums text-destructive">
+									-{formatBdtAmountString(record.penaltyDeductionPoisha / 100)}
+								</dd>
+							</div>
+						) : null}
+						<div className="flex items-center justify-between gap-4 px-4 py-3">
+							<dt className="text-xs text-muted-foreground">
+								Release eligible date
+							</dt>
+							<dd className="font-medium text-foreground">
+								{formatDhakaDateDayMonthYear(record.releaseEligibleDateDhaka)}
 							</dd>
 						</div>
 					</dl>
@@ -116,24 +142,20 @@ export default function EarningDetailSheet({
 							aria-hidden="true"
 						/>
 						<span>
-							BDT figures are illustrative prototype values. Qualifying mentor
-							earnings release after Scorecard submission.
+							Compensation follows the active Pathvani staged-release policy and
+							qualifying Scorecard quality rules.
 						</span>
 					</div>
 
-					{record.interviewId ? (
-						<Button asChild variant="outline" className="w-full gap-1.5">
-							<AppLink
-								href={MENTOR_ROUTES.scorecard(record.interviewId)}
-								onClick={() => onOpenChange(false)}
-							>
-								{record.scorecardSubmitted
-									? "View submitted scorecard"
-									: "Complete scorecard"}
-								<ArrowRightIcon className="size-4" aria-hidden="true" />
-							</AppLink>
-						</Button>
-					) : null}
+					<Button asChild variant="outline" className="w-full gap-1.5">
+						<AppLink
+							href={MENTOR_ROUTES.scorecard(record.interviewId)}
+							onClick={() => onOpenChange(false)}
+						>
+							View submitted scorecard
+							<ArrowRightIcon className="size-4" aria-hidden="true" />
+						</AppLink>
+					</Button>
 				</div>
 			</SheetContent>
 		</Sheet>
