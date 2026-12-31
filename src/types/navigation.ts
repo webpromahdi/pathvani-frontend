@@ -8,6 +8,8 @@ export interface WorkspaceNavItem {
 	href?: string;
 	status: "available" | "upcoming";
 	access?: "paid_pass" | "eligibility";
+	/** Optional numeric or short text badge (e.g. pending review count). */
+	badge?: number | string;
 	/** Additional path prefixes that mark this item active. */
 	match?: string[];
 	exact?: boolean;
@@ -17,4 +19,6 @@ export interface WorkspaceNavGroup {
 	id: string;
 	label: string;
 	items: WorkspaceNavItem[];
+	/** Defaults to true; set false for static uppercase section headers. */
+	collapsible?: boolean;
 }

@@ -1,16 +1,16 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { LoadingState } from "@/components/shared/QueryState";
-import RoleSettingsScreen from "@/features/workspace/screens/RoleSettingsScreen";
+import AdminSettingsScreen from "@/features/admin/settings/screens/AdminSettingsScreen";
 
 export const metadata: Metadata = {
-	title: "Settings",
+	title: "Settings · Platform Admin",
 };
 
 export default function AdminSettingsPage() {
 	return (
 		<Suspense fallback={<LoadingState />}>
-			<RoleSettingsScreen role="platform_admin" />
+			<AdminSettingsScreen />
 		</Suspense>
 	);
 }

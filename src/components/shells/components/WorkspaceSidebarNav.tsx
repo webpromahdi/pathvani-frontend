@@ -63,9 +63,21 @@ function NavItem({
 	const isUpcoming = item.status === "upcoming" || !item.href;
 	// Never display both a lock icon and a Soon badge on the same item.
 	const showLock = !isUpcoming && locked;
+	const hasBadge =
+		!isUpcoming &&
+		!showLock &&
+		item.badge !== undefined &&
+		item.badge !== 0 &&
+		item.badge !== "";
 
 	if (collapsed) {
-		const tooltipMeta = isUpcoming ? "Soon" : showLock ? lockLabel(item) : null;
+		const tooltipMeta = isUpcoming
+			? "Soon"
+			: showLock
+				? lockLabel(item)
+				: hasBadge
+					? `${item.badge}`
+					: null;
 
 		const triggerEl = isUpcoming ? (
 			<button
@@ -97,6 +109,13 @@ function NavItem({
 						className="absolute right-1.5 bottom-1.5 size-2.5 text-muted-foreground"
 						aria-hidden="true"
 					/>
+				) : hasBadge ? (
+					<span
+						aria-hidden="true"
+						className="absolute top-1 right-1 flex min-w-4 items-center justify-center bg-primary px-1 py-px font-mono text-[9px] font-semibold leading-none text-primary-foreground"
+					>
+						{item.badge}
+					</span>
 				) : null}
 			</AppLink>
 		);
@@ -139,6 +158,10 @@ function NavItem({
 					className="size-3.5 shrink-0 text-muted-foreground"
 					aria-label={lockLabel(item)}
 				/>
+			) : hasBadge ? (
+				<span className="shrink-0 bg-secondary px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-none text-primary tabular-nums">
+					{item.badge}
+				</span>
 			) : null}
 		</>
 	);
@@ -262,6 +285,17 @@ export default function WorkspaceSidebarNav({
 					return (
 						<div key={group.id} className="pb-1">
 							{items}
+						</div>
+					);
+				}
+
+				if (group.collapsible === false) {
+					return (
+						<div key={group.id} className="pt-2">
+							<p className="flex min-h-7 items-center px-3 font-mono text-[11px] font-medium tracking-[0.12em] text-muted-foreground uppercase">
+								<span className="whitespace-nowrap">{group.label}</span>
+							</p>
+							<div className="pt-0.5 pb-1">{items}</div>
 						</div>
 					);
 				}

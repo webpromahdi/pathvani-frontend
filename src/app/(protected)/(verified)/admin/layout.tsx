@@ -1,7 +1,8 @@
 import { type ReactNode, Suspense } from "react";
 import { RequireRole } from "@/app/guards";
 import { LoadingState } from "@/components/shared/QueryState";
-import RoleWorkspaceShell from "@/features/workspace/components/RoleWorkspaceShell";
+import { AdminFilterProvider } from "@/features/admin/shared/AdminFilterContext";
+import AdminShell from "@/features/admin/shared/AdminShell";
 import { ServerProtectedGate } from "@/server/auth-gate";
 
 export default function AdminLayout({ children }: { children: ReactNode }) {
@@ -9,9 +10,9 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
 		<Suspense fallback={<LoadingState className="min-h-svh" />}>
 			<ServerProtectedGate roles={["platform_admin"]} hydrateClient={false}>
 				<RequireRole role="platform_admin">
-					<RoleWorkspaceShell role="platform_admin">
-						{children}
-					</RoleWorkspaceShell>
+					<AdminFilterProvider>
+						<AdminShell>{children}</AdminShell>
+					</AdminFilterProvider>
 				</RequireRole>
 			</ServerProtectedGate>
 		</Suspense>
