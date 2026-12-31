@@ -1,7 +1,7 @@
 import { type ReactNode, Suspense } from "react";
 import { RequireRole } from "@/app/guards";
 import { LoadingState } from "@/components/shared/QueryState";
-import RoleWorkspaceShell from "@/features/workspace/components/RoleWorkspaceShell";
+import { MentorUiProvider } from "@/features/mentor/shared/MentorUiContext";
 import { ServerProtectedGate } from "@/server/auth-gate";
 
 export default function MentorLayout({ children }: { children: ReactNode }) {
@@ -9,7 +9,7 @@ export default function MentorLayout({ children }: { children: ReactNode }) {
 		<Suspense fallback={<LoadingState className="min-h-svh" />}>
 			<ServerProtectedGate roles={["mentor"]} hydrateClient={false}>
 				<RequireRole role="mentor">
-					<RoleWorkspaceShell role="mentor">{children}</RoleWorkspaceShell>
+					<MentorUiProvider>{children}</MentorUiProvider>
 				</RequireRole>
 			</ServerProtectedGate>
 		</Suspense>

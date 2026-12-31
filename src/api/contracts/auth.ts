@@ -13,9 +13,11 @@ export type BackendAuthProvider = "credential" | "google";
 export interface BackendAuthUser {
 	id: string;
 	fullName: string;
+	avatarUrl?: string | null;
 	email: string | null;
 	phone: string | null;
 	authProvider: BackendAuthProvider;
+	hasPassword?: boolean;
 	role: UserRole;
 	status: AccountStatus;
 	emailVerifiedAt: string | null;
@@ -31,12 +33,14 @@ export interface BackendAuthUser {
 export interface UserAccount {
 	id: string;
 	fullName: string;
+	avatarUrl?: string | null;
 	email: string;
 	phone?: string | null;
 	role: UserRole;
 	status: AccountStatus;
 	provider: AuthProvider;
 	authProvider?: BackendAuthProvider;
+	hasPassword?: boolean;
 	emailVerifiedAt?: string | null;
 	phoneVerifiedAt?: string | null;
 	mustChangePassword: boolean;
@@ -147,12 +151,14 @@ export function mapBackendUserToAccount(user: BackendAuthUser): UserAccount {
 	return {
 		id: user.id,
 		fullName: user.fullName,
+		avatarUrl: user.avatarUrl ?? null,
 		email: user.email ?? "",
 		phone: user.phone,
 		role: user.role,
 		status: user.status,
 		provider: user.authProvider === "google" ? "google" : "password",
 		authProvider: user.authProvider,
+		hasPassword: user.hasPassword ?? user.authProvider !== "google",
 		emailVerifiedAt: user.emailVerifiedAt,
 		phoneVerifiedAt: user.phoneVerifiedAt,
 		mustChangePassword: Boolean(user.mustChangePassword),

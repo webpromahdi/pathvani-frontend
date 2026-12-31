@@ -8,6 +8,8 @@ export interface WorkspaceNavItem {
 	href?: string;
 	status: "available" | "upcoming";
 	access?: "paid_pass" | "eligibility";
+	/** Optional custom tooltip/aria-label when `isLocked` returns true. */
+	lockLabel?: string;
 	/** Optional numeric or short text badge (e.g. pending review count). */
 	badge?: number | string;
 	/** Additional path prefixes that mark this item active. */

@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckIcon, MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
+import { MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useSyncExternalStore } from "react";
 import { cn } from "@/lib/utils";
@@ -9,24 +9,168 @@ const APPEARANCE_OPTIONS = [
 	{
 		value: "light",
 		label: "Light",
-		description: "Clean bright surfaces with Pathvani purple accents.",
+		description: "Use a bright interface.",
 		icon: SunIcon,
 	},
 	{
 		value: "dark",
 		label: "Dark",
-		description: "Deep charcoal surfaces tuned for low-light focus.",
+		description: "Use a dark interface.",
 		icon: MoonIcon,
 	},
 	{
 		value: "system",
 		label: "System",
-		description: "Automatically follows your operating system setting.",
+		description: "Follow your device settings.",
 		icon: MonitorIcon,
 	},
 ] as const;
 
+type ThemeOptionValue = (typeof APPEARANCE_OPTIONS)[number]["value"];
+
 const emptySubscribe = () => () => {};
+
+/**
+ * Mini Pathvani app preview using fixed theme surface tokens so Light, Dark,
+ * and split System previews remain accurate regardless of the active theme.
+ */
+function ThemeMiniCanvas({ mode }: { mode: "light" | "dark" }) {
+	const isDark = mode === "dark";
+	return (
+		<div
+			aria-hidden="true"
+			className={cn("flex size-full", isDark ? "bg-[#181324]" : "bg-[#ffffff]")}
+		>
+			{/* Mini sidebar */}
+			<div
+				className={cn(
+					"flex w-[30%] flex-col gap-2 border-r p-2.5",
+					isDark
+						? "border-[#2a223c] bg-[#130f1d]"
+						: "border-[#e5e1ec] bg-[#faf8fd]",
+				)}
+			>
+				{/* Brand P mark */}
+				<div className="mb-1 flex items-center gap-1">
+					<span
+						className={cn(
+							"inline-flex size-3.5 items-center justify-center text-[8px] font-bold leading-none text-white",
+							isDark ? "bg-[#b882ff] text-[#140b24]" : "bg-[#35006f]",
+						)}
+					>
+						P
+					</span>
+				</div>
+				{[0, 1, 2].map((row) => (
+					<div key={row} className="flex items-center gap-1.5">
+						<span
+							className={cn(
+								"size-1.5 shrink-0",
+								isDark ? "bg-[#564b70]" : "bg-[#bfb8cc]",
+							)}
+						/>
+						<span
+							className={cn(
+								"h-1.5 flex-1",
+								isDark ? "bg-[#342c47]" : "bg-[#dcd6e6]",
+							)}
+						/>
+					</div>
+				))}
+			</div>
+
+			{/* Mini main canvas */}
+			<div className="flex flex-1 flex-col">
+				{/* Top header strip */}
+				<div
+					className={cn(
+						"flex h-6 items-center justify-between border-b px-2.5",
+						isDark ? "border-[#2c243f]" : "border-[#e5e1ec]",
+					)}
+				>
+					<span
+						className={cn(
+							"h-1.5 w-8",
+							isDark ? "bg-[#4a4160]" : "bg-[#cbc4d8]",
+						)}
+					/>
+					<div className="flex items-center gap-1">
+						<span
+							className={cn(
+								"size-2 rounded-full",
+								isDark ? "bg-[#4a4160]" : "bg-[#d5d0de]",
+							)}
+						/>
+						<span
+							className={cn(
+								"size-2 rounded-full",
+								isDark ? "bg-[#4a4160]" : "bg-[#d5d0de]",
+							)}
+						/>
+					</div>
+				</div>
+
+				{/* Main content blocks */}
+				<div className="flex flex-1 flex-col gap-2 p-2.5">
+					<span
+						className={cn("h-2 w-16", isDark ? "bg-[#52486b]" : "bg-[#c8c1d6]")}
+					/>
+					<div className="flex items-center gap-1.5">
+						<span
+							className={cn(
+								"h-2 w-9",
+								isDark ? "bg-[#b882ff]" : "bg-[#35006f]",
+							)}
+						/>
+						<span
+							className={cn(
+								"h-1.5 w-8",
+								isDark ? "bg-[#342c47]" : "bg-[#ebe6f3]",
+							)}
+						/>
+					</div>
+					<div className="mt-1 grid flex-1 grid-cols-2 gap-1.5">
+						<span
+							className={cn(
+								"block h-full min-h-7",
+								isDark ? "bg-[#221b33]" : "bg-[#f3eff9]",
+							)}
+						/>
+						<span
+							className={cn(
+								"block h-full min-h-7",
+								isDark ? "bg-[#221b33]" : "bg-[#f3eff9]",
+							)}
+						/>
+					</div>
+				</div>
+			</div>
+		</div>
+	);
+}
+
+function ThemePreviewCardVisual({ value }: { value: ThemeOptionValue }) {
+	return (
+		<div className="relative aspect-[16/10] w-full overflow-hidden border border-border">
+			{value === "system" ? (
+				<>
+					<ThemeMiniCanvas mode="light" />
+					<div
+						aria-hidden="true"
+						className="absolute inset-0"
+						style={{
+							clipPath: "polygon(58% 0, 100% 0, 100% 100%, 34% 100%)",
+						}}
+					>
+						<ThemeMiniCanvas mode="dark" />
+					</div>
+				</>
+			) : (
+				<ThemeMiniCanvas mode={value} />
+			)}
+		</div>
+	);
+}
 
 export default function AppearanceSettings() {
 	const { theme, resolvedTheme, setTheme } = useTheme();
@@ -38,69 +182,86 @@ export default function AppearanceSettings() {
 	const selectedTheme = mounted ? (theme ?? "system") : null;
 
 	return (
-		<div className="flex max-w-2xl flex-col gap-6">
+		<div className="flex flex-col gap-6">
 			<section
 				aria-labelledby="appearance-title"
-				className="flex flex-col gap-2"
+				className="flex flex-col gap-1.5"
 			>
-				<h3 id="appearance-title" className="text-base font-semibold">
+				<h2
+					id="appearance-title"
+					className="text-lg font-semibold tracking-tight text-foreground"
+				>
 					Theme preference
-				</h3>
-				<p className="text-sm/relaxed text-muted-foreground">
-					Choose how Pathvani looks across this browser. Your preference is
-					saved automatically and syncs across open tabs.
+				</h2>
+				<p className="text-sm text-muted-foreground">
+					Choose a theme. Changes are saved automatically in this browser.
 				</p>
 			</section>
 
-			<fieldset className="grid gap-3 sm:grid-cols-3">
+			<fieldset className="grid grid-cols-1 gap-4 sm:grid-cols-3">
 				<legend className="sr-only">Theme preference</legend>
 				{APPEARANCE_OPTIONS.map((option) => {
 					const Icon = option.icon;
 					const isSelected = selectedTheme === option.value;
+
 					return (
-						<button
+						<label
 							key={option.value}
-							type="button"
-							aria-pressed={isSelected}
-							onClick={() => setTheme(option.value)}
 							className={cn(
-								"flex flex-col items-start gap-3 border p-4 text-left transition-colors outline-none focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring",
+								"group relative flex cursor-pointer flex-col gap-4 border bg-card p-4 text-left transition-colors focus-within:border-ring focus-within:ring-2 focus-within:ring-ring",
 								isSelected
-									? "border-primary bg-secondary/60 text-foreground"
-									: "border-border bg-card text-foreground hover:bg-surface",
+									? "border-primary ring-1 ring-primary"
+									: "border-border hover:border-primary/40 hover:bg-surface/60",
 							)}
 						>
-							<div className="flex w-full items-center justify-between gap-2">
+							<input
+								type="radio"
+								name="theme-preference"
+								value={option.value}
+								checked={isSelected}
+								onChange={() => setTheme(option.value)}
+								className="sr-only"
+							/>
+							<ThemePreviewCardVisual value={option.value} />
+
+							<div className="flex items-start justify-between gap-3">
+								<div className="flex min-w-0 items-start gap-2.5">
+									<Icon
+										aria-hidden="true"
+										className="mt-0.5 size-4 shrink-0 text-foreground"
+									/>
+									<div className="flex min-w-0 flex-col gap-0.5">
+										<span className="text-sm font-semibold text-foreground">
+											{option.label}
+										</span>
+										<span className="text-xs text-muted-foreground">
+											{option.description}
+										</span>
+									</div>
+								</div>
+
 								<span
+									aria-hidden="true"
 									className={cn(
-										"flex size-8 items-center justify-center border",
+										"mt-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded-full border transition-colors",
 										isSelected
-											? "border-primary/40 bg-background text-primary"
-											: "border-border bg-surface text-muted-foreground",
+											? "border-primary"
+											: "border-input group-hover:border-primary/50",
 									)}
 								>
-									<Icon aria-hidden="true" className="size-4" />
-								</span>
-								{isSelected ? (
-									<span className="inline-flex size-5 items-center justify-center bg-primary text-primary-foreground">
-										<CheckIcon aria-hidden="true" className="size-3" />
-									</span>
-								) : null}
-							</div>
-							<div className="flex flex-col gap-1">
-								<span className="text-sm font-semibold">{option.label}</span>
-								<span className="text-xs/relaxed text-muted-foreground">
-									{option.description}
+									{isSelected ? (
+										<span className="size-2 rounded-full bg-primary" />
+									) : null}
 								</span>
 							</div>
-						</button>
+						</label>
 					);
 				})}
 			</fieldset>
 
 			{mounted && selectedTheme === "system" && resolvedTheme ? (
 				<p className="font-mono text-xs text-muted-foreground">
-					Active system theme:{" "}
+					Active device theme:{" "}
 					<span className="font-medium text-foreground uppercase">
 						{resolvedTheme}
 					</span>

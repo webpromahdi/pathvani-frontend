@@ -1,7 +1,6 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { httpSessionStore } from "@/api/auth-session-store";
 import {
 	type DiagnosticSession,
 	diagnosticClient,
@@ -13,7 +12,6 @@ import {
 	type ProfileUpdateInput,
 } from "@/api/clients/learner/journey.client";
 import type { PaginatedResult } from "@/api/contracts/api";
-import { createSessionFromBackendUser } from "@/api/contracts/auth";
 import type {
 	SaveDiagnosticDraftInput,
 	SkillGapReport,
@@ -24,7 +22,7 @@ import type {
 	IntakeProfile,
 } from "@/api/contracts/learner/enrollment";
 import type { LearnerJourney } from "@/api/contracts/learner/learner";
-import { setAuthenticatedSessionCache } from "@/features/auth/lib/session-cache";
+import { syncAuthenticatedUserCaches } from "@/features/auth/lib/session-cache";
 import { learnerKeys, useLearnerId } from "./use-learner-queries";
 
 function useInvalidateLearner() {
@@ -307,9 +305,7 @@ export function useUpdateLearnerProfile() {
 		mutationFn: (input: ProfileUpdateInput) =>
 			learnerJourneyClient.updateProfile(input),
 		onSuccess: (result) => {
-			const nextSession = createSessionFromBackendUser(result.rawUser);
-			httpSessionStore.setSession(nextSession, { broadcast: true });
-			setAuthenticatedSessionCache(queryClient, nextSession);
+			syncAuthenticatedUserCaches(queryClient, result.rawUser);
 			void queryClient.invalidateQueries({
 				queryKey: learnerKeys.all(learnerId),
 			});

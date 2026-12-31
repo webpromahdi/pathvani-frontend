@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import type { UserAccount } from "@/api/contracts/auth";
 import AppLink from "@/components/shared/AppLink";
-import InitialsAvatar from "@/components/shared/InitialsAvatar";
+import UserAvatar from "@/components/shared/UserAvatar";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -66,7 +66,7 @@ export default function SidebarAccount({
 					: "gap-3 px-2.5 py-2 hover:bg-sidebar-accent/80 data-[state=open]:bg-sidebar-accent",
 			)}
 		>
-			<InitialsAvatar name={user.fullName} size="md" />
+			<UserAvatar name={user.fullName} avatarUrl={user.avatarUrl} size="md" />
 			{collapsed ? null : (
 				<>
 					<div className="min-w-0 flex-1">

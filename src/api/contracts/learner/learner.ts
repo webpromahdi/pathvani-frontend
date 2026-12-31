@@ -39,6 +39,7 @@ export interface LearnerPersonalInfo {
 export interface Learner {
 	id: string;
 	fullName: string;
+	avatarUrl?: string | null;
 	email: string;
 	emailVerified: boolean;
 	provider: "password" | "google";
@@ -398,6 +399,7 @@ export interface BackendLearnerJourneyResponse {
 	learner: {
 		id: string;
 		fullName: string;
+		avatarUrl?: string | null;
 		email: string | null;
 		emailVerified: boolean;
 		authProvider: "credential" | "google";
@@ -730,6 +732,7 @@ export function mapBackendLearnerJourney(
 		learner: {
 			id: raw.learner.id,
 			fullName: raw.learner.fullName,
+			avatarUrl: raw.learner.avatarUrl ?? null,
 			email: raw.learner.email ?? "",
 			emailVerified: raw.learner.emailVerified,
 			provider: raw.learner.authProvider === "google" ? "google" : "password",
